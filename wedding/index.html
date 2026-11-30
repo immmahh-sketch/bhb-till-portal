@@ -2844,6 +2844,7 @@ function viewGuests(){
     h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
       '<button class="btn btn--sm" onclick="previewInvite()">Preview the invitation</button>' +
       '<button class="btn btn--sm" onclick="editInviteWording()">Times, website &amp; wording</button>' +
+      '<button class="btn btn--sm" onclick="openLinksModal()">Link &amp; QR code</button>' +
       (withEmail.length > invited.length
         ? '<button class="btn btn--sm btn--primary" onclick="sendInvites()">Send to the ' +
           withEmail.filter(function(x){ return !x.invite_sent_at; }).length +
@@ -2855,7 +2856,7 @@ function viewGuests(){
     if (noEmail.length) {
       h += '<p class="muted" style="font-size:.8125rem;margin:12px 0 0">' +
         noEmail.length + (noEmail.length === 1 ? ' guest has' : ' guests have') +
-        ' no email address, so we can\'t invite them from here. Add one, or tick their reply off by hand below.</p>';
+        ' no email address, so we can\'t invite them from here. Add one, tick their reply off by hand below, or share a link or QR code and they reply with their name (see Link &amp; QR code).</p>';
     }
     if (waiting.length) {
       h += '<p class="muted" style="font-size:.8125rem;margin:8px 0 0">' +
@@ -2876,6 +2877,7 @@ function viewGuests(){
     g.forEach(function(x){
       h += '<tr id="g_' + x.id + '"><td data-label="Guest"><strong>' + esc(x.first_name + " " + (x.surname||"")) + '</strong>' +
         (x.age_group !== "adult" ? ' <span class="pill pill--prov">' + esc(x.age_group) + '</span>' : '') +
+        (x.added_via === "open_link" ? ' <span class="pill pill--due" title="They added themselves using your shared link. Check you know them, and remove them if not.">Joined from link</span>' : '') +
         (x.household ? '<br><span class="muted" style="font-size:.8125rem">' + esc(x.household) + '</span>' : '') +
         (x.email ? '<br><span class="muted" style="font-size:.8125rem">' + esc(x.email) + '</span>' : '') +
         (x.allergies ? '<br><span style="font-size:.8125rem;color:var(--alert)">Allergy: ' + esc(x.allergies) + '</span>' : '') +
@@ -2894,7 +2896,8 @@ function viewGuests(){
             ? '<br><button class="btn btn--sm" style="border:0;padding:4px 0" onclick="manualRsvp(\'' + x.id + '\')">RSVP received</button>'
             : '') +
         '</td>' +
-        '<td class="money"><button class="btn btn--sm" onclick="editGuest(\'' + x.id + '\')">Edit</button></td></tr>';
+        '<td class="money"><button class="btn btn--sm" onclick="editGuest(\'' + x.id + '\')">Edit</button>' +
+          (x.rsvp_token ? '<br><button class="btn btn--sm" style="margin-top:6px" onclick="guestLinkModal(\'' + x.id + '\')">Link</button>' : '') + '</td></tr>';
     });
     h += '</tbody></table>';
   }
@@ -3555,6 +3558,146 @@ async function reallySendInvites(guestId){
     if (S.sandbox && res.sbxNote) sbxNotice(res.sbxNote);
     await loadGuests();
   } catch (e) { closeModal(); showError(e.message); }
+}
+
+/* ============== LINKS AND QR CODES FOR GUESTS ==============
+   Two ways to reach a guest the couple has no email address for.
+   - One shared link (and QR code) per kind of guest: the guest types their name, it is matched to the
+     guest list, and they carry on to their own reply page. A name can be used once.
+   - A personal link and QR code for one guest, for sending on WhatsApp or printing on their card.
+   ============================================================ */
+var JOIN_URL = "https://app.blackhorsebeamish.co.uk/wedding/join.html";
+var REPLY_URL = "https://app.blackhorsebeamish.co.uk/wedding/rsvp.html";
+var OL = { links: [] };
+var OL_KINDS = [
+  { kind: "both",    title: "Day and evening guests", about: "For guests invited to the whole day." },
+  { kind: "evening", title: "Evening guests",         about: "For guests invited for the evening only." }
+];
+
+function olFind(kind){ return (OL.links || []).filter(function(l){ return l.kind === kind; })[0] || null; }
+function olLink(l){ return JOIN_URL + "?j=" + l.token; }
+
+/* Copy to the clipboard; where that is refused, select the box so one tap on Copy in their own menu finishes it. */
+function copyText(btn, text, boxId){
+  var was = btn.textContent;
+  var done = function(){ btn.textContent = "Copied"; setTimeout(function(){ btn.textContent = was; }, 1400); };
+  var fallback = function(){
+    var el = $(boxId); if (!el) return;
+    el.focus(); el.select(); if (el.setSelectionRange) el.setSelectionRange(0, 9999);
+    btn.textContent = "Copy it now";
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+
+function downloadQrFile(url, name, label){
+  var blob = new Blob([qrSvg(url, 1000, label)], { type: "image/svg+xml" });
+  var href = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = href; a.download = name.replace(/[^\w &-]/g, "") + ".svg";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(href); }, 4000);
+}
+
+function drawQrInto(id, url, label){
+  var el = $(id); if (!el) return;
+  try { el.innerHTML = qrSvg(url, 200, label); }
+  catch (e) { el.innerHTML = '<p class="muted" style="font-size:.875rem">The QR code could not be drawn. The link still works.</p>'; }
+}
+
+async function openLinksModal(){
+  showModal('<div class="empty"><span class="spin"></span></div>');
+  try { OL.links = await api("openlinks.get"); }
+  catch (e) { closeModal(); showError(e.message); return; }
+  paintOpenLinks();
+}
+
+function paintOpenLinks(msg){
+  var h = '<div class="split" style="margin-bottom:12px"><h2>Link &amp; QR code</h2>' +
+    '<button class="btn btn--sm" onclick="closeModal()">Close</button></div>' +
+    '<p class="muted" style="margin:0 0 6px;font-size:.9375rem">For guests you do not have an email address for. Put the link in a group chat, or the QR code on a card or poster. ' +
+    'Guests type their name, we find them on your guest list, and they carry on to their own reply, with meal choices and allergies.</p>' +
+    '<ul class="muted" style="margin:0 0 16px;padding-left:18px;font-size:.875rem;line-height:1.6">' +
+      '<li>Each name on your list can be used once. Someone who has already replied is asked to contact you.</li>' +
+      '<li>A name that is not on your list can be added by the guest, and shows as &ldquo;Joined from link&rdquo; for you to check.</li>' +
+      '<li>They can give an email address, so you can send them the photo album and updates.</li></ul>' +
+    '<div id="olErr" class="notice notice--late" style="display:' + (msg ? 'block' : 'none') + ';margin:0 0 14px">' + esc(msg || "") + '</div>';
+
+  OL_KINDS.forEach(function(k){
+    var l = olFind(k.kind);
+    h += '<div class="own" style="padding:14px 0 10px"><span class="label">' + esc(k.title) + '</span>' +
+      '<p class="muted" style="margin:0 0 8px;font-size:.8125rem">' + esc(k.about) + '</p>';
+    if (!l) {
+      h += '<button class="btn btn--sm btn--primary" onclick="olSet(\'' + k.kind + '\',{enabled:true})">Make a link</button>';
+    } else {
+      h += '<label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin:0 0 10px;font-size:.9375rem">' +
+        '<input type="checkbox" style="width:18px;height:18px;flex:0 0 18px;margin:0;accent-color:#4D604F"' + (l.enabled ? ' checked' : '') +
+        ' onchange="olSet(\'' + k.kind + '\',{enabled:this.checked})"> ' + (l.enabled ? 'On' : 'Off') + '</label>';
+      if (l.enabled) {
+        h += '<input id="olu_' + k.kind + '" readonly value="' + esc(olLink(l)) + '" onfocus="this.select()" style="font-size:.8125rem">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px">' +
+            '<button class="btn btn--sm" onclick="copyText(this, olLink(olFind(\'' + k.kind + '\')), \'olu_' + k.kind + '\')">Copy link</button>' +
+            (navigator.share ? '<button class="btn btn--sm" onclick="olShare(\'' + k.kind + '\')">Share</button>' : '') +
+            '<button class="btn btn--sm" onclick="olDownload(\'' + k.kind + '\')">Download QR code</button>' +
+          '</div>' +
+          '<div id="olq_' + k.kind + '" style="width:200px;max-width:100%;border:1px solid var(--mist)"></div>';
+      } else {
+        h += '<p class="muted" style="margin:0;font-size:.8125rem">Switched off. Anyone using this link or QR code is told it is not working.</p>';
+      }
+      h += '<div style="margin-top:12px"><button class="btn btn--sm" style="border:0;padding:4px 0" onclick="olNew(\'' + k.kind + '\')">Make a new link</button></div>';
+    }
+    h += '</div>';
+  });
+  showModal(h);
+  OL_KINDS.forEach(function(k){
+    var l = olFind(k.kind);
+    if (l && l.enabled) drawQrInto("olq_" + k.kind, olLink(l), "QR code to reply to " + S.data.wedding.salutation + "'s invitation");
+  });
+}
+
+async function olSet(kind, patch){
+  try {
+    var r = await api("openlinks.set", Object.assign({ kind: kind }, patch));
+    var cur = olFind(kind);
+    if (cur) { cur.token = r.token; cur.enabled = r.enabled; } else OL.links.push({ kind: kind, token: r.token, enabled: r.enabled });
+    paintOpenLinks();
+  } catch (e) { paintOpenLinks(e.message); }
+}
+
+/* A new link stops the old one, and every QR code printed from it. Worth saying before doing it. */
+function olNew(kind){
+  if (!confirm("Make a new link?\n\nThe current link and any QR code already printed or sent will stop working.")) return;
+  olSet(kind, { rotate: true });
+}
+
+function olShare(kind){
+  var l = olFind(kind), w = S.data.wedding;
+  navigator.share({ title: w.salutation + "'s wedding", text: "Please reply to the invitation for " + w.salutation + "'s wedding:", url: olLink(l) }).catch(function(){});
+}
+function olDownload(kind){
+  var l = olFind(kind), w = S.data.wedding;
+  downloadQrFile(olLink(l), "Reply QR - " + (kind === "evening" ? "evening - " : "") + w.salutation, "QR code to reply to " + w.salutation + "'s invitation");
+}
+
+/* One guest's own link: only they should use it, and it records their reply on their name. */
+function guestLinkModal(id){
+  var x = (S.guests || []).filter(function(g){ return g.id === id; })[0];
+  if (!x || !x.rsvp_token) return;
+  var w = S.data.wedding, url = REPLY_URL + "?r=" + x.rsvp_token, name = (x.first_name + " " + (x.surname || "")).trim();
+  var msg = "Hi " + x.first_name + ", please reply to the invitation for " + w.salutation + "'s wedding here: " + url;
+  showModal('<div class="split" style="margin-bottom:12px"><h2>' + esc(name) + '</h2>' +
+    '<button class="btn btn--sm" onclick="closeModal()">Close</button></div>' +
+    '<p class="muted" style="margin:0 0 12px;font-size:.9375rem">This is ' + esc(x.first_name) + '&rsquo;s own link. Send it to them, or put the QR code on their card. ' +
+    'It is for them only: it records the reply on their name.</p>' +
+    (S.sandbox ? '<div class="notice notice--due" style="margin:0 0 12px;font-size:.8125rem">Test view: this is an example, and the link does not work.</div>' : '') +
+    '<input id="glu" readonly value="' + esc(url) + '" onfocus="this.select()" style="font-size:.8125rem">' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px">' +
+      '<button class="btn btn--sm" onclick="copyText(this, ' + esc(JSON.stringify(url)) + ', \'glu\')">Copy link</button>' +
+      '<a class="btn btn--sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">Send on WhatsApp</a>' +
+      '<button class="btn btn--sm" onclick="downloadQrFile(' + esc(JSON.stringify(url)) + ', ' + esc(JSON.stringify("Reply QR - " + name)) + ', ' + esc(JSON.stringify("QR code for " + name + " to reply")) + ')">Download QR code</button>' +
+    '</div>' +
+    '<div id="glq" style="width:200px;max-width:100%;border:1px solid var(--mist)"></div>');
+  drawQrInto("glq", url, "QR code for " + name + " to reply");
 }
 
 async function manualRsvp(id){
@@ -4833,7 +4976,7 @@ function exportPlan(){
 
   /* An SVG, because it prints on a table card at any size and needs no
      canvas. Four modules of quiet zone, as the standard asks. */
-  function qrSvg(text, px) {
+  function qrSvg(text, px, label) {
     var m = qr(text), n = m.length, pad = 4, total = n + pad * 2;
     var d = "";
     for (var r = 0; r < n; r++) {
@@ -4843,7 +4986,7 @@ function exportPlan(){
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + " " + total +
       '" width="' + px + '" height="' + px + '" shape-rendering="crispEdges" role="img" ' +
-      'aria-label="QR code linking to the photo album">' +
+      'aria-label="' + String(label || "QR code linking to the photo album").replace(/"/g, "") + '">' +
       '<rect width="' + total + '" height="' + total + '" fill="#fff"/>' +
       '<path d="' + d + '" fill="#4D604F"/></svg>';
   }
@@ -6914,6 +7057,10 @@ async function sbxApi(action, p){
       sbxSort(gl, ["surname", "first_name"]);
       return sbxClone(g);
     }
+    /* ---- shared reply links ---- */
+    case "openlinks.get": return [];
+    case "openlinks.set": throw sbxErr("This is the test view, so no link was made.", 403, "SANDBOX");
+
     case "guests.delete": {
       var gl2 = await sbxGet("guests");
       SBX.d.guests = gl2.filter(function(x){ return x.id !== p.id; });

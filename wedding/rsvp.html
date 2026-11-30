@@ -294,7 +294,13 @@ function render(){
         'This goes straight to the kitchen. Please tell us even if you\'ve mentioned it before.</p></div>' +
       '<div class="field">' +
         '<span class="label">Any dietary requirements?</span>' +
-        '<input id="dietary" placeholder="Vegetarian, vegan, no pork…" value="' + esc(g.dietary||"") + '"></div>';
+        '<input id="dietary" placeholder="Vegetarian, vegan, no pork…" value="' + esc(g.dietary||"") + '"></div>' +
+      /* The couple may have no email address for this guest (they came in through a QR code or a shared link). Asked here, never for someone who already has one on record. */
+      (d.needs_email
+        ? '<div class="field"><span class="label">Your email address <span style="text-transform:none;letter-spacing:0">(optional)</span></span>' +
+          '<input id="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com">' +
+          '<p class="muted" style="font-size:.8125rem;margin:6px 0 0">So ' + esc(w.salutation) + ' can send you things about the wedding, like the photo album afterwards. It is not used for anything else.</p></div>'
+        : '');
   }
 
   if (S.attending !== null) {
@@ -384,6 +390,14 @@ async function submit(){
     return;
   }
 
+  var em = $("email") ? $("email").value.trim() : "";
+  if (S.attending && em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+    err.textContent = "That email address doesn't look right. Please check it, or leave it blank.";
+    err.classList.remove("hide");
+    err.scrollIntoView({ behavior:"smooth", block:"center" });
+    return;
+  }
+
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
   try {
     await call("submit", {
@@ -392,7 +406,8 @@ async function submit(){
       main: S.choices.main || null,
       dessert: S.choices.dessert || null,
       allergies: $("allergies") ? $("allergies").value : null,
-      dietary: $("dietary") ? $("dietary").value : null
+      dietary: $("dietary") ? $("dietary").value : null,
+      email: $("email") ? $("email").value : null
     });
     done();
   } catch (e) {
