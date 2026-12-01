@@ -175,7 +175,7 @@ function infoCard(e){
     (e.few ? '<div class="warn"><b>Only ' + e.few + ' place' + (e.few === 1 ? "" : "s") + ' left.</b></div>' : "") + '</div>';
 }
 function closedCard(e){
-  return '<div class="card mid"><h3>' + (e.state === "soldout" ? "Sold out" : "Not taking bookings at the moment") + '</h3><p class="lead" style="margin:0 0 12px">' + esc(e.message) + '</p>' +
+  return '<div class="card mid"><h3>' + (e.state === "soldout" ? "Sold out" : e.opens_label ? "On sale " + esc(e.opens_label) : "Not taking bookings at the moment") + '</h3><p class="lead" style="margin:0 0 12px">' + esc(e.message) + '</p>' +
     (e.waiting_url ? '<p style="margin:0"><a class="btn" href="' + esc(e.waiting_url) + '" target="_top">Join the waiting list</a></p>' : '<p style="margin:0">Phone us on <b>' + esc(ph(I)) + '</b>.</p>') + '</div>';
 }
 function formCard(e){
@@ -341,6 +341,9 @@ async function paidView(){
     I = await call("web.info", { staff_code: STAFF, voucher_code: VCODE, wait_token: WTOK });
     if (!I.events.length) { $("#app").innerHTML = '<div class="card"><h2>Bookings are closed at the moment</h2><p class="lead">Please phone us on ' + esc(I.contact.phone) + ' or email ' + esc(I.contact.email) + '.</p></div>'; return; }
     $("#app").innerHTML = picker();
+    // a scheduled opening: reload when it arrives (a little spread out so everyone does not arrive in the same second)
+    const soon = I.events.filter(e => e.opens_at && e.state === "closed").map(e => Date.parse(e.opens_at) - Date.parse(I.now)).filter(n => n > 0).sort((a, b) => a - b)[0];
+    if (soon !== undefined && soon < 8 * 3600e3) setTimeout(() => location.reload(), soon + 1500 + Math.random() * 12000);
     $("#ev").addEventListener("change", e => pickEvent(e.target.value));
     document.querySelectorAll(".tile").forEach(t => t.addEventListener("click", () => pickEvent(t.dataset.id)));
     const pre = Q.get("event"); if (pre && I.events.some(e => e.date_id === pre)) {

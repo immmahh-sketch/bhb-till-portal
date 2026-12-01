@@ -115,8 +115,11 @@ function formHtml(){
     '<div id="msg"></div><p style="margin:20px 0 0"><button type="submit" class="btn" id="go">Join the waiting list</button></p></fieldset></form>';
 }
 function render(){
+  const B = I.booking;
+  if (B && B.state === "open") { $("#app").innerHTML = '<div class="card" style="text-align:center"><h2>Christmas Day tables are on sale</h2><p class="lead">The remaining tables are now open for booking. Choose your party size, your arrival time and everyone&#39;s meals, and pay in full to secure your table.</p><p><a class="btn" href="' + esc(B.book_url) + '" target="_top">Book your Christmas Day table</a></p></div>'; tellHeight(); return; }
+  if (B && B.opens_at) { const ms = Date.parse(B.opens_at) - Date.parse(B.now); if (ms > 0 && ms < 8 * 3600e3) setTimeout(() => location.reload(), ms + 1500 + Math.random() * 12000); }
   if (!I.open) { $("#app").innerHTML = '<div class="card"><h2>The waiting list is closed</h2><p class="lead">We are not taking any more names at the moment. Please phone us on ' + esc(I.contact.phone) + ' or email ' + esc(I.contact.email) + '.</p></div>'; return; }
-  $("#app").innerHTML = formHtml();
+  $("#app").innerHTML = (B && B.opens_label ? '<div class="card"><h2>Tables go on sale ' + esc(B.opens_label) + '</h2><p class="lead" style="margin:0">The remaining Christmas Day tables go on sale to everyone ' + esc(B.opens_label) + ', here on our website. Come back then to book, or join the waiting list below and we will email you.</p></div>' : "") + formHtml();
   $("#form").addEventListener("change", e => {
     if (e.target.name === "area") document.querySelectorAll(".opt").forEach(o => o.classList.toggle("on", o.contains(e.target)));
     if (e.target.id === "time" && e.target.value !== "any") askNicely("time", e.target);
