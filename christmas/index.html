@@ -146,6 +146,8 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 .bfpaper .nm{font-weight:700;color:#4D604F} .bfpaper .nm.need{background:#F4EFD3;color:#3F2F28;padding:0 4px;border-radius:3px}
 .bfpaper .bfwho{width:100%;border-collapse:collapse;font-size:13px} .bfpaper .bfwho td{padding:5px 8px;border-bottom:1px solid #E7E7E7;vertical-align:top} .bfpaper .bfwho td.g{width:24%;color:#7B887C;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
 .bfpaper ul{margin:4px 0 0;padding-left:20px} .bfpaper li{margin:0 0 4px}
+.bfpaper .bfloc{margin:0} .bfpaper .bfloc+.bfloc{break-before:page} .bfpaper h2.bfh{font-size:24px;margin-top:26px} .bfpaper .bfsub{font-family:var(--display);font-size:17px;color:#4D604F;margin:16px 0 6px;break-after:avoid} .bfpaper .nm .need{background:#F4EFD3;color:#3F2F28;padding:0 3px;border-radius:3px}
+.splocname{font-family:var(--display);font-size:20px;color:var(--sage);margin:18px 0 0;padding-top:10px;border-top:2px solid #CCCDB4} .splocname:first-of-type{border-top:0;margin-top:8px;padding-top:0} .spin{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:3px}
 .bfpaper .stage{break-inside:avoid;margin:0 0 12px} .bfpaper .stage h3{color:#4D604F}
 #briefOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px} #briefOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:210mm;margin:0 auto 12px} #briefOv .bfpaper{width:210mm;max-width:100%;margin:0 auto}
 @page brief{size:A4 portrait;margin:14mm}
@@ -1749,70 +1751,90 @@ function mqPrint(){
 }
 
 /* ============================ XMAS DAY STAFFING PLAN ============================
-   The roles that need a name, and the team briefing built from them (from the Xmas Day Service document, 1 Dec 2026). A name typed against a role appears wherever that role is mentioned in the briefing.
-   Names are kept on xmas_settings.staffing ({role_key: "names"}); several people in a role are separated by commas. */
-const SP_ROLES = [
-  { g:"Host team", key:"greeter", title:"Greeter and Seater", hint:"Welcomes guests at the door and shows them to their table" },
-  { g:"Host team", key:"lead", title:"Front of house lead", hint:"Checks each pre-order with the guests and calls the table to the kitchen" },
-  { g:"Kitchen", key:"pass", title:"Kitchen pass", hint:"Calls each course away. The only person who speaks to the chef" },
-  { g:"Bar team", key:"bar", title:"Bar service", hint:"Prepares the drinks orders. No bar service: table service only" },
-  { g:"Bar team", key:"runner", title:"Bar runner", hint:"Takes drinks orders and delivers the drinks to guests" },
-  { g:"Service", key:"rlead", title:"Restaurant lead", hint:"Leads service in the Restaurant" },
-  { g:"Service", key:"rteam", title:"Restaurant team", hint:"Everyone serving in the Restaurant, separated by commas" },
-  { g:"Service", key:"mlead", title:"Marquee lead", hint:"Leads service in the Marquee" },
-  { g:"Service", key:"mteam", title:"Marquee team", hint:"Everyone serving in the Marquee, separated by commas" },
+   Two locations, each with its own roles and a number of places per role. A name typed in a place appears wherever that role is mentioned in that location's part of the team briefing
+   (from the Xmas Day Service document, 1 Dec 2026). Names are kept on xmas_settings.staffing as {"<loc>_<role>_<n>": "name"}. */
+const SP_LOCS = [
+  { key:"r", name:"Restaurant", roles:[
+    { id:"host", g:"Host team", title:"Host", hint:"Greets and seats guests", n:2 },
+    { id:"pass", g:"Kitchen", title:"Pass", hint:"Calls each course away. The only person who speaks to the chef", n:1 },
+    { id:"bar", g:"Bar team", title:"Bar", hint:"Prepares the drinks orders", n:2 },
+    { id:"runner", g:"Bar team", title:"Bar runner", hint:"Takes drinks orders and delivers the drinks", n:2 },
+    { id:"grlead", g:"George Ridley Room", title:"George Ridley Room lead", hint:"Leads service in the George Ridley Room", n:1 },
+    { id:"grteam", g:"George Ridley Room", title:"George Ridley Room service team", hint:"Service team members", n:2 },
+    { id:"rlead", g:"Restaurant and Orangery", title:"Restaurant and Orangery lead", hint:"Leads service in the Restaurant and Orangery", n:1 },
+    { id:"rteam", g:"Restaurant and Orangery", title:"Restaurant and Orangery service team", hint:"Service team members", n:4 },
+  ] },
+  { key:"m", name:"Marquee", roles:[
+    { id:"host", g:"Host team", title:"Host", hint:"Greets and seats guests", n:2 },
+    { id:"pass", g:"Kitchen", title:"Pass", hint:"Calls each course away. The only person who speaks to the chef", n:1 },
+    { id:"bar", g:"Bar team", title:"Bar", hint:"Prepares the drinks orders", n:2 },
+    { id:"runner", g:"Bar team", title:"Bar runner", hint:"Takes drinks orders and delivers the drinks", n:2 },
+    { id:"t1lead", g:"Team 1", title:"Team 1 lead", hint:"Leads service for Team 1", n:1 },
+    { id:"t1team", g:"Team 1", title:"Team 1 service team", hint:"Service team members", n:3 },
+    { id:"t2lead", g:"Team 2", title:"Team 2 lead", hint:"Leads service for Team 2", n:1 },
+    { id:"t2team", g:"Team 2", title:"Team 2 service team", hint:"Service team members", n:3 },
+  ] },
 ];
 S.sp = S.sp || { names:{}, timer:null };
-const spList = v => String(v || "").split(/[,;\n&]|\band\b/i).map(x => x.trim()).filter(Boolean);
+const spKey = (loc, role, i) => loc.key + "_" + role.id + "_" + i;
+const spSlots = (loc, role) => Array.from({ length:role.n }, (_, i) => String(S.sp.names[spKey(loc, role, i + 1)] || "").trim());
 const spJoin = l => l.length < 2 ? (l[0] || "") : l.slice(0, -1).join(", ") + " and " + l[l.length - 1];
-const spHave = k => spList(S.sp.names[k]).length > 0;
-const spName = k => spHave(k) ? '<span class="nm">' + esc(spJoin(spList(S.sp.names[k]))) + '</span>' : '<span class="nm need">[' + esc(SP_ROLES.find(r => r.key === k).title) + ' needed]</span>';
-function spBrief(){
-  const n = spName, li = a => '<ul>' + a.map(x => '<li>' + x + '</li>').join("") + '</ul>';
-  const roleTxt = {
-    greeter: `Your role is to welcome guests at the door. Offer them a glass of Prosecco. You will show the guests to their table, making sure ${n("lead")} is aware. ${n("lead")} will check their order with them before making the kitchen aware they are seated. You will then collect a plate of canapes from the kitchen and take it to the table, explaining each element. You will hand them over to the team looking after them and ensure the bar is aware to take a drinks order.`,
-    lead: `Your role is to check each guest's pre-order with them once they are seated, then make the kitchen aware and hand the check to ${n("pass")} to call away.`,
-    pass: `${n("pass")} will be at the Pass during service. ${n("lead")} will hand them the check to call away, and they will make sure all elements of each table's order are served in a timely manner. Tell ${n("pass")} when you have cleared a course and they will call the next away. <b>${n("pass")} will be the only person speaking to the chef.</b>`,
+const spAll = () => SP_LOCS.flatMap(l => l.roles.flatMap(r => Array.from({ length:r.n }, (_, i) => ({ loc:l, role:r, i:i + 1 }))));
+/** The names in a role as they read in the briefing: filled names, a marker for each empty place, or one marker when nobody is named yet. */
+function spWho(loc, id){
+  const role = loc.roles.find(r => r.id === id), s = spSlots(loc, role), have = s.filter(Boolean);
+  if (!have.length) return '<span class="nm need">[' + esc(role.title) + ' needed]</span>';
+  return '<span class="nm">' + spJoin(s.map(x => x ? esc(x) : '<span class="need">[name needed]</span>')) + '</span>';
+}
+function spBriefLoc(loc){
+  const n = id => spWho(loc, id), r = loc.key === "r", li = a => '<ul>' + a.map(x => '<li>' + x + '</li>').join("") + '</ul>';
+  const leadOf = r ? [["grlead", "grteam", "George Ridley Room"], ["rlead", "rteam", "Restaurant and Orangery"]] : [["t1lead", "t1team", "Team 1"], ["t2lead", "t2team", "Team 2"]];
+  const txt = {
+    host: `Your role is to welcome guests at the door. Offer them a glass of Prosecco. You will show the guests to their table and read their pre-order back to them to check it is correct, then make ${n("pass")} aware that they are seated. You will then collect a plate of canapes from the kitchen and take it to the table, explaining each element. You will hand them over to the team looking after them and ensure the bar is aware to take a drinks order.`,
+    pass: `${n("pass")} will be at the Pass during service. The hosts will hand them the check to call away, and they will make sure all elements of each table's order are served in a timely manner. Tell ${n("pass")} when you have cleared a course and they will call the next away. <b>${n("pass")} will be the only person speaking to the chef.</b>`,
     bar: `Your role is to accept and prepare drinks orders from ${n("runner")}. <b>There is to be no bar service, table service only.</b> You will also be required to clean and restock glasses throughout the shift.`,
     runner: `Your role is to take drinks orders and deliver the orders to ${n("bar")}. You will then take prepared drinks and deliver them to guests. You will be responsible for ensuring all guests have drinks, and you will actively go to tables to ask if you can get them more drinks. You will need to keep on top of clearing glasses and get them through the wash.`,
-    rlead: `Your role is to lead service in the Restaurant. You will need to be aware of where guests are in their meal, clearing and sending away in the kitchen. You will need to ensure your team work effectively and efficiently, and prioritise and delegate where necessary, so that all guests in the Restaurant have an exceptional experience.`,
-    rteam: `Your role is to assist ${n("rlead")} in ensuring that all guests have an amazing experience in the Restaurant. You will need to be aware of tables needing clearing, running food to tables and clearing glasses. You will take drinks orders to support ${n("runner")} if they are busy.`,
-    mlead: `Your role is to lead service in the Marquee. You will need to be aware of where guests are in their meal, clearing and sending away in the kitchen. You will need to ensure your team work effectively and efficiently, and prioritise and delegate where necessary, so that all guests in the Marquee have an exceptional experience.`,
-    mteam: `Your role is to assist ${n("mlead")} in ensuring that all guests have an amazing experience in the Marquee. You will need to be aware of tables needing clearing, running food to tables and clearing glasses. You will take drinks orders to support ${n("runner")} if they are busy.`,
   };
-  const groups = []; SP_ROLES.forEach(r => { let g = groups.find(x => x.g === r.g); if (!g) groups.push(g = { g:r.g, roles:[] }); g.roles.push(r); });
-  const who = '<table class="bfwho"><tbody>' + SP_ROLES.map(r => '<tr><td class="g">' + esc(r.g) + '</td><td>' + esc(r.title) + '</td><td>' + n(r.key) + '</td></tr>').join("") + '</tbody></table>';
-  const duties = groups.map(g => '<div class="grp">' + esc(g.g) + '</div>' + g.roles.map(r => '<div class="role"><h3>' + esc(r.title) + ' <span class="who">' + n(r.key) + '</span></h3><p>' + roleTxt[r.key] + '</p></div>').join("")).join("");
+  leadOf.forEach(([l, t, area]) => {
+    txt[l] = `Your role is to lead service ${r ? "in the " + area : "for " + area}. You will need to be aware of where guests are in their meal, clearing and sending away in the kitchen. You will need to ensure your team work effectively and efficiently, and prioritise and delegate where necessary, so that all guests ${r ? "in the " + area : "looked after by " + area} have an exceptional experience.`;
+    txt[t] = `Your role is to assist ${n(l)} in ensuring that all guests have an amazing experience ${r ? "in the " + area : "with " + area}. You will need to be aware of tables needing clearing, running food to tables and clearing glasses. You will take drinks orders to support ${n("runner")} if they are busy.`;
+  });
+  const groups = []; loc.roles.forEach(x => { let g = groups.find(y => y.g === x.g); if (!g) groups.push(g = { g:x.g, roles:[] }); g.roles.push(x); });
+  const who = '<table class="bfwho"><tbody>' + loc.roles.map(x => '<tr><td class="g">' + esc(x.g) + '</td><td>' + esc(x.title) + '</td><td>' + n(x.id) + '</td></tr>').join("") + '</tbody></table>';
+  const duties = groups.map(g => '<div class="grp">' + esc(g.g) + '</div>' + g.roles.map(x => '<div class="role"><h3>' + esc(x.title) + ' <span class="who">' + n(x.id) + '</span></h3><p>' + txt[x.id] + '</p></div>').join("")).join("");
+  const rooms = r ? "Restaurant, Orangery or George Ridley Room" : "Marquee";
   const journey = [
-    ["Arrival", [`Greeted at the door with a warm, friendly welcome`, `Name checked by the greeter to quickly understand which table they are on`, `Guests taken to their table`, `Pre-order is read back to the guests to check it is correct`, `Kitchen informed`, `Greeter then introduces the guests to 1 team member from the room`, `Greeter informs ${n("runner")} that the table is ready for a drinks order to be taken`, `Greeter gets canapes for the table and explains each element`, `If children are at the table, the greeter delivers the appropriate gifts to them`]],
-    ["Drinks", [`${n("runner")} is informed by the greeters that guests have taken their seats`, `${n("runner")} goes to the table and takes the drinks order`, `${n("runner")} then takes the drinks order to the bar for ${n("bar")} to prepare. The check must have the table number, room (Restaurant or Marquee) and booking name on`, `While the drinks are being prepared, ${n("runner")} goes to any other tables needing drinks orders taking, and takes those orders to the bar, at the same time collecting any drinks to be delivered to the tables`, `${n("bar")} puts drinks orders on to the till after the drinks have been prepared`, `Between ${n("bar")} and ${n("runner")}, glasses are collected, washed, polished and put away throughout the shift`, `${n("runner")} goes to tables regularly and checks if more drinks are required`]],
-    ["Wine", [`A wine list is available on each table`, `Wines are stocked up in the chair store. The front of house team should fetch wine to reduce pressure on ${n("runner")} and ${n("bar")}. Take the check to ${n("bar")} after you have taken wine to the table, so that it can be put on to the bill. Any pre-ordered wine can be delivered to the table so that it is ready for guests when they sit`]],
-    ["Food", [`${n("pass")} is informed by ${n("lead")} that the table has been seated, and the check goes on to the check board`, `Usual check board practice`, `1 line through starters when they have been taken`, `Crossed starters when the table is cleared`, `${n("pass")} informed the table is ready for mains`, `1 line through mains when they have been taken`, `Crossed when the table is cleared`, `${n("pass")} informed the table is ready for the sorbet course`, `Check spiked when desserts have gone`, `Guests asked if they would like tea or coffee with dessert. This is chargeable and is made at the tea and coffee station. Please ensure it goes on the bill`]],
+    ["Arrival", [`Greeted at the door with a warm, friendly welcome`, `Name checked by the hosts (${n("host")}) to quickly understand which table they are on`, `Guests taken to their table`, `Pre-order is read back to the guests to check it is correct`, `${n("pass")} informed that the table is seated`, `The hosts then introduce the guests to 1 team member from the team looking after them`, `The hosts inform ${n("runner")} that the table is ready for a drinks order to be taken`, `The hosts get canapes for the table and explain each element`, `If children are at the table, the hosts deliver the appropriate gifts to them`]],
+    ["Drinks", [`${n("runner")} are informed by the hosts that guests have taken their seats`, `${n("runner")} go to the table and take the drinks order`, `${n("runner")} then take the drinks order to the bar for ${n("bar")} to prepare. The check must have the table number${r ? ", room (" + rooms + ")" : ""} and booking name on`, `While the drinks are being prepared, ${n("runner")} go to any other tables needing drinks orders taking, and take those orders to the bar, at the same time collecting any drinks to be delivered to the tables`, `${n("bar")} put drinks orders on to the till after the drinks have been prepared`, `Between ${n("bar")} and ${n("runner")}, glasses are collected, washed, polished and put away throughout the shift`, `${n("runner")} go to tables regularly and check if more drinks are required`]],
+    ["Wine", [`A wine list is available on each table`, `Wines are stocked up in the chair store. The service team should fetch wine to reduce pressure on ${n("runner")} and ${n("bar")}. Take the check to ${n("bar")} after you have taken wine to the table, so that it can be put on to the bill. Any pre-ordered wine can be delivered to the table so that it is ready for guests when they sit`]],
+    ["Food", [`${n("pass")} is informed by the hosts that the table has been seated, and the check goes on to the check board`, `Usual check board practice`, `1 line through starters when they have been taken`, `Crossed starters when the table is cleared`, `${n("pass")} informed the table is ready for mains`, `1 line through mains when they have been taken`, `Crossed when the table is cleared`, `${n("pass")} informed the table is ready for the sorbet course`, `Check spiked when desserts have gone`, `Guests asked if they would like tea or coffee with dessert. This is chargeable and is made at the tea and coffee station. Please ensure it goes on the bill`]],
   ].map(([h, a]) => '<div class="stage"><h3>' + h + '</h3>' + li(a) + '</div>').join("");
+  return '<section class="bfloc"><h2 class="bfh">' + esc(loc.name) + '</h2><h3 class="bfsub">Who is doing what</h3>' + who + '<h3 class="bfsub">Duties</h3>' + duties + '<h3 class="bfsub">Guest journey expectations</h3><p>This is what we would like the guest to experience throughout their meal today.</p>' + journey + '</section>';
+}
+function spBrief(){
   return '<div class="bf-head"><img src="../app/logo-dark.png" alt="Black Horse Beamish"><div><h1>Christmas Day Team Briefing</h1><div class="sub">Friday 25 December 2026</div></div></div>' +
-    '<p>This is the plan for Christmas Day. It is given to the team before the day and run through together before service.</p>' +
-    '<h2>Who is doing what</h2>' + who + '<h2>Duties</h2>' + duties +
-    '<h2>Guest journey expectations</h2><p>This is what we would like the guest to experience throughout their meal today.</p>' + journey +
-    '<h2>General</h2>' + li([`Please do what you can to clean as you go. The sooner we are cleaned down, the sooner everyone can go home to their families`, `Tips will be counted at the end of the day and shared only with the people working the shift`]);
+    '<p>This is the plan for Christmas Day. It is given to the team before the day and run through together before service. There is a part for each location: the Restaurant and the Marquee.</p>' +
+    SP_LOCS.map(spBriefLoc).join("") +
+    '<section class="bfloc"><h2 class="bfh">General</h2><ul><li>Please do what you can to clean as you go. The sooner we are cleaned down, the sooner everyone can go home to their families</li><li>Tips will be counted at the end of the day and shared only with the people working the shift</li></ul></section>';
 }
 async function viewStaffing(){
   $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { const r = await px("admin.staffing_get"); S.sp.names = r.names || {}; S.sp.meta = r; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.view === "staffing") renderStaffing();
 }
-function spCount(){ const need = SP_ROLES.filter(r => !spHave(r.key)); return { done:SP_ROLES.length - need.length, need }; }
+function spCount(){ const all = spAll(), need = all.filter(x => !String(S.sp.names[spKey(x.loc, x.role, x.i)] || "").trim()); return { total:all.length, done:all.length - need.length, need }; }
 function spRefresh(){
   const c = spCount(); $("#spDoc").innerHTML = spBrief();
-  $("#spCount").textContent = c.done + " of " + SP_ROLES.length;
-  $("#spNeed").innerHTML = c.need.length ? "Still needs a name: " + esc(c.need.map(r => r.title).join(", ")) + "." : "Every role has a name.";
+  $("#spCount").textContent = c.done + " of " + c.total;
+  $("#spNeed").textContent = c.need.length ? c.need.length + " place" + (c.need.length === 1 ? "" : "s") + " still need a name" : "Every place has a name";
 }
 function renderStaffing(){
-  const ed = canEdit(), m = S.sp.meta || {}, c = spCount();
-  const groups = []; SP_ROLES.forEach(r => { let g = groups.find(x => x.g === r.g); if (!g) groups.push(g = { g:r.g, roles:[] }); g.roles.push(r); });
-  $("#views").innerHTML = `<div class="pagehead"><h2>Xmas Day Staffing Plan</h2><span class="hint">Put a name against each role. The names appear straight away in the team briefing, which is given to the team before the day and run through on the day.</span><span class="spacer"></span><button class="btn" id="spPrint">Print or save the briefing</button></div>
-    <div class="tiles"><div class="tile"><div class="v" id="spCount">${c.done} of ${SP_ROLES.length}</div><div class="l">roles named</div><div class="s" id="spNeed"></div></div></div>
-    <div class="spgrid"><div class="card"><h3>Who is doing what</h3><p class="small muted" style="margin:0 0 10px">For a role with more than one person, separate the names with commas. ${ed ? "Changes save by themselves." : "You can look but not change."}</p>
-      ${groups.map(g => `<div class="spg">${esc(g.g)}</div>` + g.roles.map(r => `<label class="sprole"><span class="spt">${esc(r.title)}</span><span class="small muted">${esc(r.hint)}</span><input type="text" data-sp="${r.key}" maxlength="200" value="${esc(S.sp.names[r.key] || "")}" placeholder="Name"${ed ? "" : " disabled"}></label>`).join("")).join("")}
+  const ed = canEdit(), m = S.sp.meta || {};
+  const locHtml = loc => { const groups = []; loc.roles.forEach(x => { let g = groups.find(y => y.g === x.g); if (!g) groups.push(g = { g:x.g, roles:[] }); g.roles.push(x); });
+    return `<h4 class="splocname">${esc(loc.name)}</h4>` + groups.map(g => `<div class="spg">${esc(g.g)}</div>` + g.roles.map(x => `<div class="sprole"><span class="spt">${esc(x.title)}</span><span class="small muted">${esc(x.hint)}</span><div class="spin">${Array.from({ length:x.n }, (_, i) => `<input type="text" data-sp="${spKey(loc, x, i + 1)}" maxlength="80" value="${esc(S.sp.names[spKey(loc, x, i + 1)] || "")}" placeholder="${x.n > 1 ? "Name " + (i + 1) : "Name"}"${ed ? "" : " disabled"}>`).join("")}</div></div>`).join("")).join(""); };
+  $("#views").innerHTML = `<div class="pagehead"><h2>Xmas Day Staffing Plan</h2><span class="hint">Put a name in each place. The names appear straight away in the team briefing, which is given to the team before the day and run through on the day.</span><span class="spacer"></span><button class="btn" id="spPrint">Print or save the briefing</button></div>
+    <div class="tiles"><div class="tile"><div class="v" id="spCount"></div><div class="l">places named</div><div class="s" id="spNeed"></div></div></div>
+    <div class="spgrid"><div class="card"><h3>Who is doing what</h3><p class="small muted" style="margin:0 0 4px">${ed ? "Changes save by themselves." : "You can look but not change."}</p>${SP_LOCS.map(locHtml).join("")}
       <div class="small muted" id="spSave" style="margin-top:10px">${m.updated_at ? "Last saved " + esc(fmtDT(m.updated_at)) + (m.updated_by ? " by " + esc(m.updated_by) : "") : "Nothing saved yet."}</div></div>
       <div><div class="bfpaper" id="spDoc"></div></div></div>`;
   spRefresh();
