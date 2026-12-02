@@ -194,7 +194,7 @@ async function save(note, quiet) {
   if (S.saved && S.saved.status === "final") { toast("This week is final. Reopen it to change it.", true); return; }
   const r = await api("week.save", { state: S.state, note: note || "", expected_version: S.saved ? S.saved.version : null });
   S.saved = { version: r.version, status: r.status, updated_at: r.saved_at, updated_by: S.user.email };
-  S.dirty = false; S.versions = null;
+  S.dirty = false; S.versions = null; S.hours = null;
   const i = S.weeks.findIndex((w) => w.week_start === S.wk); const meta = { week_start: S.wk, status: r.status, version: r.version, updated_at: r.saved_at, totals: r.totals };
   if (i >= 0) S.weeks[i] = { ...S.weeks[i], ...meta }; else { S.weeks.unshift(meta); S.weeks.sort((a, b) => (a.week_start < b.week_start ? 1 : -1)); }
   if (!quiet) toast("Saved as version " + r.version + ".");
@@ -259,7 +259,7 @@ function renderHead() {
 }
 
 // ---------------------------------------------------------------- tabs
-const TABS = [["payslips", "Payslips"], ["tips", "Tips"], ["extras", "Extras"], ["salaried", "Salaried"], ["xero", "Xero check"], ["bank", "Bank sheet"], ["holiday", "Holiday"], ["rules", "Rules"], ["history", "Weeks & history"]];
+const TABS = [["payslips", "Payslips"], ["tips", "Tips"], ["extras", "Extras"], ["salaried", "Salaried"], ["hours", "Hours log"], ["xero", "Xero check"], ["bank", "Bank sheet"], ["holiday", "Holiday"], ["rules", "Rules"], ["history", "Weeks & history"]];
 function renderTabs() {
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tabbtn" data-t="${k}" ${S.tab === k ? 'aria-current="page"' : ""}>${l}</button>`).join("");
   $("#tabs").querySelectorAll("button").forEach((b) => b.onclick = () => { S.tab = b.dataset.t; render(); });
@@ -268,7 +268,7 @@ function render() {
   if (!S.state) return;
   renderTabs(); renderStatus(); renderHead();
   const v = $("#view"); v.className = S.busy ? "busy" : "";
-  ({ payslips: vPayslips, tips: vTips, extras: vExtras, salaried: vSalaried, xero: vXero, bank: vBank, holiday: vHoliday, rules: vRules, history: vHistory }[S.tab] || vPayslips)(v);
+  ({ payslips: vPayslips, tips: vTips, extras: vExtras, salaried: vSalaried, hours: vHours, xero: vXero, bank: vBank, holiday: vHoliday, rules: vRules, history: vHistory }[S.tab] || vPayslips)(v);
 }
 function setVal(path, val) { S.state[path[0]] = val; recalc(); mark(); }
 const locked = () => !!(S.saved && S.saved.status === "final");
@@ -379,6 +379,43 @@ function vSalaried(v) {
     ${rows.map((p) => { const s = p.salaried, d = s.freq === "Weekly" ? p.planday_hours - s.hours : null; return `<tr class="click" data-k="${esc(p.key)}"><td class="l"><b>${esc(p.name)}</b></td><td>${gbp(s.salary)}</td><td>${s.freq}</td><td>${s.freq === "Weekly" ? s.hours : "-"}</td><td>${s.freq === "Weekly" ? s.rate.toFixed(4) : "-"}</td><td>${s.freq === "Weekly" ? gbp(s.weekly) : s.freq === "Monthly" && isLastFridayWeek(S.wk) ? gbp(s.salary / 12) + " (1/12)" : "Tips only"}</td><td>${n2(p.planday_hours)}</td><td class="${d != null && d < -3 ? "neg" : ""}">${d == null ? "" : n2(d)}</td><td>${gbp(p.tips)}</td></tr>`; }).join("")}</tbody></table></div>
     <div class="muted" style="margin-top:8px">A difference of more than 3 hours under is flagged. Annual leave explains a shortfall (a day is about 8 hours): check the Holiday tab before raising it.</div></div>`;
   v.querySelectorAll("tr.click").forEach((tr) => tr.onclick = () => openCard(tr.dataset.k));
+}
+
+
+// ---------------------------------------------------------------- hours over / under contract
+const hvar = (r) => r2(Number(r.worked_hours) + Number(r.leave_hours) - Number(r.contract_hours));
+const sgn = (n) => (n > 0 ? "+" : "") + n2(n);
+const monthOf = (wk) => addDays(wk, 6).slice(0, 7);   // the month the week ends in
+const monthName = (m) => new Date(m + "-15T12:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+async function vHours(v) {
+  if (!S.hours) { v.innerHTML = '<div class="card">Loading the hours log...</div>'; try { S.hours = (await api("hours.list")).rows; } catch (e) { toast(e.message, true); return; } }
+  const rows = S.hours.filter((r) => !r.marker || /^ZZ TEST/i.test(r.marker));
+  const people = [...new Set(rows.map((r) => r.key))].sort();
+  const nameOf = (k) => (rows.find((r) => r.key === k) || {}).name || k;
+  const sel = S.hoursPerson || "";
+  const asc = [...rows].sort((a, b) => (a.week_start < b.week_start ? -1 : a.week_start > b.week_start ? 1 : a.key < b.key ? -1 : 1));
+  const run = {}, tot = {}, byMonth = {}, weeks = {};
+  for (const r of asc) { const d = hvar(r); run[r.key] = r2((run[r.key] || 0) + d); r._run = run[r.key]; r._var = d; tot[r.key] = run[r.key]; const m = monthOf(r.week_start); (byMonth[m] = byMonth[m] || {})[r.key] = r2(((byMonth[m] || {})[r.key] || 0) + d); weeks[r.key] = (weeks[r.key] || 0) + 1; }
+  const thisM = monthOf(S.wk), months = Object.keys(byMonth).sort().reverse();
+  const shown = asc.filter((r) => !sel || r.key === sel).reverse();
+  const overall = r2(Object.values(tot).reduce((s, x) => s + x, 0));
+  const cls = (n) => (n < -0.005 ? "neg" : n > 0.005 ? "pos" : "");
+  v.innerHTML = `<div class="card"><div class="row"><h3 style="margin:0">Hours over or under contract</h3><span class="muted">Weekly-paid salaried staff. Variance = worked + leave - contract hours. Running totals, monthly variance (by the month the week ends in) and overall.</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="hfill" ${S.busy ? "disabled" : ""}>Log this week from Planday</button>
+      <span class="muted">or earlier weeks:</span><input id="hback" class="searchbox" style="min-width:60px;width:70px" inputmode="numeric" value="8"><button class="btn ghost" id="hfillback">Log the last N weeks up to this one</button><span class="spacer"></span>
+      <select id="hperson" class="searchbox"><option value="">Everyone</option>${people.map((k) => `<option value="${esc(k)}" ${sel === k ? "selected" : ""}>${esc(nameOf(k))}</option>`).join("")}</select></div></div>
+    <div class="kpis">${people.map((k) => `<div class="kpi"><div class="l">${esc(nameOf(k))}</div><div class="v ${cls(tot[k])}">${sgn(tot[k])} h</div><div class="s">total · ${esc(monthName(thisM))} ${sgn((byMonth[thisM] || {})[k] || 0)} · ${weeks[k]} week${weeks[k] === 1 ? "" : "s"}</div></div>`).join("")}${people.length ? `<div class="kpi hi"><div class="l">All salaried, total</div><div class="v">${sgn(overall)} h</div><div class="s">over (+) or under (-) contract</div></div>` : ""}</div>
+    <div class="two"><div class="card"><h3>Monthly variance</h3><div class="scroll"><table class="t"><thead><tr><th class="l">Month</th>${people.map((k) => `<th>${esc(nameOf(k).split(" ")[0])}</th>`).join("")}<th>All</th></tr></thead><tbody>
+      ${months.map((m) => `<tr><td class="l"><b>${esc(monthName(m))}</b></td>${people.map((k) => { const x = (byMonth[m] || {})[k]; return `<td class="${x == null ? "" : cls(x)}">${x == null ? "" : sgn(x)}</td>`; }).join("")}<td><b>${sgn(r2(Object.values(byMonth[m]).reduce((s, x) => s + x, 0)))}</b></td></tr>`).join("") || `<tr><td colspan="${people.length + 2}" class="muted l">Nothing logged yet.</td></tr>`}
+      <tr class="tot"><td>Total</td>${people.map((k) => `<td>${sgn(tot[k])}</td>`).join("")}<td>${sgn(overall)}</td></tr></tbody></table></div></div>
+    <div class="card"><h3>Notes</h3><div class="small">Type leave hours (a day is about 8) and a note such as "annual leave" against a week. Leave counts towards the hours, so a week with a day of annual leave is not under. A note with no leave hours just explains the week (for example "GM agreed"). The log fills itself when a week is saved; use the buttons above for earlier weeks.</div></div></div>
+    <div class="card"><h3>Week by week</h3><div class="scroll"><table class="t"><thead><tr><th class="l">Week</th><th class="l">Person</th><th>Contract</th><th>Worked</th><th>Leave h</th><th>Variance</th><th>Running</th><th class="l">Note</th></tr></thead><tbody>
+    ${shown.map((r, i) => `<tr><td class="l">${esc(fmtShort(r.week_start))} ${r.week_start.slice(0, 4)}</td><td class="l"><b>${esc(r.name)}</b></td><td>${n2(r.contract_hours)}</td><td>${n2(r.worked_hours)}</td><td><input data-h="${i}" data-f="leave_hours" inputmode="decimal" value="${Number(r.leave_hours) ? r.leave_hours : ""}" placeholder="0" style="width:70px"></td><td class="${cls(r._var)}"><b>${sgn(r._var)}</b></td><td class="${cls(r._run)}">${sgn(r._run)}</td><td><input class="l" list="hnotes" data-h="${i}" data-f="note" value="${esc(r.note || "")}" style="min-width:220px" placeholder="e.g. annual leave"></td></tr>`).join("") || '<tr><td colspan="8" class="muted l">Nothing logged yet. Press "Log this week from Planday".</td></tr>'}</tbody></table></div><datalist id="hnotes"><option value="Annual leave"><option value="Sick"><option value="Agreed with GM"><option value="Covered an event"></datalist></div>`;
+  $("#hperson").onchange = (e) => { S.hoursPerson = e.target.value; vHours(v); };
+  const reload = async () => { S.hours = (await api("hours.list")).rows; render(); };
+  $("#hfill").onclick = async () => { try { if (addDays(S.wk, 6) >= S.today) throw new Error("This week is not finished yet."); await api("hours.fill", { week_start: S.wk }); await reload(); toast("Logged from Planday."); } catch (e) { toast(e.message, true); } };
+  $("#hfillback").onclick = async () => { const n = Math.min(26, Math.max(1, Number($("#hback").value) || 1)); const btn = $("#hfillback"); btn.disabled = true; let done = 0; try { for (let i = n - 1; i >= 0; i--) { const wk = addDays(S.wk, -7 * i); if (addDays(wk, 6) >= S.today) continue; btn.textContent = "Logging " + fmtShort(wk) + "..."; await api("hours.fill", { week_start: wk }); done++; } await reload(); toast(done + " week" + (done === 1 ? "" : "s") + " logged."); } catch (e) { toast(e.message + (done ? " (" + done + " weeks done)" : ""), true); btn.disabled = false; btn.textContent = "Log the last N weeks up to this one"; } };
+  v.querySelectorAll("[data-h]").forEach((el) => el.onchange = async () => { const r = shown[Number(el.dataset.h)], f = el.dataset.f; try { await api("hours.save", { week_start: r.week_start, key: r.key, [f]: el.value.trim() }); r[f] = f === "note" ? el.value.trim() : Number(el.value) || 0; const m = S.hours.find((x) => x.week_start === r.week_start && x.key === r.key); if (m) m[f] = r[f]; vHours(v); } catch (e) { toast(e.message, true); } });
 }
 
 // ---------------------------------------------------------------- Xero report
