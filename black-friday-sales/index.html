@@ -4,7 +4,7 @@
 <script src="/shared/auth.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Black Friday vouchers - Black Horse Beamish</title>
+<title>Gift Vouchers - Black Horse Beamish</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -57,26 +57,35 @@ table.t td{padding:9px 8px;border-bottom:1px solid var(--mist);vertical-align:to
 .modal h3{font-size:24px;color:var(--sage);margin:0 0 8px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(30px);background:var(--ink);color:#fff;padding:11px 18px;border-radius:999px;opacity:0;pointer-events:none;transition:.2s;z-index:600;max-width:90vw}.toast.on{opacity:1;transform:translateX(-50%)}.toast.bad{background:var(--alert)}
 @media(max-width:700px){table.t.cards thead{display:none}table.t.cards,table.t.cards tbody,table.t.cards tr,table.t.cards td{display:block;width:100%}table.t.cards tr{border:1px solid var(--mist);border-radius:10px;margin-bottom:10px;padding:6px 4px;background:#fff}table.t.cards td{border:0;padding:4px 8px}}
+.ptile{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--celadon);border-radius:10px;padding:10px;cursor:pointer;text-align:left;width:100%}.ptile:hover{border-color:var(--sage);box-shadow:var(--shadow)}.ptile img{width:96px;height:64px;object-fit:cover;border-radius:6px;flex:0 0 auto;background:var(--mist)}.ptile b{display:block;font-size:14px;line-height:1.3}.ptile small{display:block;margin-top:2px}.ptile.off{opacity:.6;cursor:default}.ptile.off:hover{border-color:var(--celadon);box-shadow:none}
+.pgrid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.paybtns{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.paybtn{border:2px solid var(--sage);background:#fff;color:var(--sage);border-radius:10px;min-height:44px;padding:0 14px;font-weight:700;font-size:13px;cursor:pointer}.paybtn[aria-pressed=true]{background:var(--sage);color:#fff}
+.paybody{background:var(--sage-10);border-radius:10px;padding:14px}.chk{display:flex;gap:10px;align-items:center;font-weight:600;margin:10px 0}.chk input{width:22px;height:22px;accent-color:var(--sage)}
+.qrbox{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.qrbox #payqr{background:#fff;padding:10px;border-radius:8px;min-width:250px;min-height:250px}.big{font-family:var(--display);font-size:34px;color:var(--sage);line-height:1.1}
+.vprev{width:100%;height:auto;display:block;border-radius:6px;box-shadow:var(--shadow);background:#eee}
+.sheets{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}.sheetc{background:#fff;border-radius:8px;padding:8px;box-shadow:var(--shadow);font-size:12px}
+.prog{height:10px;background:var(--mist);border-radius:99px;overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--sage);width:0;transition:width .2s}
 </style>
 </head>
 <body>
-<div id="gate"><div class="gatecard"><h1>Black Friday vouchers</h1><div class="sub">Black Horse Beamish</div>
+<div id="gate"><div class="gatecard"><h1>Gift Vouchers</h1><div class="sub">Black Horse Beamish</div>
   <p style="margin:0 0 16px;font-size:14px;color:var(--sage-70)">This opens from the Staff Portal, which knows who you are.</p>
   <a href="https://app.blackhorsebeamish.co.uk/portal/app.html" style="display:block;padding:12px;border-radius:8px;background:var(--sage);color:#fff;text-decoration:none;font-weight:700">Open the Staff Portal</a>
   <div class="notice bad hide" id="gerr" style="margin-top:12px"></div></div></div>
 <div id="app" class="hide">
-  <header class="top"><div class="topin"><div class="brand">Black Friday vouchers<small>Black Horse Beamish</small></div><div class="who"><span id="whoname"></span></div></div></header>
+  <header class="top"><div class="topin"><div class="brand">Gift Vouchers<small>Black Horse Beamish</small></div><div class="who"><span id="whoname"></span></div></div></header>
   <nav class="tabs" aria-label="Sections"><div class="tabsin" id="tabs"></div></nav>
   <main class="shell" id="views"></main>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="art.js"></script>
 <script>
 (function () {
 "use strict";
 var API = "https://safcrtrfdzsnftghibot.supabase.co/functions/v1/voucher-api";
 var KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
-var TABS = [["vouchers", "Vouchers"], ["record", "Record a sale"], ["settings", "Settings"]];
-var S = { me: null, tab: null, rows: [], totals: null, q: "", st: "all", test: false, products: [], cart: {}, settings: null };
+var TABS = [["vouchers", "Vouchers"], ["record", "Sell a voucher"], ["generate", "Generate vouchers"], ["settings", "Settings"]];
+var S = { me: null, tab: null, rows: [], totals: null, q: "", st: "all", test: false, products: [], cart: {}, settings: null, pm: "card_machine", pay: null };
 function $(s) { return document.querySelector(s); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function gbp(n) { n = Number(n || 0); return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.round(n * 100) % 100 ? 2 : 0, maximumFractionDigits: 2 }); }
@@ -94,10 +103,11 @@ function openGate(msg) { $("#gate").style.display = "flex"; $("#app").classList.
 
 function tabs() { $("#tabs").innerHTML = TABS.filter(function (t) { return S.me.tabs.indexOf(t[0]) > -1; }).map(function (t) { return '<button class="tabbtn" data-tab="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : "") + ">" + t[1] + "</button>"; }).join(""); }
 async function show(tab) {
-  S.tab = tab; tabs(); var v = $("#views");
-  if (!tab) { v.innerHTML = '<div class="card">You do not have any tabs on Black Friday vouchers yet. Ask the GM.</div>'; return; }
+  S.tab = tab; stopPoll(); S.pay = null; tabs(); var v = $("#views");
+  if (!tab) { v.innerHTML = '<div class="card">You do not have any tabs on Gift Vouchers yet. Ask the GM.</div>'; return; }
   if (tab === "vouchers") return showVouchers(v);
   if (tab === "record") return showRecord(v);
+  if (tab === "generate") return showGenerate(v);
   if (tab === "settings") return showSettings(v);
 }
 
@@ -117,7 +127,7 @@ function statusPill(v) {
 }
 function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9@.]/g, ""); }
 function filtered() {
-  var q = norm(S.q), qc = String(S.q || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^BF/, "");
+  var q = norm(S.q), qc = String(S.q || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(BF|GV)/, "");
   return S.rows.filter(function (v) {
     if (S.st === "unused" && !(v.status === "valid" || v.status === "part_used")) return false;
     if (S.st === "redeemed" && v.status !== "redeemed") return false;
@@ -138,10 +148,10 @@ function rowsHtml() {
       acts += '<button class="btn sm ghost" data-act="vat" data-id="' + v.id + '">' + (v.vat_receipt_sent_at ? "Resend VAT receipt" : "Send VAT receipt") + '</button> ';
     }
     acts += '<button class="btn sm ghost" data-act="history" data-id="' + v.id + '">History</button>';
-    return "<tr><td><span class=\"code\">" + esc(v.code) + "</span>" + (v.is_test ? ' <span class="pill warn">Test</span>' : "") + "<br>" + statusPill(v) + "</td>" +
+    return "<tr><td><span class=\"code\">" + esc(v.code) + "</span>" + (v.is_test ? ' <span class="pill warn">Test</span>' : "") + (v.printed ? ' <span class="pill">Printed card</span>' : "") + "<br>" + statusPill(v) + "</td>" +
       "<td><b>" + esc(v.title) + "</b><br><span class=\"muted small\">" + gbp(v.price) + (v.kind === "money" ? " for a " + gbp(v.face_value) + " voucher" : "") + "</span></td>" +
       "<td>" + esc(v.buyer) + "<br><span class=\"muted small\">" + esc(v.phone) + (v.email ? "<br>" + esc(v.email) : "") + "</span></td>" +
-      "<td class=\"small\">" + esc(when(v.paid_at || v.created_at)) + "<br><span class=\"muted\">" + (v.source === "staff" ? "By " + esc(v.recorded_by) + " (" + esc(String(v.pay_method).replace(/_/g, " ")) + ")" : "Online") + "</span></td>" +
+      "<td class=\"small\">" + esc(when(v.paid_at || v.created_at)) + "<br><span class=\"muted\">" + (v.source === "staff" ? "By " + esc(v.recorded_by) + " (" + esc(payLabel(v)) + ")" : "Online") + "</span></td>" +
       "<td class=\"small\">" + (v.kind === "stay" ? "Stays until " : "Until ") + esc(day(v.expires_on)) + (v.redeemed_at ? "<br><span class=\"muted\">Used " + esc(when(v.redeemed_at)) + " by " + esc(v.redeemed_by) + "</span>" : "") + "</td>" +
       "<td>" + acts + "</td></tr>";
   }).join("");
@@ -151,14 +161,14 @@ async function showVouchers(v) {
   try {
     var d = await api("admin.list", { include_test: S.test }); S.rows = d.vouchers; S.totals = d.totals;
     var t = d.totals;
-    v.innerHTML = '<div class="pagehead"><h2>Vouchers</h2><span class="muted small">Black Friday sales, online and recorded by staff</span></div>' +
+    v.innerHTML = '<div class="pagehead"><h2>Vouchers</h2><span class="muted small">Every voucher sold: Black Friday online, and in person by staff</span></div>' +
       '<div class="grid g5" style="margin-bottom:16px">' +
         '<div class="stat"><b>' + t.vouchers + '</b><span>Sold</span></div><div class="stat"><b>' + gbp(t.takings) + '</b><span>Takings</span></div>' +
         '<div class="stat"><b>' + t.redeemed + '</b><span>Redeemed</span></div><div class="stat"><b>' + t.outstanding + '</b><span>Still to use</span></div>' +
         '<div class="stat"><b>' + gbp(t.outstanding_value) + '</b><span>Value still to use</span></div></div>' +
       '<div class="card"><div class="bar"><div class="f"><label for="q">Search by voucher code, name, email or phone</label><input id="q" type="search" value="' + esc(S.q) + '" placeholder="e.g. K7M2 or Smith" autocomplete="off"></div>' +
         '<div class="f" style="flex:0 0 180px"><label for="st">Show</label><select id="st"><option value="all">All vouchers</option><option value="unused">Not fully used</option><option value="redeemed">Redeemed</option><option value="voided">Void</option></select></div>' +
-        '<button class="btn ghost" id="csv" type="button">Export CSV</button></div>' +
+        '<button class="btn ghost" id="csv" type="button">Export CSV</button></div><div id="stockhint"></div>' +
       '<label class="small muted" style="display:inline-flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="tst"' + (S.test ? " checked" : "") + '> Show test sales</label>' +
       '<div class="tw"><table class="t cards"><thead><tr><th>Code</th><th>Voucher</th><th>Buyer</th><th>Bought</th><th>Expires / used</th><th></th></tr></thead><tbody id="rows">' + rowsHtml() + '</tbody></table></div></div>' +
       '<div class="card"><h3>By voucher</h3><div class="tw"><table class="t"><thead><tr><th>Voucher</th><th>Sold</th><th>Takings</th><th>Redeemed</th><th>Part used</th><th>Void</th></tr></thead><tbody>' +
@@ -167,7 +177,20 @@ async function showVouchers(v) {
     $("#st").value = S.st;
   } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; }
 }
-document.addEventListener("input", function (e) { if (e.target.id === "q") { S.q = e.target.value; var r = $("#rows"); if (r) r.innerHTML = rowsHtml(); } });
+document.addEventListener("input", function (e) { if (e.target.id === "q") { S.q = e.target.value; var r = $("#rows"); if (r) r.innerHTML = rowsHtml(); stockHint(); } });
+function payLabel(v) { var m = v.pay_method === "sumup_online" ? "card link" : String(v.pay_method || "").replace(/_/g, " "); return m + (v.pay_ref ? ", ref " + v.pay_ref : ""); }
+var hintT = null;
+function stockHint() {
+  clearTimeout(hintT); var box = $("#stockhint"); if (!box) return; box.innerHTML = "";
+  var q0 = S.q; if (filtered().length || String(q0 || "").replace(/[^A-Za-z0-9]/g, "").length < 4) return;
+  hintT = setTimeout(async function () {
+    try {
+      var d = await api("admin.stock_find", { q: q0 }); if (S.q !== q0 || !$("#stockhint") || !d.found.length) return;
+      var f = d.found[0], msg = { printed: "is a printed voucher that has not been bought yet, so it cannot be used. It is sold from Generate vouchers.", held: "is a printed voucher that is being paid for right now.", void: "is a printed voucher that has been cancelled.", sold: "was sold, but is not in this list (it may be a test sale)." }[f.status] || "";
+      $("#stockhint").innerHTML = '<div class="notice warn"><span class="code">' + esc(f.code) + "</span> " + esc(msg) + (f.status === "printed" && S.me.tabs.indexOf("generate") > -1 ? ' <button class="btn sm" data-tab="generate" type="button">Go to Generate vouchers</button>' : "") + "</div>";
+    } catch (e) { /* the hint is a nicety */ }
+  }, 350);
+}
 document.addEventListener("change", function (e) {
   if (e.target.id === "st") { S.st = e.target.value; $("#rows").innerHTML = rowsHtml(); }
   if (e.target.id === "tst") { S.test = e.target.checked; showVouchers($("#views")); }
@@ -222,39 +245,321 @@ document.addEventListener("click", function (e) {
   if (e.target.id === "csv") exportCsv();
 });
 
-/* ------------------------------------------------------------- record a sale */
+/* ------------------------------------------------------------- taking the payment (Sell a voucher, and buying a printed voucher) */
+var PAYS = [["card_machine", "Card reader (SumUp)"], ["link", "Card on their phone (QR)"], ["cash", "Cash"], ["bank_transfer", "Bank transfer"], ["other", "Other"]];
+var PAYCTX = null, PAYPOLL = null;
+function stopPoll() { if (PAYPOLL) { clearInterval(PAYPOLL); PAYPOLL = null; } }
+function loadScript(src) { return new Promise(function (res, rej) { var sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = function () { rej(new Error("Could not load the QR code maker. Check the internet connection, or use another way to pay.")); }; document.head.appendChild(sc); }); }
+function mountPay(ctx) {
+  PAYCTX = ctx; S.pay = null; stopPoll();
+  $("#paywrap").innerHTML = '<div class="card"><h3>Take the payment</h3><div class="paybtns">' + PAYS.map(function (p) { return '<button type="button" class="paybtn" data-pm="' + p[0] + '" aria-pressed="' + (S.pm === p[0]) + '">' + p[1] + "</button>"; }).join("") + '</div><div class="paybody" id="paybody"></div><div class="notice hide" id="paymsg" style="margin-top:12px"></div></div>';
+  renderPayBody();
+}
+function payMsg(t, kind) { var m = $("#paymsg"); if (!m) return; if (!t) { m.classList.add("hide"); return; } m.className = "notice " + (kind || "bad"); m.textContent = t; }
+function renderPayBody() {
+  var b = $("#paybody"); if (!b || !PAYCTX) return; var tot = gbp(PAYCTX.total()), pm = S.pm;
+  document.querySelectorAll(".paybtn").forEach(function (x) { x.setAttribute("aria-pressed", String(x.dataset.pm === pm)); });
+  if (pm === "link") {
+    if (S.pay) return;
+    b.innerHTML = '<p style="margin:0 0 12px">The customer pays <b>' + tot + '</b> by card on their own phone: you show them a QR code, they scan it and pay. The voucher is made the moment the payment goes through.</p><button class="btn" id="paygo" type="button">Show the payment QR code</button>'; return;
+  }
+  var line = { card_machine: "Enter <b>" + tot + "</b> on the card reader and take the card payment. Then tick the box.", cash: "Take <b>" + tot + "</b> in cash. Then tick the box.", bank_transfer: "Check the bank transfer of <b>" + tot + "</b> has arrived. Then tick the box.", other: "Take the payment of <b>" + tot + "</b> another way, say how below, then tick the box." }[pm];
+  var ok = { card_machine: "The card reader has taken " + tot, cash: "I have received " + tot + " in cash", bank_transfer: "The bank transfer of " + tot + " has arrived", other: "I have been paid " + tot }[pm];
+  b.innerHTML = '<p style="margin:0 0 10px">' + line + "</p>" + (pm === "card_machine" || pm === "other" ? '<div class="f"><label for="payref">' + (pm === "other" ? "How were they paid? (needed)" : "Reader receipt number or reference (optional)") + '</label><input id="payref" maxlength="60" autocomplete="off"></div>' : "") +
+    '<label class="chk"><input type="checkbox" id="payok"> ' + ok + '</label><button class="btn" id="payrec" type="button">' + esc(PAYCTX.cta) + "</button>";
+}
+async function showQr(url) {
+  var el = $("#payqr"); if (!el) return;
+  if (!window.QRCode) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
+  el.innerHTML = ""; new QRCode(el, { text: url, width: 230, height: 230, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+}
+function renderLink() {
+  var b = $("#paybody"), p = S.pay; if (!b || !p) return;
+  b.innerHTML = '<div class="qrbox"><div id="payqr" aria-label="Payment QR code"></div><div style="flex:1 1 260px"><div class="big">' + gbp(p.amount) + '</div><p style="margin:6px 0">Ask the customer to scan this with their phone camera and pay by card. This page updates by itself when they have paid.</p><p class="small" style="margin:0 0 8px"><b id="paystate">Waiting for the payment…</b></p>' +
+    '<p class="small muted" style="margin:0 0 10px;word-break:break-all">Or send them this link: <a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.url) + '</a></p><button class="btn ghost sm" id="paycancel" type="button">Cancel this payment</button>' +
+    '<p class="small muted" style="margin:10px 0 0">If you leave this page, a payment that comes in later still makes the voucher and sends the sale email.</p></div></div>';
+  showQr(p.url).catch(function (e) { payMsg(e.message); });
+}
+function startPoll() {
+  stopPoll(); var n = 0;
+  PAYPOLL = setInterval(async function () {
+    if (!S.pay) return stopPoll(); n++;
+    try {
+      var r = await api("admin.pay_status", { order_id: S.pay.order_id });
+      if (r.status === "paid") { stopPoll(); var cx = PAYCTX; S.pay = null; if (cx) cx.paid(r); return; }
+      if (r.status === "failed" || r.status === "expired") { stopPoll(); S.pay = null; payMsg("That card payment did not go through" + (r.status === "expired" ? " (it timed out)" : "") + ". Nothing has been charged and no voucher was made. Try again, or use another way to pay."); renderPayBody(); return; }
+      var st = $("#paystate"); if (st) st.textContent = "Waiting for the payment… (" + n * 3 + " seconds)";
+    } catch (e) { /* try again in three seconds */ }
+  }, 3000);
+}
+document.addEventListener("click", async function (e) {
+  var pb = e.target.closest(".paybtn");
+  if (pb) { if (S.pay) { payMsg("Cancel the card payment first if you want to change how they pay.", "warn"); return; } S.pm = pb.dataset.pm; payMsg(""); renderPayBody(); return; }
+  if (!PAYCTX) return;
+  if (e.target.id === "payrec") {
+    var ctx = PAYCTX, bad = ctx.valid(); if (bad) { payMsg(bad); return; }
+    if (!$("#payok").checked) { payMsg("Please tick the box to say the payment has been taken."); return; }
+    var ref = ($("#payref") || {}).value || ""; if (S.pm === "other" && !ref.trim()) { payMsg("Please say how they paid."); return; }
+    if (!confirm("Record a sale of " + gbp(ctx.total()) + " to " + ctx.buyer().name + " (" + PAYS.filter(function (p) { return p[0] === S.pm; })[0][1].toLowerCase() + ")?\nOnly do this once the payment has been taken.")) return;
+    var go = e.target; go.disabled = true; payMsg("");
+    try { await ctx.record(S.pm, ref.trim()); } catch (err) { go.disabled = false; payMsg(err.message); }
+    return;
+  }
+  if (e.target.id === "paygo") {
+    var c2 = PAYCTX, bad2 = c2.valid(); if (bad2) { payMsg(bad2); return; }
+    var g = e.target; g.disabled = true; payMsg("");
+    try { var r = await api("admin.pay_start", Object.assign({}, c2.buyer(), c2.payload())); S.pay = { order_id: r.order_id, url: r.url, amount: r.amount }; renderLink(); startPoll(); }
+    catch (err2) { g.disabled = false; payMsg(err2.message); }
+    return;
+  }
+  if (e.target.id === "paycancel") {
+    if (!S.pay || !confirm("Cancel this card payment? If the customer has not paid, nothing is charged.")) return;
+    try { await api("admin.pay_cancel", { order_id: S.pay.order_id }); stopPoll(); S.pay = null; payMsg(""); renderPayBody(); } catch (err3) { payMsg(err3.message); }
+  }
+});
+function bookingFor(vs, products) {
+  return vs.map(function (x) { var p = (products || []).filter(function (q) { return q.title === x.title; })[0] || {}; return { title: x.title, code: x.code, kind: x.kind, expires_on: x.expires_on, book_how: x.book_how || p.book_how || "", contact_phone: x.contact_phone || p.contact_phone || "" }; });
+}
+function showSold(r, name, products, printed) {
+  stopPoll(); S.pay = null; var vs = bookingFor(r.vouchers, products);
+  $("#views").innerHTML = '<div class="pagehead"><h2>' + (printed ? "Voucher sold" : "Sale recorded") + '</h2></div><div class="card"><div class="notice ok">' + gbp(r.amount) + " recorded for " + esc(name) + ". " + (r.emailed_buyer ? "A receipt has been emailed to them." : "No email was sent to the buyer.") + (r.emailed_staff ? " The sale email has gone to the GM and stay@." : "") + "</div>" +
+    vs.map(function (x) { return '<p style="margin:0 0 12px"><b>' + esc(x.title) + '</b><br><span class="code" style="font-size:26px;color:var(--sage)">' + esc(x.code) + "</span>" + (x.expires_on ? '<br><span class="muted small">' + (x.kind === "stay" ? "Valid for stays until " : "Valid until ") + esc(day(x.expires_on)) + "</span>" : "") + "</p>"; }).join("") +
+    '<p class="muted">' + (printed ? "The printed voucher is now live: it can be redeemed like any other. " : "") + bookingNote(vs) + '</p><button class="btn" data-tab="' + (printed ? "generate" : "record") + '" type="button">' + (printed ? "Sell another printed voucher" : "Sell another voucher") + '</button> <button class="btn ghost" data-tab="vouchers" type="button">See all vouchers</button></div>';
+}
+
+/* ------------------------------------------------------------- sell a voucher */
 async function showRecord(v) {
-  v.innerHTML = '<div class="pagehead"><h2>Record a sale</h2></div><p class="muted">Loading…</p>';
+  v.innerHTML = '<div class="pagehead"><h2>Sell a voucher</h2></div><p class="muted">Loading…</p>';
   try { if (!S.products.length) S.products = (await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY, apikey: KEY }, body: JSON.stringify({ action: "info" }) }).then(function (r) { return r.json(); })).products; } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
   S.cart = {};
-  v.innerHTML = '<div class="pagehead"><h2>Record a sale</h2></div><p class="lead">For a voucher bought by phone or in person. Take the payment first (cash, the card machine or a bank transfer), then record it here. The voucher number is made straight away. This works even when the website sale is switched off.</p>' +
-    '<div class="card"><h3>What are they buying?</h3>' + S.products.map(function (p) { return '<div class="qrow"><div class="n"><b>' + esc(p.title) + "</b><small>" + gbp(p.price) + " &middot; save up to " + p.save_pct + '%</small></div><div class="qty"><button type="button" data-rq="-" data-k="' + p.key + '">&minus;</button><output id="rq-' + p.key + '">0</output><button type="button" data-rq="+" data-k="' + p.key + '">+</button></div></div>'; }).join("") +
+  v.innerHTML = '<div class="pagehead"><h2>Sell a voucher</h2></div><p class="lead">For a voucher bought by phone or in person. Choose what they are buying, add their details, then take the payment on the card reader, by card on their phone, in cash or by bank transfer. The voucher is made as soon as the payment is taken, and this works even when the website sale is switched off. Selling a card you printed earlier? Use Generate vouchers.</p>' +
+    '<div class="card"><h3>What are they buying?</h3>' + S.products.map(function (p) { return '<div class="qrow"><div class="n"><b>' + esc(p.title) + "</b><small>" + gbp(p.price) + (Number(p.normal_price) > Number(p.price) ? " (normally " + gbp(p.normal_price) + ")" : "") + '</small></div><div class="qty"><button type="button" data-rq="-" data-k="' + p.key + '">&minus;</button><output id="rq-' + p.key + '">0</output><button type="button" data-rq="+" data-k="' + p.key + '">+</button></div></div>'; }).join("") +
       '<p style="font-size:20px;margin:12px 0 0"><b>Total <span id="rtotal">£0</span></b></p></div>' +
     '<div class="card"><h3>Who is buying?</h3><div class="grid g2"><div class="f"><label for="rn">Name</label><input id="rn" maxlength="80"></div><div class="f"><label for="rp">Phone</label><input id="rp" type="tel" maxlength="30"></div>' +
-      '<div class="f"><label for="re">Email (so we can send the voucher)</label><input id="re" type="email" maxlength="120"></div><div class="f"><label for="rm">How did they pay?</label><select id="rm"><option value="">Choose…</option><option value="card_machine">Card machine</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></div></div>' +
-      '<div class="f" style="margin-top:12px"><label for="rt">Note (optional)</label><input id="rt" maxlength="300"></div>' +
-      '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="rs" checked> Email the voucher to the buyer (only if an email address is given)</label>' +
-      '<div class="notice hide" id="rmsg" style="margin-top:12px"></div><div style="margin-top:14px"><button class="btn" id="rgo" type="button">Record sale and make voucher</button></div></div>';
+      '<div class="f"><label for="re">Email (so we can send the voucher)</label><input id="re" type="email" maxlength="120"></div><div class="f"><label for="rt">Note (optional)</label><input id="rt" maxlength="300"></div></div>' +
+      '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="rs" checked> Email the voucher to the buyer (only if an email address is given)</label></div>' +
+    '<div id="paywrap"></div>';
+  mountPay({
+    cta: "Record sale and make voucher", total: cartTotal,
+    valid: function () { if (!Object.keys(S.cart).length) return "Please choose at least one voucher."; if (!$("#rn").value.trim()) return "Please enter the buyer's name."; return ""; },
+    buyer: function () { return { name: $("#rn").value.trim(), phone: $("#rp").value, email: $("#re").value, note: $("#rt").value, send_email: $("#rs").checked }; },
+    payload: function () { return { items: S.cart }; },
+    record: async function (method, ref) { var b = this.buyer(), r = await api("admin.record_sale", Object.assign({ pay_method: method, pay_ref: ref, items: S.cart }, b)); showSold(r, b.name, S.products, false); },
+    paid: function (r) { showSold({ amount: r.amount, vouchers: r.vouchers, emailed_buyer: r.emailed_buyer }, ($("#rn") || {}).value || "the buyer", S.products, false); }
+  });
 }
 function cartTotal() { return S.products.reduce(function (t, p) { return t + (S.cart[p.key] || 0) * p.price; }, 0); }
-document.addEventListener("click", async function (e) {
-  var b = e.target.closest("[data-rq]");
-  if (b) { var k = b.dataset.k, n = Math.max(0, Math.min(10, (S.cart[k] || 0) + (b.dataset.rq === "+" ? 1 : -1))); S.cart[k] = n; if (!n) delete S.cart[k]; $("#rq-" + k).textContent = n; $("#rtotal").textContent = gbp(cartTotal()); return; }
-  if (e.target.id !== "rgo") return;
-  var msg = $("#rmsg"), go = e.target; msg.className = "notice bad"; msg.classList.remove("hide");
-  var name = $("#rn").value.trim(), method = $("#rm").value;
-  if (!Object.keys(S.cart).length) { msg.textContent = "Please choose at least one voucher."; return; }
-  if (!name) { msg.textContent = "Please enter the buyer's name."; return; }
-  if (!method) { msg.textContent = "Please say how they paid."; return; }
-  if (!confirm("Record a sale of " + gbp(cartTotal()) + " to " + name + " (" + $("#rm").selectedOptions[0].textContent + ")?\nOnly do this once the payment has been taken.")) { msg.classList.add("hide"); return; }
-  go.disabled = true;
-  try {
-    var r = await api("admin.record_sale", { name: name, phone: $("#rp").value, email: $("#re").value, pay_method: method, note: $("#rt").value, send_email: $("#rs").checked, items: S.cart });
-    $("#views").innerHTML = '<div class="pagehead"><h2>Sale recorded</h2></div><div class="card"><div class="notice ok">' + gbp(r.amount) + " recorded for " + esc(name) + ". " + (r.emailed_buyer ? "The voucher has been emailed to them." : "No voucher email was sent to the buyer.") + (r.emailed_staff ? " The sale email has gone to the GM and stay@." : "") + "</div>" +
-      r.vouchers.map(function (x) { return '<p style="margin:0 0 12px"><b>' + esc(x.title) + '</b><br><span class="code" style="font-size:26px;color:var(--sage)">' + esc(x.code) + "</span></p>"; }).join("") +
-      '<p class="muted">' + bookingNote(r.vouchers) + '</p><button class="btn" data-tab="record" type="button">Record another sale</button> <button class="btn ghost" data-tab="vouchers" type="button">See all vouchers</button></div>';
-  } catch (err) { go.disabled = false; msg.textContent = err.message; }
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("[data-rq]"); if (!b) return;
+  if (S.pay) { payMsg("Cancel the card payment first if you want to change the order.", "warn"); return; }
+  var k = b.dataset.k, n = Math.max(0, Math.min(10, (S.cart[k] || 0) + (b.dataset.rq === "+" ? 1 : -1))); S.cart[k] = n; if (!n) delete S.cart[k]; $("#rq-" + k).textContent = n; $("#rtotal").textContent = gbp(cartTotal()); renderPayBody();
 });
+
+/* ------------------------------------------------------------- generate vouchers */
+var GEN = { d: null, q: "", st: "unsold" }, B = null, PRINTPOLL = null;
+function prodImg(p) { var f = String(p.photo || "").split(",")[0].trim(); return f ? "../black-friday/img/" + f : ""; }
+async function showGenerate(v) {
+  v.innerHTML = '<div class="pagehead"><h2>Generate vouchers</h2></div><p class="muted">Loading…</p>';
+  try { GEN.d = await api("admin.stock_list", {}); } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
+  renderGenerate(v);
+}
+function ptile(p) {
+  var im = prodImg(p), inner = (im ? '<img src="' + esc(im) + '" alt="">' : "") + "<span><b>" + esc(p.title) + "</b><small class=\"muted\">" + gbp(p.price) + (p.code_pool ? " &middot; codes come from Aston Workshop, so this one is sold from Sell a voucher" : "") + "</small></span>";
+  return p.code_pool ? '<div class="ptile off">' + inner + "</div>" : '<button type="button" class="ptile" data-make="' + esc(p.key) + '">' + inner + "</button>";
+}
+function stockFiltered() {
+  var q = String(GEN.q || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^GV/, "");
+  return GEN.d.stock.filter(function (r) {
+    if (GEN.st === "unsold" && !(r.status === "printed" || r.status === "held")) return false;
+    if (GEN.st === "sold" && r.status !== "sold") return false;
+    if (GEN.st === "void" && r.status !== "void") return false;
+    return !q || r.code.replace(/[^A-Z0-9]/g, "").slice(2).indexOf(q) > -1;
+  });
+}
+function stockRowsHtml() {
+  var rows = stockFiltered(), ed = S.me.edit;
+  if (!rows.length) return '<tr><td colspan="5" class="muted">' + (GEN.d.stock.length ? "Nothing matches that." : "No vouchers have been generated yet. Pick a voucher above to make some.") + "</td></tr>";
+  var shown = rows.slice(0, 200);
+  return shown.map(function (r) {
+    var pill = r.status === "printed" ? '<span class="pill ok">Not sold yet</span>' : r.status === "held" ? '<span class="pill warn">Being paid for</span>' : r.status === "sold" ? '<span class="pill dark">Sold</span>' : '<span class="pill bad">Cancelled</span>';
+    var act = r.status === "printed" && ed ? '<button class="btn sm" data-buy="' + esc(r.code) + '" type="button">Purchase</button> <button class="btn sm ghost" data-void="' + esc(r.code) + '" type="button">Cancel card</button>' : r.status === "sold" ? '<span class="muted small">See the Vouchers tab</span>' : r.status === "void" ? '<span class="muted small">' + esc(r.void_note) + "</span>" : "";
+    return '<tr><td><span class="code">' + esc(r.code) + "</span>" + (r.is_test ? ' <span class="pill warn">Test</span>' : "") + "</td><td>" + esc(r.title) + '<br><span class="muted small">' + (r.price == null ? "" : gbp(r.price)) + "</span></td><td>" + pill + '</td><td class="small">Batch ' + esc(r.batch_no) + "</td><td>" + act + "</td></tr>";
+  }).join("") + (rows.length > shown.length ? '<tr><td colspan="5" class="muted small">Showing the first ' + shown.length + " of " + rows.length + ". Type a code to narrow it down.</td></tr>" : "");
+}
+function renderGenerate(v) {
+  var d = GEN.d, ed = S.me.edit;
+  v.innerHTML = '<div class="pagehead"><h2>Generate vouchers</h2><span class="muted small">Vouchers printed on card, ready to sell</span></div>' +
+    '<p class="lead">Getting ready for an event? Pick a voucher and say how many. Each one gets its own code, and the sheets are ready to print and cut out. A card is not a live voucher until someone buys it: type the code from the card into the box below and press Purchase.</p>' +
+    (ed ? '<div class="card"><h3>Make vouchers</h3><div class="pgrid">' + d.products.map(ptile).join("") + "</div></div>" : "") +
+    '<div class="card"><h3>Printed vouchers</h3><div class="bar"><div class="f"><label for="sq">Type or scan the code from the card</label><input id="sq" type="search" value="' + esc(GEN.q) + '" placeholder="e.g. GV-K7M2-QR9X or K7M2" autocomplete="off"></div>' +
+      '<div class="f" style="flex:0 0 190px"><label for="ss">Show</label><select id="ss"><option value="unsold">Not sold yet</option><option value="sold">Sold</option><option value="void">Cancelled</option><option value="all">All</option></select></div></div>' +
+      '<div class="tw"><table class="t cards"><thead><tr><th>Code</th><th>Voucher</th><th>Status</th><th>Batch</th><th></th></tr></thead><tbody id="srows">' + stockRowsHtml() + "</tbody></table></div></div>" +
+    '<div class="card"><h3>Batches</h3><div class="tw"><table class="t"><thead><tr><th>Batch</th><th>Voucher</th><th>Made</th><th>Not sold</th><th>Sold</th><th></th></tr></thead><tbody>' +
+      (d.batches.map(function (b) { return "<tr><td>Batch " + b.no + (b.is_test ? ' <span class="pill warn">Test</span>' : "") + '</td><td>' + esc(b.title) + '</td><td class="small">' + esc(when(b.created_at)) + "<br>" + b.qty + " by " + esc(b.created_by) + "</td><td>" + (b.unsold + b.held) + "</td><td>" + b.sold + "</td><td>" + (S.me.edit ? '<button class="btn sm ghost" data-batch="' + esc(b.id) + '" type="button">Preview and print</button>' : "") + "</td></tr>"; }).join("") || '<tr><td colspan="6" class="muted">No batches yet.</td></tr>') + "</tbody></table></div></div>";
+  $("#ss").value = GEN.st;
+}
+document.addEventListener("input", function (e) { if (e.target.id === "sq") { GEN.q = e.target.value; var r = $("#srows"); if (r) r.innerHTML = stockRowsHtml(); } });
+document.addEventListener("change", function (e) { if (e.target.id === "ss") { GEN.st = e.target.value; $("#srows").innerHTML = stockRowsHtml(); } });
+document.addEventListener("click", async function (e) {
+  var mk = e.target.closest("[data-make]"), by = e.target.closest("[data-buy]"), vd = e.target.closest("[data-void]"), bt = e.target.closest("[data-batch]");
+  if (mk) return makeDialog(mk.dataset.make);
+  if (by) return showPurchase(by.dataset.buy);
+  if (bt) return openBatch(bt.dataset.batch);
+  if (vd) {
+    var code = vd.dataset.void;
+    modal("<h3>Cancel this card</h3><p><span class=\"code\">" + esc(code) + '</span></p><div class="notice warn">A cancelled card can never be sold. Use this for a misprint, or a card that has been lost or damaged. A reason is needed and is kept.</div><div class="f"><label for="vn">Reason</label><input id="vn" maxlength="300" placeholder="e.g. misprint"></div>' +
+      '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn danger" id="ok" type="button">Cancel card</button><button class="btn ghost" data-close type="button">Keep it</button></div>',
+      function (m) { m.querySelector("#ok").onclick = async function () { var n = m.querySelector("#vn").value.trim(); if (!n) { toast("Please give a reason.", true); return; } this.disabled = true; try { await api("admin.stock_void", { code: code, note: n }); m.remove(); toast("Cancelled."); showGenerate($("#views")); } catch (err) { this.disabled = false; toast(err.message, true); } }; });
+  }
+});
+function makeDialog(key) {
+  var p = GEN.d.products.filter(function (x) { return x.key === key; })[0]; if (!p) return;
+  var sheets = function (n) { return Math.ceil(n / 2); };
+  modal("<h3>" + esc(p.title) + '</h3><p class="muted" style="margin-top:0">How many vouchers do you want to make? Each gets its own code. Two fit on each A4 sheet.</p><div class="f"><label for="mq">Number of vouchers</label><input id="mq" type="number" min="1" max="200" value="10" inputmode="numeric"></div><p class="small muted" id="msh">That is 5 sheets, front and back.</p>' +
+    '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="ok" type="button">Generate</button><button class="btn ghost" data-close type="button">Cancel</button></div>',
+    function (m) {
+      var inp = m.querySelector("#mq"); inp.focus(); inp.select();
+      inp.oninput = function () { var n = Math.round(Number(inp.value)); m.querySelector("#msh").textContent = n >= 1 && n <= 200 ? "That is " + sheets(n) + " sheet" + (sheets(n) === 1 ? "" : "s") + ", front and back." : "Choose between 1 and 200."; };
+      m.querySelector("#ok").onclick = async function () {
+        var n = Math.round(Number(inp.value)); if (!(n >= 1 && n <= 200)) { toast("Choose between 1 and 200 vouchers.", true); return; }
+        this.disabled = true; this.textContent = "Generating…";
+        try { var r = await api("admin.stock_make", { product_key: key, qty: n }); m.remove(); openBatch(r.batch.id, { batch: r.batch, codes: r.codes.map(function (c) { return { code: c }; }) }); }
+        catch (err) { this.disabled = false; this.textContent = "Generate"; toast(err.message, true); }
+      };
+    });
+}
+
+/* ---- one batch: preview, PDF, print */
+function flipPref() { try { return localStorage.getItem("gv_flip") === "short" ? "short" : "long"; } catch (e) { return "long"; } }
+async function openBatch(id, pre) {
+  var v = $("#views"); v.innerHTML = '<div class="pagehead"><h2>Batch</h2></div><p class="muted">Loading…</p>';
+  try {
+    var d = pre || await api("admin.stock_batch", { batch_id: id });
+    if (!GEN.d) GEN.d = await api("admin.stock_list", {});
+    var p = GEN.d.products.filter(function (x) { return x.key === d.batch.product_key; })[0]; if (!p) throw new Error("That voucher type is no longer available.");
+    var codes = d.codes.map(function (c) { return c.code; }).sort();
+    B = { batch: d.batch, codes: codes, p: p, set: GEN.d.settings, flip: flipPref(), jpeg: {}, b64: {}, jobs: [], front: null, sheets: Math.ceil(codes.length / 2) };
+    stopPrintPoll(); renderBatch(v);
+    api("admin.print_info").then(function (i) { var el = $("#agent"); if (el) el.innerHTML = i.agent_online ? '<span class="pill ok">Printer ready</span> ' + esc(i.printer) : '<span class="pill bad">The print computer looks switched off</span> You can still download the PDF.'; }).catch(function () {});
+    previewBatch(0); buildThumbs();
+  } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + '</b></div><p><button class="btn ghost" data-tab="generate" type="button">Back</button></p>'; }
+}
+function renderBatch(v) {
+  var b = B.batch, n = B.codes.length;
+  v.innerHTML = '<div class="pagehead"><h2>Batch ' + b.no + '</h2><span class="muted small">' + n + " &times; " + esc(b.title) + '</span></div><p><button class="btn ghost sm" data-tab="generate" type="button">&larr; Back to printed vouchers</button></p>' +
+    '<div class="notice ok">' + n + " voucher" + (n === 1 ? "" : "s") + " generated with their own codes. They are not live until somebody buys one. Check the preview, then print or download.</div>" +
+    '<div class="card"><h3>Preview</h3><div class="grid g2"><div><div class="muted small" style="margin-bottom:4px">FRONT</div><div id="pvf"></div></div><div><div class="muted small" style="margin-bottom:4px">BACK (the code is different on every voucher)</div><div id="pvb"></div></div></div>' +
+      '<div class="f" style="margin-top:12px;max-width:340px"><label for="pvs">Show the back of voucher</label><select id="pvs">' + B.codes.map(function (c, i) { return '<option value="' + i + '">' + (i + 1) + ". " + esc(c) + "</option>"; }).join("") + "</select></div></div>" +
+    '<div class="card"><h3>Print</h3><p class="small muted" style="margin-top:0">The vouchers are 210 &times; 99 mm, so two fit on an A4 sheet with a border and dashed lines to cut along. Print the fronts, then print the backs on the other side of the same sheets.</p>' +
+      '<div class="f" style="max-width:420px"><label for="flip">When the sheets go back in for the backs, you turn them over</label><select id="flip"><option value="long">Side to side, like turning a page</option><option value="short">Top to bottom, like turning a calendar</option></select></div>' +
+      '<p class="small muted" style="margin:6px 0 12px">Not sure? Print the front and back of sheet 1 first and hold it up to the light: each back should sit exactly behind its front.</p>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="pf" type="button">Print all fronts (' + B.sheets + ")</button><button class=\"btn\" id=\"pk\" type=\"button\">Print all backs (" + B.sheets + ')</button><button class="btn ghost" id="po" type="button">Print front and back in order</button><button class="btn ghost" id="pdf" type="button">Download PDF</button></div>' +
+      '<p class="small" id="agent" style="margin:12px 0 0"></p><div class="prog hide" id="prog"><i></i></div><div class="notice hide" id="pmsg" style="margin-top:8px"></div></div>' +
+    '<div class="card"><h3>Sheets</h3><div class="sheets" id="sheets">' + Array.apply(null, Array(B.sheets)).map(function (_, k) { return '<div class="sheetc"><b>Sheet ' + (k + 1) + '</b><div class="muted small">' + Math.min(2, n - 2 * k) + ' voucher' + (n - 2 * k > 1 ? "s" : "") + '</div><div id="th-' + k + 'front" style="margin:6px 0"></div><div id="th-' + k + 'back" style="margin:6px 0"></div><button class="btn sm ghost" data-pg="' + k + ':front" type="button">Print front</button> <button class="btn sm ghost" data-pg="' + k + ':back" type="button">Print back</button></div>'; }).join("") + "</div></div>";
+  $("#flip").value = B.flip;
+}
+async function previewBatch(i) {
+  try {
+    if (!B.front) B.front = await GVArt.drawFront(B.p);
+    var f = $("#pvf"); if (f && !f.firstChild) { B.front.className = "vprev"; f.appendChild(B.front); }
+    var bk = await GVArt.drawBack(B.p, B.codes[i], B.set), box = $("#pvb"); if (!box) return; bk.className = "vprev"; box.innerHTML = ""; box.appendChild(bk);
+  } catch (e) { var m = $("#pmsg"); if (m) { m.className = "notice bad"; m.textContent = e.message; } }
+}
+async function pageOf(k, side) {
+  var n = B.codes.length, mine = B.codes.slice(2 * k, 2 * k + 2), key = side === "front" ? "F" + mine.length : k + "B" + B.flip;
+  if (B.jpeg[key]) return B.jpeg[key];
+  if (!B.front) B.front = await GVArt.drawFront(B.p);
+  var slots = [];
+  if (side === "front") mine.forEach(function () { slots.push(B.front); });
+  else for (var i = 0; i < mine.length; i++) slots.push(await GVArt.drawBack(B.p, mine[i], B.set));
+  var sc = GVArt.sheet(side, slots, { flip: B.flip, info: "Batch " + B.batch.no + "  \u00b7  " + B.p.title + (side === "back" ? "  \u00b7  Sheet " + (k + 1) + " of " + B.sheets : "") });
+  var blob = await GVArt.toBlob(sc, 0.92), pg = { w: sc.width, h: sc.height, blob: blob, thumb: GVArt.thumb(sc, 300) };
+  slots.length = 0; B.jpeg[key] = pg; return pg;
+}
+var thumbRun = 0;
+async function buildThumbs(sideOnly) {
+  var run = ++thumbRun;
+  for (var k = 0; k < B.sheets; k++) for (var s = 0; s < 2; s++) {
+    var side = s ? "back" : "front"; if (sideOnly && side !== sideOnly) continue;
+    if (run !== thumbRun || !B) return;
+    try { var pg = await pageOf(k, side), el = $("#th-" + k + side); if (el) { el.innerHTML = ""; pg.thumb.style.cssText = "width:100%;height:auto;display:block;border:1px solid var(--mist)"; el.appendChild(pg.thumb.cloneNode ? cloneCanvas(pg.thumb) : pg.thumb); } } catch (e) { return; }
+  }
+}
+function cloneCanvas(c) { var n = document.createElement("canvas"); n.width = c.width; n.height = c.height; n.getContext("2d").drawImage(c, 0, 0); n.style.cssText = "width:100%;height:auto;display:block;border:1px solid var(--mist)"; return n; }
+document.addEventListener("change", function (e) {
+  if (e.target.id === "pvs") previewBatch(Number(e.target.value));
+  if (e.target.id === "flip" && B) { B.flip = e.target.value; try { localStorage.setItem("gv_flip", B.flip); } catch (x) { /* fine */ } buildThumbs("back"); }
+});
+function stopPrintPoll() { if (PRINTPOLL) { clearInterval(PRINTPOLL); PRINTPOLL = null; } }
+function pmsg(t, kind) { var m = $("#pmsg"); if (!m) return; m.className = "notice " + (kind || "bad") + (t ? "" : " hide"); m.textContent = t || ""; }
+async function printPages(list) {
+  if (!B || !list.length) return;
+  if (!confirm("Send " + list.length + " page" + (list.length === 1 ? "" : "s") + " to the office printer?")) return;
+  var prog = $("#prog"); prog.classList.remove("hide"); var bar = prog.firstChild; bar.style.width = "0"; pmsg("");
+  stopPrintPoll(); B.jobs = []; var failed = "";
+  document.querySelectorAll("#pf,#pk,#po,[data-pg]").forEach(function (x) { x.disabled = true; });
+  try {
+    for (var i = 0; i < list.length; i++) {
+      var k = list[i][0], side = list[i][1], pg = await pageOf(k, side), key = side === "front" ? "F" + Math.min(2, B.codes.length - 2 * k) : k + "B" + B.flip;
+      if (!B.b64[key]) B.b64[key] = await GVArt.blobToB64(pg.blob);
+      var r = await api("admin.print_job", { page: B.b64[key], label: "Gift vouchers: Batch " + B.batch.no + ", " + B.p.title + " (sheet " + (k + 1) + " of " + B.sheets + ", " + side + ")" });
+      B.jobs.push(r.id); bar.style.width = Math.round((i + 1) / list.length * 60) + "%";
+      if (!r.agent_online && !failed) failed = "The print computer looks switched off, so the pages will wait in the queue until it is back on.";
+    }
+  } catch (e) { pmsg(e.message); }
+  document.querySelectorAll("#pf,#pk,#po,[data-pg]").forEach(function (x) { x.disabled = false; });
+  if (!B.jobs.length) { prog.classList.add("hide"); return; }
+  var total = B.jobs.length, ids = B.jobs.slice();
+  var tickPoll = async function () {
+    try {
+      var d = await api("admin.print_status", { ids: ids }), done = d.jobs.filter(function (j) { return j.status === "printed"; }).length, bad = d.jobs.filter(function (j) { return j.status === "failed" || j.status === "cancelled"; });
+      bar.style.width = (60 + Math.round(done / total * 40)) + "%";
+      if (bad.length) { stopPrintPoll(); pmsg(bad.length + " page" + (bad.length === 1 ? "" : "s") + " did not print: " + (bad[0].error || "the printer did not take it") + ". Check the printer and try again."); return; }
+      if (done === total) { stopPrintPoll(); pmsg("All " + total + " page" + (total === 1 ? "" : "s") + " sent to the printer and printed.", "ok"); return; }
+      pmsg(done + " of " + total + " printed. " + (d.agent_online ? "" : "The print computer looks switched off, so the rest are waiting."), "warn");
+    } catch (e) { /* try again */ }
+  };
+  pmsg(failed || "Sent " + total + " page" + (total === 1 ? "" : "s") + " to the printer…", failed ? "warn" : "ok"); PRINTPOLL = setInterval(tickPoll, 3000); tickPoll();
+}
+document.addEventListener("click", async function (e) {
+  if (!B) return; var id = e.target.id, pg = e.target.closest("[data-pg]");
+  var all = function (side) { var l = []; for (var k = 0; k < B.sheets; k++) l.push([k, side]); return l; };
+  if (id === "pf") return printPages(all("front"));
+  if (id === "pk") return printPages(all("back"));
+  if (id === "po") { var l = []; for (var k = 0; k < B.sheets; k++) { l.push([k, "front"]); l.push([k, "back"]); } return printPages(l); }
+  if (pg) { var pp = pg.dataset.pg.split(":"); return printPages([[Number(pp[0]), pp[1]]]); }
+  if (id === "pdf") {
+    e.target.disabled = true; var old = e.target.textContent; e.target.textContent = "Making the PDF…";
+    try {
+      var raw = [], uniq = new Map(), pages = []; for (var j = 0; j < B.sheets; j++) { raw.push(await pageOf(j, "front")); raw.push(await pageOf(j, "back")); }
+      for (var qi = 0; qi < raw.length; qi++) { var px = raw[qi]; if (!uniq.has(px)) uniq.set(px, { bytes: new Uint8Array(await px.blob.arrayBuffer()), w: px.w, h: px.h }); pages.push(uniq.get(px)); }
+      var blob = GVArt.pdf(pages), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "Gift vouchers - Batch " + B.batch.no + " - " + B.p.title.replace(/[^A-Za-z0-9 -]/g, "") + ".pdf"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+      pmsg("PDF downloaded: front and back pages one after the other, for printing on both sides.", "ok");
+    } catch (err) { pmsg(err.message); }
+    e.target.disabled = false; e.target.textContent = old;
+  }
+});
+
+/* ---- buying a printed voucher */
+function showPurchase(code) {
+  var r = GEN.d.stock.filter(function (x) { return x.code === code; })[0], p = r && GEN.d.products.filter(function (x) { return x.key === r.product_key; })[0];
+  if (!r || !p) { toast("Could not find that voucher.", true); return; }
+  var v = $("#views"), set = GEN.d.settings;
+  v.innerHTML = '<div class="pagehead"><h2>Purchase a voucher</h2></div><p><button class="btn ghost sm" data-tab="generate" type="button">&larr; Back to printed vouchers</button></p>' +
+    '<div class="card"><div class="muted small">VOUCHER ON THE CARD</div><div class="code" style="font-size:30px;color:var(--sage)">' + esc(code) + '</div><p style="margin:6px 0 0"><b>' + esc(p.title) + '</b><br><span class="big">' + gbp(p.price) + '</span><br><span class="muted small">' + (p.kind === "stay" ? "Valid for stays until " + esc(day(set.stay_book_by)) : "Valid for " + set.expiry_months + " months from today") + '</span></p></div>' +
+    '<div class="card"><h3>Who is buying?</h3><div class="grid g2"><div class="f"><label for="rn">Name</label><input id="rn" maxlength="80"></div><div class="f"><label for="rp">Phone</label><input id="rp" type="tel" maxlength="30"></div>' +
+      '<div class="f"><label for="re">Email (for their receipt)</label><input id="re" type="email" maxlength="120"></div><div class="f"><label for="rt">Note (optional)</label><input id="rt" maxlength="300"></div></div>' +
+      '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="rs" checked> Email a receipt to the buyer (only if an email address is given)</label></div><div id="paywrap"></div>';
+  mountPay({
+    cta: "Complete purchase", total: function () { return Number(p.price); },
+    valid: function () { return $("#rn").value.trim() ? "" : "Please enter the buyer's name."; },
+    buyer: function () { return { name: $("#rn").value.trim(), phone: $("#rp").value, email: $("#re").value, note: $("#rt").value, send_email: $("#rs").checked }; },
+    payload: function () { return { stock_code: code }; },
+    record: async function (method, ref) { var b = this.buyer(), res = await api("admin.stock_sell", Object.assign({ code: code, pay_method: method, pay_ref: ref }, b)); GEN.d = null; showSold(res, b.name, GEN_PRODUCTS(p), true); },
+    paid: function (res) { GEN.d = null; showSold({ amount: res.amount, vouchers: res.vouchers, emailed_buyer: res.emailed_buyer }, ($("#rn") || {}).value || "the buyer", GEN_PRODUCTS(p), true); }
+  });
+}
+function GEN_PRODUCTS(p) { return [p]; }
 
 /* ------------------------------------------------------------- settings */
 function ukParts(iso) {
@@ -289,7 +594,7 @@ function astonCard(p, cl, ed) {
 async function showSettings(v) {
   v.innerHTML = '<div class="pagehead"><h2>Settings</h2></div><p class="muted">Loading…</p>';
   try {
-    var d = await api("admin.settings_get"), s = d.settings; S.settings = s; var o = ukParts(s.opens_at), c = ukParts(s.closes_at), ed = S.me.edit;
+    var d = await api("admin.settings_get"), s = d.settings; S.settings = s; S.priceRows = d.products; var o = ukParts(s.opens_at), c = ukParts(s.closes_at), ed = S.me.edit;
     var pool = d.products.filter(function (p) { return p.code_pool; })[0], cl = pool ? await api("admin.codes_list", { product_key: pool.key }) : null;
     v.innerHTML = '<div class="pagehead"><h2>Settings</h2></div>' +
       '<div class="card"><h3>The website sale</h3><div class="notice ' + (d.sale.state === "open" ? "ok" : "warn") + '" id="state">' + (d.sale.state === "open" ? "The vouchers are on sale on the website now." : esc(d.sale.message)) + "</div>" +
@@ -302,11 +607,18 @@ async function showSettings(v) {
       '<p class="small muted">Stay vouchers (the overnight stay and the hot tub suite night) are valid for stays until <b>' + esc(day(s.stay_book_by)) + '</b> (the stay itself must be on or before this date). A change to the months only affects vouchers sold from now on.</p>' +
       '<div class="f" style="margin-top:12px"><label for="tx">Extra terms (shown on the page and in the voucher email)</label><textarea id="tx" placeholder="Leave blank until the wording is agreed. For example refunds, passing a voucher to someone else, dates it cannot be used.">' + esc(s.terms_extra || "") + '</textarea></div>' +
       (ed ? '<div style="margin-top:14px"><button class="btn" id="ssave" type="button">Save settings</button></div>' : "") + "</div>" +
-      '<div class="card"><h3>Prices</h3><table class="t"><thead><tr><th>Voucher</th><th>Price</th><th>Normally</th><th>Shown as</th></tr></thead><tbody>' + d.products.map(function (p) { return "<tr><td>" + esc(p.title) + "</td><td>" + gbp(p.price) + "</td><td>" + gbp(p.normal_price) + "</td><td>Save up to " + p.save_pct + "%</td></tr>"; }).join("") + '</tbody></table><p class="small muted" style="margin:10px 0 0">The percentage is worked out from the two prices and rounded down. To change a price, ask for it to be changed.</p></div>' +
+      '<div class="card"><h3>Prices</h3><div class="tw"><table class="t"><thead><tr><th>Voucher</th><th>Price</th><th>Normally</th><th>Shown as</th><th></th></tr></thead><tbody>' + d.products.map(function (p) { return "<tr><td>" + esc(p.title) + "</td><td>" + gbp(p.price) + "</td><td>" + gbp(p.normal_price) + "</td><td>" + (p.save_pct ? "Save up to " + p.save_pct + "%" : "No saving shown") + "</td><td>" + (ed ? '<button class="btn sm ghost" data-price="' + esc(p.key) + '" type="button">Change price</button>' : "") + "</td></tr>"; }).join("") + '</tbody></table></div><p class="small muted" style="margin:10px 0 0">This is the price charged when a voucher is sold, here or on the website. The percentage is worked out from the two prices and rounded down; set both the same for no saving. A voucher printed on card does not show its price, so changing a price never means reprinting.</p></div>' +
       (pool ? astonCard(pool, cl, ed) : "") +
       '<div class="card"><h3>Links</h3><p style="margin:0">Website page: <a href="' + esc(d.page_url) + '" target="_blank" rel="noopener">' + esc(d.page_url) + '</a><br>The page the website shows: <a href="' + esc(d.app_page_url) + '" target="_blank" rel="noopener">' + esc(d.app_page_url) + "</a></p></div>";
   } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; }
 }
+document.addEventListener("click", function (e) {
+  var pb = e.target.closest("[data-price]"); if (!pb) return;
+  var d = S.priceRows || [], p = d.filter(function (x) { return x.key === pb.dataset.price; })[0]; if (!p) return;
+  modal("<h3>" + esc(p.title) + '</h3><p class="muted" style="margin-top:0">This changes the price everywhere: vouchers sold from now on, and the website page if the sale is on. Vouchers already sold keep the price they were bought at.</p><div class="grid g2"><div class="f"><label for="pp">Price (£)</label><input id="pp" type="number" step="0.01" min="1" value="' + p.price + '" inputmode="decimal"></div><div class="f"><label for="pn">Normally (£)</label><input id="pn" type="number" step="0.01" min="1" value="' + p.normal_price + '" inputmode="decimal"></div></div>' +
+    '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="ok" type="button">Save price</button><button class="btn ghost" data-close type="button">Cancel</button></div>',
+    function (m) { m.querySelector("#ok").onclick = async function () { this.disabled = true; try { await api("admin.product_price", { key: p.key, price: Number(m.querySelector("#pp").value), normal_price: Number(m.querySelector("#pn").value) }); m.remove(); toast("Price saved."); S.products = []; showSettings($("#views")); } catch (err) { this.disabled = false; toast(err.message, true); } }; });
+});
 document.addEventListener("change", async function (e) {
   if (e.target.id !== "pon") return; var box = e.target;
   try { await api("admin.product_set", { key: box.dataset.pkey, active: box.checked }); toast(box.checked ? "Switched on." : "Switched off."); showSettings($("#views")); } catch (err) { box.checked = !box.checked; toast(err.message, true); }
