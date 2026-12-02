@@ -1000,6 +1000,7 @@ function gcxWire(f, id, again){
   const oa = gc ? gc.orig_adults : base.adults, oc = gc ? gc.orig_children : base.children;
   const per = b.ts_tickets > 0 ? Math.round(b.ts_gross / b.ts_tickets * 100) / 100 : 0;
   let touched = false;
+  const added = Math.max(0, (b.adults + b.children) - (base.adults + base.children));      // people added online stay on the booking, so everyone set here can be cancelled while they remain
   const numA = () => Math.max(0, Math.round(Number($("#gxA").value) || 0)), numC = () => $("#gxC") ? Math.max(0, Math.round(Number($("#gxC").value) || 0)) : 0;
   const dayKey = f.event.key === "day", dep = depositStillOk();
   const recalc = () => {
@@ -1014,7 +1015,7 @@ function gcxWire(f, id, again){
   $("#gxSave").onclick = () => {
     const a = numA(), c = numC(), kept = Number($("#gxK").value) || 0;
     if (a > oa || c > oc) { toast("That is more than were booked.", true); return; }
-    if (a + c < 1) { toast("At least one guest has to stay. To cancel the whole booking use 'Cancel this booking'.", true); return; }
+    if (a + c + added < 1) { toast("At least one guest has to stay. To cancel the whole booking use 'Cancel this booking'.", true); return; }
     if (a === oa && c === oc) { toast("Nobody is cancelled. Use 'Put everyone back' if you want to undo it.", true); return; }
     if (kept < 0 || kept > b.ts_gross + 0.005) { toast("The deposit kept can't be more than the " + money(b.ts_gross) + " TicketSource took.", true); return; }
     if (!confirm((oa - a) + (oc - c) + " guest" + ((oa - a) + (oc - c) === 1 ? "" : "s") + " cancelled: " + a + (f.event.key === "day" ? " adult" + (a === 1 ? "" : "s") + " and " + c + " child" + (c === 1 ? "" : "ren") : " guest" + (a === 1 ? "" : "s")) + " stay, and " + money(kept) + " of the deposit is kept. Save?")) return;
