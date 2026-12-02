@@ -171,7 +171,7 @@ function infoCard(e){
   return '<div class="card"><h2 class="c">' + esc(e.title) + '</h2>' + ORN + '<p class="tag c">' + esc(e.tagline) + '</p>' + pics(e) + e.info.map(t => '<p style="margin:0 0 10px">' + esc(t) + '</p>').join("") +
     (e.includes.length ? '<p style="margin:14px 0 2px"><b>' + (e.kind === "day" ? "Included" : "Your ticket includes") + '</b></p><ul class="inc">' + e.includes.map(t => '<li>' + esc(t) + '</li>').join("") + '</ul>' : "") +
     (e.staff ? '<div class="note"><b>Staff price: ' + gbp(e.staff.price) + ' per ticket</b> (usual price ' + gbp(e.staff.usual) + '). You pay in full when you book.</div><div class="note"><b>Staff ticket terms</b><ul class="inc" style="margin:6px 0 0">' + e.staff.terms.map(t => '<li>' + esc(t) + '</li>').join("") + '</ul></div>' : e.voucher ? '<div class="note"><b>Voucher applied: ' + gbp(e.voucher.price) + ' per ticket</b> (usual price ' + gbp(e.voucher.usual) + ')' + (e.voucher.drink ? ', and every ticket includes a free drink, which a ticket does not normally include: ' + esc(e.voucher.drinks.join(", ").replace(/, ([^,]*)$/, " or $1").toLowerCase()) + ' (worth up to ' + gbp(e.voucher.drink_value) + '). You choose it on the pre-order form we email you' : '') + '. You pay in full when you book.</div>' + (e.voucher.terms.length ? '<div class="note"><b>Voucher terms</b><ul class="inc" style="margin:6px 0 0">' + e.voucher.terms.map(t => '<li>' + esc(t) + '</li>').join("") + '</ul></div>' : "")
-      : '<div class="note"><b>Price:</b> ' + esc(price) + ' You pay in full when you book.</div>' + (e.has_voucher ? voucherBox(e) : "")) +
+      : '<div class="note"><b>Price:</b> ' + esc(price) + (e.kind === "day" ? ' You pay in full when you book, and all bookings are non-refundable.' : ' You pay in full when you book.') + '</div>' + (e.has_voucher ? voucherBox(e) : "")) +
     (e.few ? '<div class="warn"><b>Only ' + e.few + ' place' + (e.few === 1 ? "" : "s") + ' left.</b></div>' : "") + '</div>';
 }
 function closedCard(e){
@@ -204,7 +204,6 @@ function formCard(e){
     '<div class="qrow"><label class="f" for="phone">Phone number<span class="req">*</span></label><input type="tel" id="phone" maxlength="30" autocomplete="tel" inputmode="tel"></div>' +
     '<label class="f" for="notes">Anything else we should know?</label><p class="hint">For example a special occasion.' + (day ? "" : " Allergies and meal choices come later, on the form we email you.") + '</p><textarea id="notes" maxlength="600"></textarea>' +
     '<div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>' +
-    (day ? '<div class="note" id="termsBox"><b>Booking terms</b><br>Christmas Day bookings are final. Refunds cannot be issued for cancellations.</div><label class="chk"><input type="checkbox" id="terms"><span>I understand that my booking is final and that refunds cannot be issued for cancellations.</span></label>' : "") +
     '<label class="chk"><input type="checkbox" id="consent"><span>I am happy for Black Horse Beamish to use these details to look after my booking.</span></label>' +
     '<div class="total"><span>Total to pay now</span><b id="total"></b></div>' +
     '<p class="hint" style="margin:8px 0 0">' + (day ? 'Your table is held for ' + I.hold_minutes + ' minutes while you pay. ' : '') + (day ? 'Your table is only yours once you have chosen everyone\'s meals and paid in full. ' : '') + 'You pay by card on SumUp\'s secure page, and we email your confirmation straight away.</p>' +
@@ -308,7 +307,6 @@ async function submit(ev){
     if (n < 21 || n > EV.max) { msg.innerHTML = '<div class="err">Please type a number of tickets between 21 and ' + EV.max + '.</div>'; $("#adultsMore").scrollIntoView({ behavior:"smooth", block:"center" }); return; }
   }
   const mm = missingMeal(); if (mm) { msg.innerHTML = '<div class="err">' + esc(mm) + '</div>'; const first = Array.from(document.querySelectorAll(".guest select")).find(x => !x.value); if (first) first.scrollIntoView({ behavior:"smooth", block:"center" }); return; }
-  if ($("#terms") && !$("#terms").checked) { msg.innerHTML = '<div class="err">Please tick the box to say you understand that bookings are final and refunds cannot be issued for cancellations.</div>'; $("#terms").scrollIntoView({ behavior:"smooth", block:"center" }); return; }
   if (!$("#consent").checked) { msg.innerHTML = '<div class="err">Please tick the box to say we may use your details to look after your booking.</div>'; return; }
   const btn = $("#go"); BUSY = true; btn.disabled = true; btn.textContent = "One moment...";
   try {
