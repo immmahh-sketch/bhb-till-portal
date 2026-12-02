@@ -64,6 +64,7 @@ table.t td{padding:9px 8px;border-bottom:1px solid var(--mist);vertical-align:to
 .qrbox{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.qrbox #payqr{background:#fff;padding:10px;border-radius:8px;min-width:250px;min-height:250px}.big{font-family:var(--display);font-size:34px;color:var(--sage);line-height:1.1}
 .vprev{width:100%;height:auto;display:block;border-radius:6px;box-shadow:var(--shadow);background:#eee}
 .sheets{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}.sheetc{background:#fff;border-radius:8px;padding:8px;box-shadow:var(--shadow);font-size:12px}
+.grp{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sage-70);margin:18px 0 6px}details>summary{list-style:revert}
 .prog{height:10px;background:var(--mist);border-radius:99px;overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--sage);width:0;transition:width .2s}
 </style>
 </head>
@@ -178,6 +179,17 @@ async function showVouchers(v) {
   } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; }
 }
 document.addEventListener("input", function (e) { if (e.target.id === "q") { S.q = e.target.value; var r = $("#rows"); if (r) r.innerHTML = rowsHtml(); stockHint(); } });
+function ukToday() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date()); }
+function addMonthsYmd(ymd, n) { var a = ymd.split("-").map(Number), t = new Date(Date.UTC(a[0], a[1] - 1 + n, 1)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(a[2], last)); return t.toISOString().slice(0, 10); }
+/** What the expiry date is set to unless somebody changes it: the stay-by date for the Black Friday stay vouchers, otherwise the usual number of months from today. */
+function defaultExpiry(p, set) { return p && p.kind === "stay" && p.channel !== "gift" ? set.stay_book_by : addMonthsYmd(ukToday(), Number(set.expiry_months) || 12); }
+function expiryError(v, required) { if (!v) return required ? "Please enter the expiry date." : ""; if (v < ukToday()) return "The expiry date cannot be in the past."; if (v > addMonthsYmd(ukToday(), 60)) return "That expiry date is more than five years away. Please check it."; return ""; }
+function groupHeads(list, render) {
+  var gift = list.filter(function (p) { return p.channel === "gift"; }), bf = list.filter(function (p) { return p.channel !== "gift"; }), h = "";
+  if (gift.length) h += '<h4 class="grp">Gift vouchers</h4>' + gift.map(render).join("");
+  if (bf.length) h += '<h4 class="grp">Black Friday offers</h4>' + bf.map(render).join("");
+  return h;
+}
 function payLabel(v) { var m = v.pay_method === "sumup_online" ? "card link" : String(v.pay_method || "").replace(/_/g, " "); return m + (v.pay_ref ? ", ref " + v.pay_ref : ""); }
 var hintT = null;
 function stockHint() {
@@ -256,8 +268,9 @@ function mountPay(ctx) {
   renderPayBody();
 }
 function payMsg(t, kind) { var m = $("#paymsg"); if (!m) return; if (!t) { m.classList.add("hide"); return; } m.className = "notice " + (kind || "bad"); m.textContent = t; }
+function lockFields(on) { document.querySelectorAll("#pa,#px,#rx,[data-amt]").forEach(function (x) { x.disabled = on; }); }
 function renderPayBody() {
-  var b = $("#paybody"); if (!b || !PAYCTX) return; var tot = gbp(PAYCTX.total()), pm = S.pm;
+  var b = $("#paybody"); if (!b || !PAYCTX) return; lockFields(!!S.pay); var tot = gbp(PAYCTX.total()), pm = S.pm;
   document.querySelectorAll(".paybtn").forEach(function (x) { x.setAttribute("aria-pressed", String(x.dataset.pm === pm)); });
   if (pm === "link") {
     if (S.pay) return;
@@ -274,7 +287,7 @@ async function showQr(url) {
   el.innerHTML = ""; new QRCode(el, { text: url, width: 230, height: 230, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
 }
 function renderLink() {
-  var b = $("#paybody"), p = S.pay; if (!b || !p) return;
+  var b = $("#paybody"), p = S.pay; if (!b || !p) return; lockFields(true);
   b.innerHTML = '<div class="qrbox"><div id="payqr" aria-label="Payment QR code"></div><div style="flex:1 1 260px"><div class="big">' + gbp(p.amount) + '</div><p style="margin:6px 0">Ask the customer to scan this with their phone camera and pay by card. This page updates by itself when they have paid.</p><p class="small" style="margin:0 0 8px"><b id="paystate">Waiting for the payment…</b></p>' +
     '<p class="small muted" style="margin:0 0 10px;word-break:break-all">Or send them this link: <a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.url) + '</a></p><button class="btn ghost sm" id="paycancel" type="button">Cancel this payment</button>' +
     '<p class="small muted" style="margin:10px 0 0">If you leave this page, a payment that comes in later still makes the voucher and sends the sale email.</p></div></div>';
@@ -328,31 +341,48 @@ function showSold(r, name, products, printed) {
 }
 
 /* ------------------------------------------------------------- sell a voucher */
+function sellRow(p) {
+  var amt = p.variable ? '<div class="f" style="max-width:220px;margin-top:6px"><label for="am-' + p.key + '">Amount (£), at least ' + gbp(p.min_amount) + '</label><input id="am-' + p.key + '" type="number" min="' + p.min_amount + '" step="0.01" inputmode="decimal" data-amt="' + p.key + '"></div>' : "";
+  return '<div class="qrow"><div class="n"><b>' + esc(p.title) + "</b><small>" + (p.variable ? "Any amount from " + gbp(p.min_amount) : gbp(p.price) + (Number(p.normal_price) > Number(p.price) ? " (normally " + gbp(p.normal_price) + ")" : "")) + "</small>" + amt + '</div><div class="qty"><button type="button" data-rq="-" data-k="' + p.key + '">&minus;</button><output id="rq-' + p.key + '">0</output><button type="button" data-rq="+" data-k="' + p.key + '">+</button></div></div>';
+}
+function prodByKey(k) { return S.products.filter(function (p) { return p.key === k; })[0]; }
+function cartTotal() { return Object.keys(S.cart).reduce(function (t, k) { var p = prodByKey(k); return t + (S.cart[k] || 0) * (p ? (p.variable ? Number(S.amts[k] || 0) : Number(p.price)) : 0); }, 0); }
+function cartItems() { var o = {}; Object.keys(S.cart).forEach(function (k) { var p = prodByKey(k); o[k] = p && p.variable ? { qty: S.cart[k], amount: Number(S.amts[k] || 0) } : S.cart[k]; }); return o; }
 async function showRecord(v) {
   v.innerHTML = '<div class="pagehead"><h2>Sell a voucher</h2></div><p class="muted">Loading…</p>';
-  try { if (!S.products.length) S.products = (await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY, apikey: KEY }, body: JSON.stringify({ action: "info" }) }).then(function (r) { return r.json(); })).products; } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
-  S.cart = {};
+  try { var d = await api("admin.products"); S.products = d.products; S.set = d.settings; } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
+  S.cart = {}; S.amts = {};
   v.innerHTML = '<div class="pagehead"><h2>Sell a voucher</h2></div><p class="lead">For a voucher bought by phone or in person. Choose what they are buying, add their details, then take the payment on the card reader, by card on their phone, in cash or by bank transfer. The voucher is made as soon as the payment is taken, and this works even when the website sale is switched off. Selling a card you printed earlier? Use Generate vouchers.</p>' +
-    '<div class="card"><h3>What are they buying?</h3>' + S.products.map(function (p) { return '<div class="qrow"><div class="n"><b>' + esc(p.title) + "</b><small>" + gbp(p.price) + (Number(p.normal_price) > Number(p.price) ? " (normally " + gbp(p.normal_price) + ")" : "") + '</small></div><div class="qty"><button type="button" data-rq="-" data-k="' + p.key + '">&minus;</button><output id="rq-' + p.key + '">0</output><button type="button" data-rq="+" data-k="' + p.key + '">+</button></div></div>'; }).join("") +
-      '<p style="font-size:20px;margin:12px 0 0"><b>Total <span id="rtotal">£0</span></b></p></div>' +
+    '<div class="card"><h3>What are they buying?</h3>' + groupHeads(S.products, sellRow) + '<p style="font-size:20px;margin:12px 0 0"><b>Total <span id="rtotal">£0</span></b></p></div>' +
     '<div class="card"><h3>Who is buying?</h3><div class="grid g2"><div class="f"><label for="rn">Name</label><input id="rn" maxlength="80"></div><div class="f"><label for="rp">Phone</label><input id="rp" type="tel" maxlength="30"></div>' +
-      '<div class="f"><label for="re">Email (so we can send the voucher)</label><input id="re" type="email" maxlength="120"></div><div class="f"><label for="rt">Note (optional)</label><input id="rt" maxlength="300"></div></div>' +
+      '<div class="f"><label for="re">Email (so we can send the voucher)</label><input id="re" type="email" maxlength="120"></div><div class="f"><label for="rt">Note (optional)</label><input id="rt" maxlength="300"></div>' +
+      '<div class="f"><label for="rx">Expiry date (optional)</label><input id="rx" type="date" min="' + ukToday() + '"></div></div>' +
+      '<p class="small muted" style="margin:6px 0 0">Leave the expiry date blank for the usual: ' + S.set.expiry_months + ' months from today (or the stay-by date for the Black Friday stay vouchers). A date you enter applies to every voucher in this sale.</p>' +
       '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="rs" checked> Email the voucher to the buyer (only if an email address is given)</label></div>' +
     '<div id="paywrap"></div>';
   mountPay({
     cta: "Record sale and make voucher", total: cartTotal,
-    valid: function () { if (!Object.keys(S.cart).length) return "Please choose at least one voucher."; if (!$("#rn").value.trim()) return "Please enter the buyer's name."; return ""; },
+    valid: function () {
+      if (!Object.keys(S.cart).length) return "Please choose at least one voucher.";
+      for (var k in S.cart) { var p = prodByKey(k); if (p && p.variable && !(Number(S.amts[k]) >= Number(p.min_amount))) return "Please enter the amount for the " + p.title + " (at least " + gbp(p.min_amount) + ")."; }
+      if (!$("#rn").value.trim()) return "Please enter the buyer's name.";
+      return expiryError($("#rx").value, false);
+    },
     buyer: function () { return { name: $("#rn").value.trim(), phone: $("#rp").value, email: $("#re").value, note: $("#rt").value, send_email: $("#rs").checked }; },
-    payload: function () { return { items: S.cart }; },
-    record: async function (method, ref) { var b = this.buyer(), r = await api("admin.record_sale", Object.assign({ pay_method: method, pay_ref: ref, items: S.cart }, b)); showSold(r, b.name, S.products, false); },
+    payload: function () { return { items: cartItems(), expires_on: $("#rx").value }; },
+    record: async function (method, ref) { var b = this.buyer(), r = await api("admin.record_sale", Object.assign({ pay_method: method, pay_ref: ref, items: cartItems(), expires_on: $("#rx").value }, b)); showSold(r, b.name, S.products, false); },
     paid: function (r) { showSold({ amount: r.amount, vouchers: r.vouchers, emailed_buyer: r.emailed_buyer }, ($("#rn") || {}).value || "the buyer", S.products, false); }
   });
 }
-function cartTotal() { return S.products.reduce(function (t, p) { return t + (S.cart[p.key] || 0) * p.price; }, 0); }
 document.addEventListener("click", function (e) {
   var b = e.target.closest("[data-rq]"); if (!b) return;
   if (S.pay) { payMsg("Cancel the card payment first if you want to change the order.", "warn"); return; }
   var k = b.dataset.k, n = Math.max(0, Math.min(10, (S.cart[k] || 0) + (b.dataset.rq === "+" ? 1 : -1))); S.cart[k] = n; if (!n) delete S.cart[k]; $("#rq-" + k).textContent = n; $("#rtotal").textContent = gbp(cartTotal()); renderPayBody();
+});
+document.addEventListener("input", function (e) {
+  if (!e.target.dataset || !e.target.dataset.amt) return;
+  if (S.pay) { e.target.value = S.amts[e.target.dataset.amt] || ""; payMsg("Cancel the card payment first if you want to change the amount.", "warn"); return; }
+  S.amts[e.target.dataset.amt] = e.target.value; $("#rtotal").textContent = gbp(cartTotal()); renderPayBody();
 });
 
 /* ------------------------------------------------------------- generate vouchers */
@@ -364,8 +394,14 @@ async function showGenerate(v) {
   renderGenerate(v);
 }
 function ptile(p) {
-  var im = prodImg(p), inner = (im ? '<img src="' + esc(im) + '" alt="">' : "") + "<span><b>" + esc(p.title) + "</b><small class=\"muted\">" + gbp(p.price) + (p.code_pool ? " &middot; codes come from Aston Workshop, so this one is sold from Sell a voucher" : "") + "</small></span>";
+  var im = prodImg(p), inner = (im ? '<img src="' + esc(im) + '" alt="">' : "") + "<span><b>" + esc(p.title) + '</b><small class="muted">' + (p.variable ? "any amount from " + gbp(p.min_amount) : gbp(p.price)) + (p.code_pool ? " &middot; codes come from Aston Workshop, so this one is sold from Sell a voucher" : "") + "</small></span>";
   return p.code_pool ? '<div class="ptile off">' + inner + "</div>" : '<button type="button" class="ptile" data-make="' + esc(p.key) + '">' + inner + "</button>";
+}
+function groupedTiles(list) {
+  var gift = list.filter(function (p) { return p.channel === "gift"; }), bf = list.filter(function (p) { return p.channel !== "gift"; }), h = "";
+  if (gift.length) h += '<h4 class="grp">Gift vouchers</h4><div class="pgrid">' + gift.map(ptile).join("") + "</div>";
+  if (bf.length) h += '<h4 class="grp">Black Friday offers</h4><div class="pgrid">' + bf.map(ptile).join("") + "</div>";
+  return h;
 }
 function stockFiltered() {
   var q = String(GEN.q || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^GV/, "");
@@ -390,7 +426,7 @@ function renderGenerate(v) {
   var d = GEN.d, ed = S.me.edit;
   v.innerHTML = '<div class="pagehead"><h2>Generate vouchers</h2><span class="muted small">Vouchers printed on card, ready to sell</span></div>' +
     '<p class="lead">Getting ready for an event? Pick a voucher and say how many. Each one gets its own code, and the sheets are ready to print and cut out. A card is not a live voucher until someone buys it: type the code from the card into the box below and press Purchase.</p>' +
-    (ed ? '<div class="card"><h3>Make vouchers</h3><div class="pgrid">' + d.products.map(ptile).join("") + "</div></div>" : "") +
+    (ed ? '<div class="card"><h3>Make vouchers</h3>' + groupedTiles(d.products) + "</div>" : "") +
     '<div class="card"><h3>Printed vouchers</h3><div class="bar"><div class="f"><label for="sq">Type or scan the code from the card</label><input id="sq" type="search" value="' + esc(GEN.q) + '" placeholder="e.g. GV-K7M2-QR9X or K7M2" autocomplete="off"></div>' +
       '<div class="f" style="flex:0 0 190px"><label for="ss">Show</label><select id="ss"><option value="unsold">Not sold yet</option><option value="sold">Sold</option><option value="void">Cancelled</option><option value="all">All</option></select></div></div>' +
       '<div class="tw"><table class="t cards"><thead><tr><th>Code</th><th>Voucher</th><th>Status</th><th>Batch</th><th></th></tr></thead><tbody id="srows">' + stockRowsHtml() + "</tbody></table></div></div>" +
@@ -429,20 +465,25 @@ function makeDialog(key) {
     });
 }
 
-/* ---- one batch: preview, PDF, print */
-function flipPref() { try { return localStorage.getItem("gv_flip") === "short" ? "short" : "long"; } catch (e) { return "long"; } }
+/* ---- one batch: preview, PDF, print back to back */
 async function openBatch(id, pre) {
   var v = $("#views"); v.innerHTML = '<div class="pagehead"><h2>Batch</h2></div><p class="muted">Loading…</p>';
   try {
     var d = pre || await api("admin.stock_batch", { batch_id: id });
     if (!GEN.d) GEN.d = await api("admin.stock_list", {});
     var p = GEN.d.products.filter(function (x) { return x.key === d.batch.product_key; })[0]; if (!p) throw new Error("That voucher type is no longer available.");
-    var codes = d.codes.map(function (c) { return c.code; }).sort();
-    B = { batch: d.batch, codes: codes, p: p, set: GEN.d.settings, flip: flipPref(), jpeg: {}, b64: {}, jobs: [], front: null, sheets: Math.ceil(codes.length / 2) };
+    var codes = d.codes.map(function (c) { return c.code; }).sort(), set = GEN.d.settings;
+    B = { batch: d.batch, codes: codes, p: p, set: set, flip: set.print_flip || "long", dx: Number(set.print_back_dx || 0), dy: Number(set.print_back_dy || 0), duplexReady: false, jpeg: {}, b64: {}, jobs: [], front: null, sheets: Math.ceil(codes.length / 2) };
     stopPrintPoll(); renderBatch(v);
-    api("admin.print_info").then(function (i) { var el = $("#agent"); if (el) el.innerHTML = i.agent_online ? '<span class="pill ok">Printer ready</span> ' + esc(i.printer) : '<span class="pill bad">The print computer looks switched off</span> You can still download the PDF.'; }).catch(function () {});
+    api("admin.print_info").then(function (i) { if (B) B.duplexReady = !!i.duplex_ready; showAgent(i); }).catch(function () {});
     previewBatch(0); buildThumbs();
   } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + '</b></div><p><button class="btn ghost" data-tab="generate" type="button">Back</button></p>'; }
+}
+function showAgent(i) {
+  var el = $("#agent"); if (!el) return;
+  var h = i.agent_online ? '<span class="pill ok">Printer ready</span> ' + esc(i.printer) : '<span class="pill bad">The print computer looks switched off</span> Pages will wait in the queue until it is on. You can still download the PDF.';
+  if (!i.duplex_ready) h += '<div class="notice warn" style="margin-top:8px">The print computer is running the older print agent, which cannot print on both sides. It needs updating (run <b>Install Label Print Agent</b> again from the new folder, on the office PC). Until then use <b>One side at a time</b> below.</div>';
+  el.innerHTML = h; document.querySelectorAll("[data-duplex]").forEach(function (b) { b.disabled = !i.duplex_ready; });
 }
 function renderBatch(v) {
   var b = B.batch, n = B.codes.length;
@@ -450,13 +491,18 @@ function renderBatch(v) {
     '<div class="notice ok">' + n + " voucher" + (n === 1 ? "" : "s") + " generated with their own codes. They are not live until somebody buys one. Check the preview, then print or download.</div>" +
     '<div class="card"><h3>Preview</h3><div class="grid g2"><div><div class="muted small" style="margin-bottom:4px">FRONT</div><div id="pvf"></div></div><div><div class="muted small" style="margin-bottom:4px">BACK (the code is different on every voucher)</div><div id="pvb"></div></div></div>' +
       '<div class="f" style="margin-top:12px;max-width:340px"><label for="pvs">Show the back of voucher</label><select id="pvs">' + B.codes.map(function (c, i) { return '<option value="' + i + '">' + (i + 1) + ". " + esc(c) + "</option>"; }).join("") + "</select></div></div>" +
-    '<div class="card"><h3>Print</h3><p class="small muted" style="margin-top:0">The vouchers are 210 &times; 99 mm, so two fit on an A4 sheet with a border and dashed lines to cut along. Print the fronts, then print the backs on the other side of the same sheets.</p>' +
-      '<div class="f" style="max-width:420px"><label for="flip">When the sheets go back in for the backs, you turn them over</label><select id="flip"><option value="long">Side to side, like turning a page</option><option value="short">Top to bottom, like turning a calendar</option></select></div>' +
-      '<p class="small muted" style="margin:6px 0 12px">Not sure? Print the front and back of sheet 1 first and hold it up to the light: each back should sit exactly behind its front.</p>' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="pf" type="button">Print all fronts (' + B.sheets + ")</button><button class=\"btn\" id=\"pk\" type=\"button\">Print all backs (" + B.sheets + ')</button><button class="btn ghost" id="po" type="button">Print front and back in order</button><button class="btn ghost" id="pdf" type="button">Download PDF</button></div>' +
-      '<p class="small" id="agent" style="margin:12px 0 0"></p><div class="prog hide" id="prog"><i></i></div><div class="notice hide" id="pmsg" style="margin-top:8px"></div></div>' +
-    '<div class="card"><h3>Sheets</h3><div class="sheets" id="sheets">' + Array.apply(null, Array(B.sheets)).map(function (_, k) { return '<div class="sheetc"><b>Sheet ' + (k + 1) + '</b><div class="muted small">' + Math.min(2, n - 2 * k) + ' voucher' + (n - 2 * k > 1 ? "s" : "") + '</div><div id="th-' + k + 'front" style="margin:6px 0"></div><div id="th-' + k + 'back" style="margin:6px 0"></div><button class="btn sm ghost" data-pg="' + k + ':front" type="button">Print front</button> <button class="btn sm ghost" data-pg="' + k + ':back" type="button">Print back</button></div>'; }).join("") + "</div></div>";
-  $("#flip").value = B.flip;
+    '<div class="card"><h3>Print back to back</h3><p class="small muted" style="margin-top:0">The vouchers are 210 &times; 99 mm, so two fit on an A4 sheet with a border and dashed lines to cut along. Each sheet is printed with the fronts on one side and the backs on the other, in one go, so every back sits behind its own front.</p>' +
+      '<div id="agent" class="small" style="margin:0 0 12px">Checking the printer…</div>' +
+      '<div class="grid g2"><div class="f"><label for="flip">Two-sided setting: the printer turns the sheet over</label><select id="flip"><option value="long">Along the long edge, like a page (the usual setting)</option><option value="short">Along the short edge, like a calendar</option></select></div>' +
+        '<div class="f"><label for="dx">Shift the back (mm): right, then down</label><div style="display:flex;gap:8px"><input id="dx" type="number" step="0.1" min="-10" max="10" aria-label="Shift right in mm"><input id="dy" type="number" step="0.1" min="-10" max="10" aria-label="Shift down in mm"></div><small class="muted">A minus number moves it left or up.</small></div></div>' +
+      '<div style="margin:8px 0 14px"><button class="btn sm ghost" id="saveprefs" type="button">Save these settings</button></div>' +
+      '<h4 class="grp" style="margin-top:6px">Step 1: check the alignment</h4><p class="small" style="margin:4px 0 8px">Print the test on plain paper and hold it up to the light. The box on the back should sit exactly on top of the box on the front, and the arrows should point the same way. If it is off, change the shift above and print it again. When it is right, save the settings.</p><button class="btn ghost" id="ptest" data-duplex type="button">Print the alignment test (both sides)</button>' +
+      '<h4 class="grp">Step 2: print the vouchers</h4><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="pall" data-duplex type="button">Print all ' + B.sheets + " sheet" + (B.sheets === 1 ? "" : "s") + ', both sides</button><button class="btn ghost" id="pdf" type="button">Download PDF</button></div>' +
+      '<p class="small muted" style="margin:8px 0 0">The PDF has each sheet\'s front and back one after the other. To print it from your own computer, choose to print on both sides and flip on the ' + "long edge" + " (the same setting as above).</p>" +
+      '<details style="margin-top:14px"><summary class="small" style="cursor:pointer"><b>One side at a time</b> (only if the printer cannot print on both sides)</summary><p class="small muted">Print the fronts, put those sheets back in the printer with the printed side down, then print the backs. Do the alignment check this way first too.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" id="pf" type="button">Print all fronts (' + B.sheets + ')</button><button class="btn ghost" id="pk" type="button">Print all backs (' + B.sheets + ")</button></div></details>" +
+      '<div class="prog hide" id="prog"><i></i></div><div class="notice hide" id="pmsg" style="margin-top:8px"></div></div>' +
+    '<div class="card"><h3>Sheets</h3><div class="sheets" id="sheets">' + Array.apply(null, Array(B.sheets)).map(function (_, k) { return '<div class="sheetc"><b>Sheet ' + (k + 1) + '</b><div class="muted small">' + Math.min(2, n - 2 * k) + ' voucher' + (n - 2 * k > 1 ? "s" : "") + '</div><div id="th-' + k + 'front" style="margin:6px 0"></div><div id="th-' + k + 'back" style="margin:6px 0"></div><button class="btn sm" data-pg="' + k + ':both" data-duplex type="button">Print both sides</button><div class="small" style="margin-top:6px"><a href="#" data-pg="' + k + ':front">front only</a> &middot; <a href="#" data-pg="' + k + ':back">back only</a></div></div>'; }).join("") + "</div></div>";
+  $("#flip").value = B.flip; $("#dx").value = B.dx; $("#dy").value = B.dy;
 }
 async function previewBatch(i) {
   try {
@@ -465,76 +511,89 @@ async function previewBatch(i) {
     var bk = await GVArt.drawBack(B.p, B.codes[i], B.set), box = $("#pvb"); if (!box) return; bk.className = "vprev"; box.innerHTML = ""; box.appendChild(bk);
   } catch (e) { var m = $("#pmsg"); if (m) { m.className = "notice bad"; m.textContent = e.message; } }
 }
+function backKey(k) { return k + "B" + B.flip + "|" + B.dx + "|" + B.dy; }
 async function pageOf(k, side) {
-  var n = B.codes.length, mine = B.codes.slice(2 * k, 2 * k + 2), key = side === "front" ? "F" + mine.length : k + "B" + B.flip;
+  var mine = B.codes.slice(2 * k, 2 * k + 2), key = side === "front" ? "F" + mine.length : backKey(k);
   if (B.jpeg[key]) return B.jpeg[key];
   if (!B.front) B.front = await GVArt.drawFront(B.p);
   var slots = [];
   if (side === "front") mine.forEach(function () { slots.push(B.front); });
   else for (var i = 0; i < mine.length; i++) slots.push(await GVArt.drawBack(B.p, mine[i], B.set));
-  var sc = GVArt.sheet(side, slots, { flip: B.flip, info: "Batch " + B.batch.no + "  \u00b7  " + B.p.title + (side === "back" ? "  \u00b7  Sheet " + (k + 1) + " of " + B.sheets : "") });
+  var sc = GVArt.sheet(side, slots, { flip: B.flip, dx: B.dx, dy: B.dy, info: "Batch " + B.batch.no + "  \u00b7  " + B.p.title + (side === "back" ? "  \u00b7  Sheet " + (k + 1) + " of " + B.sheets : "") });
   var blob = await GVArt.toBlob(sc, 0.92), pg = { w: sc.width, h: sc.height, blob: blob, thumb: GVArt.thumb(sc, 300) };
   slots.length = 0; B.jpeg[key] = pg; return pg;
 }
+async function pageB64(k, side) { var pg = await pageOf(k, side), key = side === "front" ? "F" + Math.min(2, B.codes.length - 2 * k) : backKey(k); if (!B.b64[key]) B.b64[key] = await GVArt.blobToB64(pg.blob); return B.b64[key]; }
+async function testB64(side) { var key = "T" + side + B.flip + "|" + B.dx + "|" + B.dy; if (!B.b64[key]) B.b64[key] = await GVArt.blobToB64(await GVArt.toBlob(GVArt.testSheet(side, { flip: B.flip, dx: B.dx, dy: B.dy }), 0.92)); return B.b64[key]; }
 var thumbRun = 0;
 async function buildThumbs(sideOnly) {
   var run = ++thumbRun;
   for (var k = 0; k < B.sheets; k++) for (var s = 0; s < 2; s++) {
     var side = s ? "back" : "front"; if (sideOnly && side !== sideOnly) continue;
     if (run !== thumbRun || !B) return;
-    try { var pg = await pageOf(k, side), el = $("#th-" + k + side); if (el) { el.innerHTML = ""; pg.thumb.style.cssText = "width:100%;height:auto;display:block;border:1px solid var(--mist)"; el.appendChild(pg.thumb.cloneNode ? cloneCanvas(pg.thumb) : pg.thumb); } } catch (e) { return; }
+    try { var pg = await pageOf(k, side), el = $("#th-" + k + side); if (el) { el.innerHTML = ""; el.appendChild(cloneCanvas(pg.thumb)); } } catch (e) { return; }
   }
 }
 function cloneCanvas(c) { var n = document.createElement("canvas"); n.width = c.width; n.height = c.height; n.getContext("2d").drawImage(c, 0, 0); n.style.cssText = "width:100%;height:auto;display:block;border:1px solid var(--mist)"; return n; }
 document.addEventListener("change", function (e) {
   if (e.target.id === "pvs") previewBatch(Number(e.target.value));
-  if (e.target.id === "flip" && B) { B.flip = e.target.value; try { localStorage.setItem("gv_flip", B.flip); } catch (x) { /* fine */ } buildThumbs("back"); }
+  if (!B) return;
+  if (e.target.id === "flip") { B.flip = e.target.value; buildThumbs("back"); }
+  if (e.target.id === "dx" || e.target.id === "dy") { var n = Number(e.target.value); if (!(n >= -10 && n <= 10)) { n = 0; e.target.value = "0"; toast("The shift can be up to 10 mm either way.", true); } if (e.target.id === "dx") B.dx = n; else B.dy = n; buildThumbs("back"); }
 });
 function stopPrintPoll() { if (PRINTPOLL) { clearInterval(PRINTPOLL); PRINTPOLL = null; } }
 function pmsg(t, kind) { var m = $("#pmsg"); if (!m) return; m.className = "notice " + (kind || "bad") + (t ? "" : " hide"); m.textContent = t || ""; }
-async function printPages(list) {
-  if (!B || !list.length) return;
-  if (!confirm("Send " + list.length + " page" + (list.length === 1 ? "" : "s") + " to the office printer?")) return;
+/** tasks: {k, mode} with mode front | back (one side) | both (one sheet, both sides) | test (the alignment test, both sides) */
+async function printTasks(tasks) {
+  if (!B || !tasks.length) return;
+  var two = tasks.some(function (t) { return t.mode === "both" || t.mode === "test"; });
+  if (!confirm("Send " + tasks.length + " page" + (tasks.length === 1 ? "" : "s") + " to the office printer" + (two ? ", printed on both sides" : "") + "?")) return;
   var prog = $("#prog"); prog.classList.remove("hide"); var bar = prog.firstChild; bar.style.width = "0"; pmsg("");
-  stopPrintPoll(); B.jobs = []; var failed = "";
-  document.querySelectorAll("#pf,#pk,#po,[data-pg]").forEach(function (x) { x.disabled = true; });
+  stopPrintPoll(); B.jobs = []; var warn = "";
+  var lock = function (on) { document.querySelectorAll("#pall,#ptest,#pf,#pk,[data-pg]").forEach(function (x) { x.disabled = on || (x.hasAttribute("data-duplex") && !B.duplexReady); }); }; lock(true);
   try {
-    for (var i = 0; i < list.length; i++) {
-      var k = list[i][0], side = list[i][1], pg = await pageOf(k, side), key = side === "front" ? "F" + Math.min(2, B.codes.length - 2 * k) : k + "B" + B.flip;
-      if (!B.b64[key]) B.b64[key] = await GVArt.blobToB64(pg.blob);
-      var r = await api("admin.print_job", { page: B.b64[key], label: "Gift vouchers: Batch " + B.batch.no + ", " + B.p.title + " (sheet " + (k + 1) + " of " + B.sheets + ", " + side + ")" });
-      B.jobs.push(r.id); bar.style.width = Math.round((i + 1) / list.length * 60) + "%";
-      if (!r.agent_online && !failed) failed = "The print computer looks switched off, so the pages will wait in the queue until it is back on.";
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i], body, label = "Gift vouchers: Batch " + B.batch.no + ", " + B.p.title + " (sheet " + (t.k + 1) + " of " + B.sheets + ", ";
+      if (t.mode === "test") body = { page: await testB64("front"), page2: await testB64("back"), duplex: B.flip, label: "Gift vouchers: alignment test (both sides, " + (B.flip === "long" ? "long edge" : "short edge") + ", shift " + B.dx + " / " + B.dy + ")" };
+      else if (t.mode === "both") body = { page: await pageB64(t.k, "front"), page2: await pageB64(t.k, "back"), duplex: B.flip, label: label + "both sides)" };
+      else body = { page: await pageB64(t.k, t.mode), label: label + t.mode + " only)" };
+      var r = await api("admin.print_job", body); B.jobs.push(r.id); bar.style.width = Math.round((i + 1) / tasks.length * 60) + "%";
+      if (!r.agent_online && !warn) warn = "The print computer looks switched off, so the pages will wait in the queue until it is back on.";
     }
   } catch (e) { pmsg(e.message); }
-  document.querySelectorAll("#pf,#pk,#po,[data-pg]").forEach(function (x) { x.disabled = false; });
+  lock(false);
   if (!B.jobs.length) { prog.classList.add("hide"); return; }
   var total = B.jobs.length, ids = B.jobs.slice();
   var tickPoll = async function () {
     try {
       var d = await api("admin.print_status", { ids: ids }), done = d.jobs.filter(function (j) { return j.status === "printed"; }).length, bad = d.jobs.filter(function (j) { return j.status === "failed" || j.status === "cancelled"; });
       bar.style.width = (60 + Math.round(done / total * 40)) + "%";
-      if (bad.length) { stopPrintPoll(); pmsg(bad.length + " page" + (bad.length === 1 ? "" : "s") + " did not print: " + (bad[0].error || "the printer did not take it") + ". Check the printer and try again."); return; }
-      if (done === total) { stopPrintPoll(); pmsg("All " + total + " page" + (total === 1 ? "" : "s") + " sent to the printer and printed.", "ok"); return; }
+      if (bad.length) { stopPrintPoll(); pmsg(bad.length + " sheet" + (bad.length === 1 ? "" : "s") + " did not print: " + (bad[0].error || "the printer did not take it") + ". Check the printer and try again."); return; }
+      if (done === total) { stopPrintPoll(); pmsg("All " + total + " sent to the printer and printed.", "ok"); return; }
       pmsg(done + " of " + total + " printed. " + (d.agent_online ? "" : "The print computer looks switched off, so the rest are waiting."), "warn");
     } catch (e) { /* try again */ }
   };
-  pmsg(failed || "Sent " + total + " page" + (total === 1 ? "" : "s") + " to the printer…", failed ? "warn" : "ok"); PRINTPOLL = setInterval(tickPoll, 3000); tickPoll();
+  pmsg(warn || "Sent " + total + " to the printer…", warn ? "warn" : "ok"); PRINTPOLL = setInterval(tickPoll, 3000); tickPoll();
 }
 document.addEventListener("click", async function (e) {
   if (!B) return; var id = e.target.id, pg = e.target.closest("[data-pg]");
-  var all = function (side) { var l = []; for (var k = 0; k < B.sheets; k++) l.push([k, side]); return l; };
-  if (id === "pf") return printPages(all("front"));
-  if (id === "pk") return printPages(all("back"));
-  if (id === "po") { var l = []; for (var k = 0; k < B.sheets; k++) { l.push([k, "front"]); l.push([k, "back"]); } return printPages(l); }
-  if (pg) { var pp = pg.dataset.pg.split(":"); return printPages([[Number(pp[0]), pp[1]]]); }
+  var all = function (mode) { var l = []; for (var k = 0; k < B.sheets; k++) l.push({ k: k, mode: mode }); return l; };
+  if (id === "saveprefs") {
+    try { await api("admin.print_prefs", { flip: B.flip, dx: B.dx, dy: B.dy }); GEN.d.settings.print_flip = B.flip; GEN.d.settings.print_back_dx = B.dx; GEN.d.settings.print_back_dy = B.dy; toast("Saved. These settings are used for every batch."); } catch (err) { toast(err.message, true); }
+    return;
+  }
+  if (id === "ptest") return printTasks([{ k: 0, mode: "test" }]);
+  if (id === "pall") return printTasks(all("both"));
+  if (id === "pf") return printTasks(all("front"));
+  if (id === "pk") return printTasks(all("back"));
+  if (pg) { e.preventDefault(); var pp = pg.dataset.pg.split(":"); return printTasks([{ k: Number(pp[0]), mode: pp[1] }]); }
   if (id === "pdf") {
     e.target.disabled = true; var old = e.target.textContent; e.target.textContent = "Making the PDF…";
     try {
       var raw = [], uniq = new Map(), pages = []; for (var j = 0; j < B.sheets; j++) { raw.push(await pageOf(j, "front")); raw.push(await pageOf(j, "back")); }
       for (var qi = 0; qi < raw.length; qi++) { var px = raw[qi]; if (!uniq.has(px)) uniq.set(px, { bytes: new Uint8Array(await px.blob.arrayBuffer()), w: px.w, h: px.h }); pages.push(uniq.get(px)); }
       var blob = GVArt.pdf(pages), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "Gift vouchers - Batch " + B.batch.no + " - " + B.p.title.replace(/[^A-Za-z0-9 -]/g, "") + ".pdf"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
-      pmsg("PDF downloaded: front and back pages one after the other, for printing on both sides.", "ok");
+      pmsg("PDF downloaded: each sheet's front and back one after the other, for printing on both sides.", "ok");
     } catch (err) { pmsg(err.message); }
     e.target.disabled = false; e.target.textContent = old;
   }
@@ -544,22 +603,36 @@ document.addEventListener("click", async function (e) {
 function showPurchase(code) {
   var r = GEN.d.stock.filter(function (x) { return x.code === code; })[0], p = r && GEN.d.products.filter(function (x) { return x.key === r.product_key; })[0];
   if (!r || !p) { toast("Could not find that voucher.", true); return; }
-  var v = $("#views"), set = GEN.d.settings;
+  var v = $("#views"), set = GEN.d.settings, def = defaultExpiry(p, set);
   v.innerHTML = '<div class="pagehead"><h2>Purchase a voucher</h2></div><p><button class="btn ghost sm" data-tab="generate" type="button">&larr; Back to printed vouchers</button></p>' +
-    '<div class="card"><div class="muted small">VOUCHER ON THE CARD</div><div class="code" style="font-size:30px;color:var(--sage)">' + esc(code) + '</div><p style="margin:6px 0 0"><b>' + esc(p.title) + '</b><br><span class="big">' + gbp(p.price) + '</span><br><span class="muted small">' + (p.kind === "stay" ? "Valid for stays until " + esc(day(set.stay_book_by)) : "Valid for " + set.expiry_months + " months from today") + '</span></p></div>' +
+    '<div class="card"><div class="muted small">VOUCHER ON THE CARD</div><div class="code" style="font-size:30px;color:var(--sage)">' + esc(code) + '</div><p style="margin:6px 0 0"><b>' + esc(p.title) + '</b><br><span class="big">' + (p.variable ? "Any amount" : gbp(p.price)) + "</span></p></div>" +
+    '<div class="card"><h3>Voucher details</h3><div class="grid g2">' +
+      (p.variable ? '<div class="f"><label for="pa">Amount on the voucher (£), at least ' + gbp(p.min_amount) + '</label><input id="pa" type="number" min="' + p.min_amount + '" step="0.01" inputmode="decimal"></div>' : "") +
+      '<div class="f"><label for="px">Expiry date</label><input id="px" type="date" min="' + ukToday() + '" value="' + def + '"></div></div>' +
+      '<div class="notice warn" style="margin:12px 0 0"><b>Write this date in the EXPIRY DATE box on the voucher: <span id="pxs">' + esc(day(def)) + "</span></b>" + (p.variable ? "<br><b>And write the amount in the VALUE box on the front.</b>" : "") + '<br><span class="small">The portal uses this date to know when the voucher expires, so check it matches what is written on the card.</span></div></div>' +
     '<div class="card"><h3>Who is buying?</h3><div class="grid g2"><div class="f"><label for="rn">Name</label><input id="rn" maxlength="80"></div><div class="f"><label for="rp">Phone</label><input id="rp" type="tel" maxlength="30"></div>' +
       '<div class="f"><label for="re">Email (for their receipt)</label><input id="re" type="email" maxlength="120"></div><div class="f"><label for="rt">Note (optional)</label><input id="rt" maxlength="300"></div></div>' +
       '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="rs" checked> Email a receipt to the buyer (only if an email address is given)</label></div><div id="paywrap"></div>';
+  var amount = function () { return p.variable ? Number(($("#pa") || {}).value || 0) : Number(p.price); };
+  var shared = function () { return { amount: p.variable ? amount() : undefined, expires_on: $("#px").value }; };
   mountPay({
-    cta: "Complete purchase", total: function () { return Number(p.price); },
-    valid: function () { return $("#rn").value.trim() ? "" : "Please enter the buyer's name."; },
+    cta: "Complete purchase", total: amount,
+    valid: function () {
+      if (p.variable && !(amount() >= Number(p.min_amount))) return "Please enter the amount (at least " + gbp(p.min_amount) + ").";
+      var ee = expiryError($("#px").value, true); if (ee) return ee;
+      return $("#rn").value.trim() ? "" : "Please enter the buyer's name.";
+    },
     buyer: function () { return { name: $("#rn").value.trim(), phone: $("#rp").value, email: $("#re").value, note: $("#rt").value, send_email: $("#rs").checked }; },
-    payload: function () { return { stock_code: code }; },
-    record: async function (method, ref) { var b = this.buyer(), res = await api("admin.stock_sell", Object.assign({ code: code, pay_method: method, pay_ref: ref }, b)); GEN.d = null; showSold(res, b.name, GEN_PRODUCTS(p), true); },
-    paid: function (res) { GEN.d = null; showSold({ amount: res.amount, vouchers: res.vouchers, emailed_buyer: res.emailed_buyer }, ($("#rn") || {}).value || "the buyer", GEN_PRODUCTS(p), true); }
+    payload: function () { return Object.assign({ stock_code: code }, shared()); },
+    record: async function (method, ref) { var b = this.buyer(), res = await api("admin.stock_sell", Object.assign({ code: code, pay_method: method, pay_ref: ref }, shared(), b)); GEN.d = null; showSold(res, b.name, [p], true); },
+    paid: function (res) { GEN.d = null; showSold({ amount: res.amount, vouchers: res.vouchers, emailed_buyer: res.emailed_buyer }, ($("#rn") || {}).value || "the buyer", [p], true); }
   });
 }
-function GEN_PRODUCTS(p) { return [p]; }
+document.addEventListener("input", function (e) {
+  if (e.target.id === "px") { var s2 = $("#pxs"); if (s2) s2.textContent = e.target.value ? day(e.target.value) : "(enter the date)"; }
+  if ((e.target.id === "pa" || e.target.id === "px") && S.pay) { payMsg("Cancel the card payment first if you want to change the amount or the date.", "warn"); }
+  else if (e.target.id === "pa") renderPayBody();
+});
 
 /* ------------------------------------------------------------- settings */
 function ukParts(iso) {
@@ -607,7 +680,7 @@ async function showSettings(v) {
       '<p class="small muted">Stay vouchers (the overnight stay and the hot tub suite night) are valid for stays until <b>' + esc(day(s.stay_book_by)) + '</b> (the stay itself must be on or before this date). A change to the months only affects vouchers sold from now on.</p>' +
       '<div class="f" style="margin-top:12px"><label for="tx">Extra terms (shown on the page and in the voucher email)</label><textarea id="tx" placeholder="Leave blank until the wording is agreed. For example refunds, passing a voucher to someone else, dates it cannot be used.">' + esc(s.terms_extra || "") + '</textarea></div>' +
       (ed ? '<div style="margin-top:14px"><button class="btn" id="ssave" type="button">Save settings</button></div>' : "") + "</div>" +
-      '<div class="card"><h3>Prices</h3><div class="tw"><table class="t"><thead><tr><th>Voucher</th><th>Price</th><th>Normally</th><th>Shown as</th><th></th></tr></thead><tbody>' + d.products.map(function (p) { return "<tr><td>" + esc(p.title) + "</td><td>" + gbp(p.price) + "</td><td>" + gbp(p.normal_price) + "</td><td>" + (p.save_pct ? "Save up to " + p.save_pct + "%" : "No saving shown") + "</td><td>" + (ed ? '<button class="btn sm ghost" data-price="' + esc(p.key) + '" type="button">Change price</button>' : "") + "</td></tr>"; }).join("") + '</tbody></table></div><p class="small muted" style="margin:10px 0 0">This is the price charged when a voucher is sold, here or on the website. The percentage is worked out from the two prices and rounded down; set both the same for no saving. A voucher printed on card does not show its price, so changing a price never means reprinting.</p></div>' +
+      '<div class="card"><h3>Prices</h3><div class="tw"><table class="t"><thead><tr><th>Voucher</th><th>Price</th><th>Normally</th><th>Shown as</th><th></th></tr></thead><tbody>' + d.products.map(function (p) { return "<tr><td>" + esc(p.title) + "</td><td>" + (p.variable ? "Any amount (from " + gbp(p.min_amount) + ")" : gbp(p.price)) + "</td><td>" + (p.variable ? "" : gbp(p.normal_price)) + "</td><td>" + (p.save_pct ? "Save up to " + p.save_pct + "%" : "No saving shown") + "</td><td>" + (ed && !p.variable ? '<button class="btn sm ghost" data-price="' + esc(p.key) + '" type="button">Change price</button>' : "") + "</td></tr>"; }).join("") + '</tbody></table></div><p class="small muted" style="margin:10px 0 0">This is the price charged when a voucher is sold, here or on the website. The percentage is worked out from the two prices and rounded down; set both the same for no saving. A voucher printed on card does not show its price, so changing a price never means reprinting.</p></div>' +
       (pool ? astonCard(pool, cl, ed) : "") +
       '<div class="card"><h3>Links</h3><p style="margin:0">Website page: <a href="' + esc(d.page_url) + '" target="_blank" rel="noopener">' + esc(d.page_url) + '</a><br>The page the website shows: <a href="' + esc(d.app_page_url) + '" target="_blank" rel="noopener">' + esc(d.app_page_url) + "</a></p></div>";
   } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; }

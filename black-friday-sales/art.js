@@ -92,7 +92,13 @@
     tracked(x, "BEAMISH  |  RED ROW ESTATE", 12 * MM, 44 * MM, 0.75 * MM, "left");
     var th = 20 * MM, tw = title.width / title.height * th;
     x.drawImage(title, 12 * MM, 48 * MM, tw, th);
-    if (p.kind === "money" && p.face_value) {
+    if (p.variable) {
+      var by = 77.5 * MM, bh = 12 * MM, bw = 50 * MM;
+      x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(700, 2.5); tracked(x, "VALUE", 12 * MM, by - 2.4 * MM, 0.6 * MM, "left");
+      x.fillStyle = "#F8F8F8"; x.fillRect(12 * MM, by, bw, bh); x.strokeStyle = OLIVE; x.lineWidth = 0.3 * MM; x.strokeRect(12 * MM, by, bw, bh);
+      x.fillStyle = "#9A9A9A"; x.font = font(600, 6.2); x.fillText("\u00a3", 15 * MM, by + bh - 3 * MM);
+      x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(500, 3.3); x.fillText("to spend on anything at Black Horse Beamish", 12 * MM + bw + 7 * MM, by + bh - 3.6 * MM);
+    } else if (p.kind === "money" && p.face_value) {
       var amt = null; try { amt = await img("art/amt-" + Math.round(Number(p.face_value)) + ".png"); } catch (e) { amt = null; }
       var ah = 13 * MM, ay = 74 * MM;
       if (amt) { var aw = amt.width / amt.height * ah; x.drawImage(amt, 12 * MM, ay, aw, ah); x.fillStyle = "#fff"; x.font = font(500, 3.5); x.fillText("to spend on anything at Black Horse Beamish", 12 * MM + aw + 7 * MM, ay + ah - 3.2 * MM); }
@@ -108,10 +114,11 @@
     return c;
   }
 
-  // ------------------------------------------------------------------ the back: code, how to book, terms
+  // ------------------------------------------------------------------ the back: code, how to book, expiry box, terms
   function termsFor(p, S) {
     var t = [];
-    t.push(p.kind === "stay" ? "Valid for stays until " + niceDate(S.stay_book_by) + ". The stay itself must be on or before this date, so please book a date that falls within it." : "Valid for " + S.expiry_months + " months from the date of purchase.");
+    if (p.kind === "stay" && p.channel !== "gift") t.push("Valid for stays until " + niceDate(S.stay_book_by) + ". The stay itself must be on or before this date, so please book a date that falls within it.");
+    (p.conditions || []).forEach(function (c) { t.push(String(c)); });
     if (p.kind === "money") t.push("Gift vouchers must be used in one transaction.");
     t.push("Vouchers can only be used at Black Horse Beamish.");
     t.push("All vouchers are for new bookings only.");
@@ -119,8 +126,16 @@
     return t;
   }
   function leadFor(p) {
+    if (p.variable) return "This Gift Voucher can be spent on anything at Black Horse Beamish, up to the value written on the front. It must be used in one transaction.";
     if (p.kind === "money" && p.face_value) return "This Gift Voucher is worth " + gbp(p.face_value) + " to spend on anything at Black Horse Beamish. It must be used in one transaction.";
+    if (p.entitlement) return "This Gift Voucher entitles the bearer to " + p.entitlement + (/Black Horse Beamish/.test(p.entitlement) ? "." : " at Black Horse Beamish.");
     return "This Gift Voucher entitles the bearer to " + (ENT[p.key] || lowerFirst(p.title)) + " at Black Horse Beamish.";
+  }
+  /** The two columns of terms: whole conditions kept together, split where the columns come out most even. */
+  function splitCols(items) {
+    var n = items.length, best = 0, bestCost = 1e9, i, a, b, j;
+    for (i = 0; i <= n; i++) { a = 0; b = 0; for (j = 0; j < n; j++) { if (j < i) a += items[j].length; else b += items[j].length; } if (Math.max(a, b) < bestCost) { bestCost = Math.max(a, b); best = i; } }
+    return [items.slice(0, best), items.slice(best)];
   }
   async function drawBack(p, code, S) {
     await ready();
@@ -131,41 +146,49 @@
     x.textBaseline = "alphabetic";
     x.fillStyle = OLIVE; x.font = font(700, 2.6); tracked(x, "VOUCHER CODE", VW - 12 * MM, 12.5 * MM, 0.7 * MM, "right");
     x.fillStyle = "#fff"; x.font = font(700, 8); tracked(x, String(code || "GV-XXXX-XXXX"), VW - 12 * MM, 25.5 * MM, 0.75 * MM, "right");
-    x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 31 * MM, VW - 24 * MM, 0.25 * MM);
+    x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 29 * MM, VW - 24 * MM, 0.25 * MM);
     // left: what it is for, and how to book (shrinks a little if the wording is long)
-    var colW = 116 * MM, size = 3.3, ly, lead = leadFor(p), book = "To book, please phone us on " + PHONE + " and quote your voucher code. Bookings are made by phone only: we will arrange the date and time with you on the phone.";
-    for (var tries = 0; tries < 12; tries++) {
+    var colW = 116 * MM, size = 3.3, lead = leadFor(p), book = "To book, please phone us on " + PHONE + " and quote your voucher code. Bookings are made by phone only: we will arrange the date and time with you on the phone.";
+    for (var tries = 0; tries < 14; tries++) {
       x.font = font(500, size); var a = wrap(x, lead, colW), b = wrap(x, book, colW), lh2 = size * 1.5;
-      ly = 40 + a.length * lh2 + 3 + b.length * lh2; if (ly <= 71) break; size *= 0.95;
+      if (36.5 + (a.length - 1) * lh2 + 3 + b.length * lh2 <= 63) break; size *= 0.95;
     }
     x.fillStyle = "#fff"; x.font = font(500, size);
-    var y = 40 * MM, lh3 = size * 1.5 * MM;
+    var y = 36.5 * MM, lh3 = size * 1.5 * MM;
     wrap(x, lead, colW).forEach(function (l) { x.fillText(l, 12 * MM, y); y += lh3; });
     y += 3 * MM; wrap(x, book, colW).forEach(function (l) { x.fillText(l, 12 * MM, y); y += lh3; });
     // right: contact
     var rx = 142 * MM;
-    x.fillStyle = OLIVE; x.font = font(700, 2.6); tracked(x, "TO BOOK, PLEASE CALL", rx, 40 * MM, 0.6 * MM, "left");
-    x.fillStyle = "#fff"; x.font = font(700, 6.2); x.fillText(PHONE, rx, 49.5 * MM);
+    x.fillStyle = OLIVE; x.font = font(700, 2.6); tracked(x, "TO BOOK, PLEASE CALL", rx, 36.5 * MM, 0.6 * MM, "left");
+    x.fillStyle = "#fff"; x.font = font(700, 6.2); x.fillText(PHONE, rx, 46 * MM);
     x.font = font(400, 2.9); x.fillStyle = "rgba(255,255,255,.92)";
-    x.fillText("Red Row Estate, Beamish,", rx, 57 * MM); x.fillText("County Durham, DH9 0RW", rx, 61 * MM); x.fillText(SITE, rx, 65.5 * MM);
-    // terms across the bottom, in two columns
-    x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 72 * MM, VW - 24 * MM, 0.25 * MM);
-    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "TERMS AND CONDITIONS", 12 * MM, 77.5 * MM, 0.6 * MM, "left");
-    var terms = termsFor(p, S), cw2 = 89 * MM, fs = 2.7, cols;
-    for (var k = 0; k < 10; k++) {
-      x.font = font(400, fs); var items = terms.map(function (t) { return wrap(x, "• " + t, cw2); }), total = items.reduce(function (n, l) { return n + l.length; }, 0), half = 0, acc = 0;
-      cols = [[], []]; items.forEach(function (it, i) { if (acc >= total / 2 && cols[1].length === 0 && i > 0) half = 1; cols[half].push(it); acc += it.length; });
+    x.fillText("Red Row Estate, Beamish,", rx, 53 * MM); x.fillText("County Durham, DH9 0RW", rx, 57 * MM); x.fillText(SITE, rx, 61.5 * MM);
+    // bottom: the expiry date box (written in by hand when the voucher is bought), and the terms
+    x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 66 * MM, VW - 24 * MM, 0.25 * MM);
+    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "EXPIRY DATE", 12 * MM, 71.8 * MM, 0.6 * MM, "left");
+    x.fillStyle = "#F8F8F8"; x.fillRect(12 * MM, 74.5 * MM, 40 * MM, 12 * MM); x.strokeStyle = OLIVE; x.lineWidth = 0.3 * MM; x.strokeRect(12 * MM, 74.5 * MM, 40 * MM, 12 * MM);
+    x.fillStyle = "#B4B4B4"; x.font = font(500, 2.6); x.fillText("dd / mm / yyyy", 15 * MM, 82.2 * MM);
+    x.fillStyle = "rgba(255,255,255,.85)"; x.font = font(400, 2.4); x.fillText("Write the date it expires in the box", 12 * MM, 90.6 * MM);
+    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "TERMS AND CONDITIONS", 60 * MM, 71.8 * MM, 0.6 * MM, "left");
+    var terms = termsFor(p, S), cw2 = 66 * MM, fs = 2.7, cols = [[], []];
+    for (var k = 0; k < 14; k++) {
+      x.font = font(400, fs); var items = terms.map(function (t) { return wrap(x, "\u2022 " + t, cw2); }); cols = splitCols(items);
       var rows = Math.max(cols[0].reduce(function (n, l) { return n + l.length; }, 0), cols[1].reduce(function (n, l) { return n + l.length; }, 0));
-      if (80.8 + rows * fs * 1.4 <= 95.5) break; fs *= 0.95;
+      if (76.8 + (rows - 1) * fs * 1.4 <= 95.8 || fs <= 2.15) break; fs *= 0.96;
     }
     x.fillStyle = "rgba(255,255,255,.95)"; x.font = font(400, fs);
-    [12 * MM, 12 * MM + 97 * MM].forEach(function (cx, ci) { var yy = 82 * MM; cols[ci].forEach(function (it) { it.forEach(function (l, li) { x.fillText(li ? "  " + l : l, cx, yy); yy += fs * 1.4 * MM; }); }); });
+    [60 * MM, 130 * MM].forEach(function (cx, ci) { var yy = 76.8 * MM; cols[ci].forEach(function (it) { it.forEach(function (l, li) { x.fillText(li ? "  " + l : l, cx, yy); yy += fs * 1.4 * MM; }); }); });
     return c;
   }
 
   // ------------------------------------------------------------------ a sheet: two vouchers on an A4 page with cutting lines
   function sheet(side, slots, o) {
     o = o || {};
+    var c0 = sheetRaw(side, slots, o), dx = side === "back" ? Number(o.dx || 0) : 0, dy = side === "back" ? Number(o.dy || 0) : 0;
+    if (!dx && !dy) return c0;
+    var c = newCanvas(PW, PH), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, PW, PH); x.drawImage(c0, Math.round(dx * MM), Math.round(dy * MM)); return c;      // shifted in the picture the person sees when they look at that side
+  }
+  function sheetRaw(side, slots, o) {
     var c = newCanvas(PW, PH), x = c.getContext("2d"), flip = o.flip === "short" ? "short" : "long", backLong = side === "back" && flip === "long";
     x.fillStyle = "#fff"; x.fillRect(0, 0, PW, PH);
     [0, 1].forEach(function (i) {
@@ -181,9 +204,23 @@
     x.restore();
     x.fillStyle = "#555"; x.textBaseline = "alphabetic"; x.font = font(700, 2.8); tracked(x, "BLACK HORSE BEAMISH  |  GIFT VOUCHERS", PW / 2, 14 * MM, 0.5 * MM, "center");
     x.fillStyle = "#777"; x.font = font(500, 2.7);
-    var l1 = (o.info || "") + (o.info ? "  ·  " : "") + (side === "front" ? "FRONT" : "BACK"), l2 = side === "front" ? "Cut along the dashed lines. Print the backs on the other side." : (flip === "long" ? "Turn the sheet over like a page, then print. Cut along the dashed lines." : "Turn the sheet over top to bottom, then print. Cut along the dashed lines.");
+    var l1 = (o.info || "") + (o.info ? "  ·  " : "") + (side === "front" ? "FRONT" : "BACK"), l2 = o.note || (side === "front" ? "Cut along the dashed lines. The back is printed on the other side of the sheet." : "Cut along the dashed lines.");
     x.textAlign = "center"; x.fillText(l1, PW / 2, 20.5 * MM); x.fillText(l2, PW / 2, 25 * MM); x.textAlign = "left";
     return c;
+  }
+  function testCard(side) {
+    var c = newCanvas(VW, VH), x = c.getContext("2d"), m = 0.25 * MM;
+    x.fillStyle = "#fff"; x.fillRect(0, 0, VW, VH); x.strokeStyle = "#000"; x.lineWidth = 0.4 * MM; x.strokeRect(m, m, VW - 2 * m, VH - 2 * m);
+    x.lineWidth = 0.2 * MM; x.beginPath(); x.moveTo(0, 0); x.lineTo(VW, VH); x.moveTo(VW, 0); x.lineTo(0, VH); x.moveTo(VW / 2, 0); x.lineTo(VW / 2, VH); x.moveTo(0, VH / 2); x.lineTo(VW, VH / 2); x.stroke();
+    x.fillStyle = "#000"; x.beginPath(); x.moveTo(VW / 2 - 6 * MM, 12 * MM); x.lineTo(VW / 2 + 6 * MM, 12 * MM); x.lineTo(VW / 2, 2 * MM); x.fill();      // the top edge of the card
+    x.fillStyle = "#fff"; x.fillRect(VW / 2 - 40 * MM, VH / 2 - 9 * MM, 80 * MM, 18 * MM);
+    x.fillStyle = "#000"; x.textBaseline = "alphabetic"; x.textAlign = "center"; x.font = font(700, 7); x.fillText(side === "front" ? "FRONT" : "BACK", VW / 2, VH / 2 + 2.6 * MM);
+    x.font = font(500, 2.8); x.fillText("top of the card is the arrow", VW / 2, VH / 2 + 7.4 * MM); x.textAlign = "left";
+    return c;
+  }
+  function testSheet(side, o) {
+    o = o || {};
+    return sheet(side, [testCard(side), testCard(side)], { flip: o.flip, dx: o.dx, dy: o.dy, info: "ALIGNMENT TEST", note: "Hold this sheet up to the light: the boxes on the front and the back must sit exactly on top of each other." });
   }
   function toBlob(canvas, q) { return new Promise(function (res, rej) { canvas.toBlob(function (b) { b ? res(b) : rej(new Error("Could not make the picture.")); }, "image/jpeg", q || 0.92); }); }
   function thumb(canvas, w) { var t = newCanvas(w, Math.round(canvas.height * w / canvas.width)); t.getContext("2d").drawImage(canvas, 0, 0, t.width, t.height); return t; }
@@ -214,5 +251,5 @@
     return new Blob(parts, { type: "application/pdf" });
   }
 
-  root.GVArt = { MM: MM, VW: VW, VH: VH, PW: PW, PH: PH, ready: ready, drawFront: drawFront, drawBack: drawBack, sheet: sheet, toBlob: toBlob, blobToB64: blobToB64, thumb: thumb, pdf: pdf, leadFor: leadFor, termsFor: termsFor };
+  root.GVArt = { MM: MM, VW: VW, VH: VH, PW: PW, PH: PH, ready: ready, drawFront: drawFront, drawBack: drawBack, sheet: sheet, testSheet: testSheet, toBlob: toBlob, blobToB64: blobToB64, thumb: thumb, pdf: pdf, leadFor: leadFor, termsFor: termsFor };
 })(window);
