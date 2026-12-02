@@ -64,6 +64,7 @@ table.t td{padding:9px 8px;border-bottom:1px solid var(--mist);vertical-align:to
 .qrbox{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.qrbox #payqr{background:#fff;padding:10px;border-radius:8px;min-width:250px;min-height:250px}.big{font-family:var(--display);font-size:34px;color:var(--sage);line-height:1.1}
 .vprev{width:100%;height:auto;display:block;border-radius:6px;box-shadow:var(--shadow);background:#eee}
 .sheets{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}.sheetc{background:#fff;border-radius:8px;padding:8px;box-shadow:var(--shadow);font-size:12px}
+.selbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:var(--sage-10);margin:0 0 10px}
 .grp{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sage-70);margin:18px 0 6px}details>summary{list-style:revert}
 .prog{height:10px;background:var(--mist);border-radius:99px;overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--sage);width:0;transition:width .2s}
 </style>
@@ -386,10 +387,11 @@ document.addEventListener("input", function (e) {
 });
 
 /* ------------------------------------------------------------- generate vouchers */
-var GEN = { d: null, q: "", st: "unsold" }, B = null, PRINTPOLL = null;
+var GEN = { d: null, q: "", st: "unsold", sel: {} }, B = null, PRINTPOLL = null;
 function prodImg(p) { var f = String(p.photo || "").split(",")[0].trim(); return f ? "../black-friday/img/" + f : ""; }
 async function showGenerate(v) {
   v.innerHTML = '<div class="pagehead"><h2>Generate vouchers</h2></div><p class="muted">Loading…</p>';
+  GEN.sel = {};
   try { GEN.d = await api("admin.stock_list", {}); } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
   renderGenerate(v);
 }
@@ -414,13 +416,14 @@ function stockFiltered() {
 }
 function stockRowsHtml() {
   var rows = stockFiltered(), ed = S.me.edit;
-  if (!rows.length) return '<tr><td colspan="5" class="muted">' + (GEN.d.stock.length ? "Nothing matches that." : "No vouchers have been generated yet. Pick a voucher above to make some.") + "</td></tr>";
+  if (!rows.length) return '<tr><td colspan="6" class="muted">' + (GEN.d.stock.length ? "Nothing matches that." : "No vouchers have been generated yet. Pick a voucher above to make some.") + "</td></tr>";
   var shown = rows.slice(0, 200);
   return shown.map(function (r) {
     var pill = r.status === "printed" ? '<span class="pill ok">Not sold yet</span>' : r.status === "held" ? '<span class="pill warn">Being paid for</span>' : r.status === "sold" ? '<span class="pill dark">Sold</span>' : '<span class="pill bad">Cancelled</span>';
     var act = r.status === "printed" && ed ? '<button class="btn sm" data-buy="' + esc(r.code) + '" type="button">Purchase</button> <button class="btn sm ghost" data-void="' + esc(r.code) + '" type="button">Cancel card</button>' : r.status === "sold" ? '<span class="muted small">See the Vouchers tab</span>' : r.status === "void" ? '<span class="muted small">' + esc(r.void_note) + "</span>" : "";
-    return '<tr><td><span class="code">' + esc(r.code) + "</span>" + (r.is_test ? ' <span class="pill warn">Test</span>' : "") + "</td><td>" + esc(r.title) + '<br><span class="muted small">' + (r.price == null ? "" : gbp(r.price)) + "</span></td><td>" + pill + '</td><td class="small">Batch ' + esc(r.batch_no) + "</td><td>" + act + "</td></tr>";
-  }).join("") + (rows.length > shown.length ? '<tr><td colspan="5" class="muted small">Showing the first ' + shown.length + " of " + rows.length + ". Type a code to narrow it down.</td></tr>" : "");
+    var tick = r.status === "printed" && ed ? '<input type="checkbox" class="selrow" data-code="' + esc(r.code) + '"' + (GEN.sel[r.code] ? " checked" : "") + ' aria-label="Select ' + esc(r.code) + '" style="width:20px;height:20px;accent-color:var(--sage)">' : "";
+    return "<tr><td>" + tick + '</td><td><span class="code">' + esc(r.code) + "</span>" + (r.is_test ? ' <span class="pill warn">Test</span>' : "") + "</td><td>" + esc(r.title) + '<br><span class="muted small">' + (r.price == null ? "" : gbp(r.price)) + "</span></td><td>" + pill + '</td><td class="small">Batch ' + esc(r.batch_no) + "</td><td>" + act + "</td></tr>";
+  }).join("") + (rows.length > shown.length ? '<tr><td colspan="6" class="muted small">Showing the first ' + shown.length + " of " + rows.length + ". Type a code to narrow it down.</td></tr>" : "");
 }
 function renderGenerate(v) {
   var d = GEN.d, ed = S.me.edit;
@@ -429,13 +432,44 @@ function renderGenerate(v) {
     (ed ? '<div class="card"><h3>Make vouchers</h3>' + groupedTiles(d.products) + "</div>" : "") +
     '<div class="card"><h3>Printed vouchers</h3><div class="bar"><div class="f"><label for="sq">Type or scan the code from the card</label><input id="sq" type="search" value="' + esc(GEN.q) + '" placeholder="e.g. GV-K7M2-QR9X or K7M2" autocomplete="off"></div>' +
       '<div class="f" style="flex:0 0 190px"><label for="ss">Show</label><select id="ss"><option value="unsold">Not sold yet</option><option value="sold">Sold</option><option value="void">Cancelled</option><option value="all">All</option></select></div></div>' +
-      '<div class="tw"><table class="t cards"><thead><tr><th>Code</th><th>Voucher</th><th>Status</th><th>Batch</th><th></th></tr></thead><tbody id="srows">' + stockRowsHtml() + "</tbody></table></div></div>" +
+      '<div id="selbar" class="selbar hide"></div><div class="tw"><table class="t cards"><thead><tr><th style="width:34px">' + (ed ? '<input type="checkbox" id="selall" aria-label="Select all the unsold vouchers shown" style="width:20px;height:20px;accent-color:var(--sage)">' : "") + '</th><th>Code</th><th>Voucher</th><th>Status</th><th>Batch</th><th></th></tr></thead><tbody id="srows">' + stockRowsHtml() + "</tbody></table></div></div>" +
     '<div class="card"><h3>Batches</h3><div class="tw"><table class="t"><thead><tr><th>Batch</th><th>Voucher</th><th>Made</th><th>Not sold</th><th>Sold</th><th></th></tr></thead><tbody>' +
       (d.batches.map(function (b) { return "<tr><td>Batch " + b.no + (b.is_test ? ' <span class="pill warn">Test</span>' : "") + '</td><td>' + esc(b.title) + '</td><td class="small">' + esc(when(b.created_at)) + "<br>" + b.qty + " by " + esc(b.created_by) + "</td><td>" + (b.unsold + b.held) + "</td><td>" + b.sold + "</td><td>" + (S.me.edit ? '<button class="btn sm ghost" data-batch="' + esc(b.id) + '" type="button">Preview and print</button>' : "") + "</td></tr>"; }).join("") || '<tr><td colspan="6" class="muted">No batches yet.</td></tr>') + "</tbody></table></div></div>";
-  $("#ss").value = GEN.st;
+  $("#ss").value = GEN.st; syncSel();
 }
-document.addEventListener("input", function (e) { if (e.target.id === "sq") { GEN.q = e.target.value; var r = $("#srows"); if (r) r.innerHTML = stockRowsHtml(); } });
-document.addEventListener("change", function (e) { if (e.target.id === "ss") { GEN.st = e.target.value; $("#srows").innerHTML = stockRowsHtml(); } });
+/* ---- selecting several unsold vouchers */
+function selCodes() { return Object.keys(GEN.sel || {}); }
+function selectable() { return stockFiltered().filter(function (r) { return r.status === "printed"; }); }
+function pruneSel() { var keep = {}; selectable().forEach(function (r) { if (GEN.sel[r.code]) keep[r.code] = true; }); GEN.sel = keep; }
+function syncSel() {
+  var codes = selCodes(), bar = $("#selbar"), all = $("#selall"); if (!bar) return;
+  var sel = selectable();
+  if (all) { all.checked = sel.length > 0 && sel.every(function (r) { return GEN.sel[r.code]; }); all.indeterminate = !all.checked && codes.length > 0; }
+  bar.classList.toggle("hide", !codes.length);
+  bar.innerHTML = "<b>" + codes.length + " selected</b> " + '<button class="btn sm danger" id="seldelete" type="button">Delete selected</button> <button class="btn sm ghost" id="selcancel" type="button">Cancel selected</button> <button class="btn sm ghost" id="selclear" type="button">Clear</button>' +
+    '<span class="small muted">Delete removes them for good. Cancel keeps a record that they were made and cancelled.</span>';
+}
+document.addEventListener("input", function (e) { if (e.target.id === "sq") { GEN.q = e.target.value; var r = $("#srows"); if (r) r.innerHTML = stockRowsHtml(); pruneSel(); syncSel(); } });
+document.addEventListener("change", function (e) {
+  if (e.target.id === "ss") { GEN.st = e.target.value; $("#srows").innerHTML = stockRowsHtml(); pruneSel(); syncSel(); }
+  if (e.target.classList && e.target.classList.contains("selrow")) { if (e.target.checked) GEN.sel[e.target.dataset.code] = true; else delete GEN.sel[e.target.dataset.code]; syncSel(); }
+  if (e.target.id === "selall") { selectable().forEach(function (r) { if (e.target.checked) GEN.sel[r.code] = true; else delete GEN.sel[r.code]; }); document.querySelectorAll(".selrow").forEach(function (b) { b.checked = !!GEN.sel[b.dataset.code]; }); syncSel(); }
+});
+document.addEventListener("click", function (e) {
+  var id = e.target.id; if (id !== "seldelete" && id !== "selcancel" && id !== "selclear") return;
+  if (id === "selclear") { GEN.sel = {}; document.querySelectorAll(".selrow").forEach(function (b) { b.checked = false; }); syncSel(); return; }
+  var codes = selCodes(); if (!codes.length) return;
+  var done = function (r, verb) { toast(r[verb] + " " + (verb === "deleted" ? "deleted" : "cancelled") + (r.skipped ? ". " + r.skipped + " could not be changed (already sold, being paid for or gone)." : "."), !!r.skipped && !r[verb]); showGenerate($("#views")); };
+  if (id === "seldelete") {
+    modal("<h3>Delete " + codes.length + " unsold voucher" + (codes.length === 1 ? "" : "s") + "?</h3>" + '<div class="notice warn">They are removed for good, with no record kept. Any of these cards that were printed will not work. Only unsold vouchers can be deleted: anything sold or being paid for is left alone. If you want a record that they were made, use Cancel instead.</div>' +
+      '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn danger" id="ok" type="button">Delete ' + codes.length + '</button><button class="btn ghost" data-close type="button">Keep them</button></div>',
+      function (m) { m.querySelector("#ok").onclick = async function () { this.disabled = true; try { var r = await api("admin.stock_delete_many", { codes: codes }); m.remove(); done(r, "deleted"); } catch (err) { this.disabled = false; toast(err.message, true); } }; });
+  } else {
+    modal("<h3>Cancel " + codes.length + " unsold voucher" + (codes.length === 1 ? "" : "s") + "?</h3>" + '<div class="notice warn">A cancelled card can never be sold. They stay in the list under Cancelled, with your reason.</div><div class="f"><label for="vn">Reason</label><input id="vn" maxlength="300" placeholder="e.g. test batch, misprint, not needed"></div>' +
+      '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn danger" id="ok" type="button">Cancel ' + codes.length + '</button><button class="btn ghost" data-close type="button">Keep them</button></div>',
+      function (m) { m.querySelector("#ok").onclick = async function () { var n = m.querySelector("#vn").value.trim(); if (!n) { toast("Please give a reason.", true); return; } this.disabled = true; try { var r = await api("admin.stock_void_many", { codes: codes, note: n }); m.remove(); done(r, "cancelled"); } catch (err) { this.disabled = false; toast(err.message, true); } }; });
+  }
+});
 document.addEventListener("click", async function (e) {
   var mk = e.target.closest("[data-make]"), by = e.target.closest("[data-buy]"), vd = e.target.closest("[data-void]"), bt = e.target.closest("[data-batch]");
   if (mk) return makeDialog(mk.dataset.make);
