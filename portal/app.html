@@ -804,7 +804,7 @@ function openGate(msg){
 /* The sign-in has two steps. Step 1 is the password. If the server says the rules apply to this person it answers with step 2 instead of a session:
    "passkey" (face / fingerprint / Windows Hello / screen lock on a device they registered), "enrol" (no passkey yet: an emailed code, then register one)
    or "change_password" (theirs is more than 90 days old). A session only ever comes from the last step. */
-const SEC = { cid:"", opts:null, regOpts:null, email:"", password:"", hint:"", v3:false, methods:{}, method:"", emailSent:false };
+const SEC = { cid:"", opts:null, regOpts:null, email:"", password:"", hint:"", v3:false, methods:{}, method:"", emailSent:false, pkAll:false };
 const framed = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();       // inside another website's page (e.g. an embed)
 const DIRECT_URL = "https://app.blackhorsebeamish.co.uk/portal/app.html";
 const pkOK = () => !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && navigator.credentials.get);
@@ -866,7 +866,7 @@ function handleLoginReply(d){
   if(d.token){ finishSignIn(d); return; }
   if(d.step === "change_password"){ $("#gcMsg").textContent = d.reason || "Please choose a new password."; $("#gcErr").textContent = ""; $("#gcPw").value = ""; $("#gcPw2").value = ""; gateMode("change"); return; }
   if(d.step === "verify"){ setupVerify(d); return; }
-  SEC.v3 = false;
+  SEC.v3 = false; SEC.pkAll = false;
   SEC.cid = d.challenge_id; SEC.hint = d.email_hint || ""; SEC.opts = d.options || null;
   if(d.step === "passkey"){ $("#gpkErr").textContent = ""; gateMode("passkey"); runPasskey(); return; }
   if(d.step === "enrol"){ startEmailFlow(false); return; }
@@ -894,6 +894,15 @@ $("#gpw").addEventListener("keydown", e=>{ if(e.key==="Enter") trySignIn($("#gem
 
 /* ----- step 2: passkey */
 let pkRun = null;                                        // the passkey request in progress, if any (Windows allows only one at a time)
+/* This device remembers which of the person's passkeys is its own (the one it registered or last signed in with) and asks for only that one.
+   Offering the full list (this PC, a phone, an old laptop) can make Windows try the wrong one first and show "Something went wrong"; a second try then works. */
+const PKC_LS = "bhb_pkcred_v1";
+function pkCredGet(email){ try{ return (JSON.parse(localStorage.getItem(PKC_LS) || "{}") || {})[String(email || "").toLowerCase()] || ""; }catch(e){ return ""; } }
+function pkCredSet(email, id){ try{ if(!email || !id) return; const m = JSON.parse(localStorage.getItem(PKC_LS) || "{}") || {}; m[String(email).toLowerCase()] = id; localStorage.setItem(PKC_LS, JSON.stringify(m)); }catch(e){} }
+function pkOptsFor(opts, email, all){
+  const mine = all ? "" : pkCredGet(email), list = (opts && opts.allowCredentials) || [];
+  return mine && list.some(c => c.id === mine) ? Object.assign({}, opts, { allowCredentials: list.filter(c => c.id === mine) }) : opts;
+}
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function runPasskey(){
   if(pkRun) return;                                      // already asking: ignore a second click or a second automatic start
@@ -904,15 +913,17 @@ async function runPasskey(){
   pkRun = new AbortController();
   try{
     let resp;
-    try{ resp = await getPasskey(SEC.opts, pkRun.signal); }
+    const useOpts = pkOptsFor(SEC.opts, SEC.email, SEC.pkAll);        // after a failure the next try offers every passkey, in case this device's own one was removed
+    try{ resp = await getPasskey(useOpts, pkRun.signal); }
     catch(e){
       if(!e || e.name !== "OperationError") throw e;      // "A request is already pending": the browser or Windows still holds an earlier one. Let it clear, then ask once more.
       await wait(900);
-      resp = await getPasskey(SEC.opts, pkRun.signal);
+      resp = await getPasskey(useOpts, pkRun.signal);
     }
+    pkCredSet(SEC.email, resp.id);
     if(SEC.v3) afterVerify(await api("second_passkey_verify", { challenge_id: SEC.cid, response: resp, remember: $("#gvRemember").checked, label: deviceLabel() }));
     else finishSignIn(await api("second_passkey_verify", { challenge_id: SEC.cid, response: resp }));
-  }catch(e){ $(errEl).textContent = pkErr(e); }
+  }catch(e){ $(errEl).textContent = pkErr(e); SEC.pkAll = true; }
   finally{ pkRun = null; $(btnEl).disabled = false; }
 }
 $("#gpkBtn").addEventListener("click", runPasskey);
@@ -959,6 +970,7 @@ $("#geReg").addEventListener("click", async ()=>{
   $("#geErr").textContent = ""; $("#geReg").disabled = true;
   try{
     const resp = await createPasskey(SEC.regOpts);
+    pkCredSet(SEC.email, resp.id);
     finishSignIn(await api("second_register_verify", { challenge_id: SEC.cid, response: resp, label: deviceLabel() }));
   }catch(e){
     $("#geErr").textContent = pkErr(e);
@@ -985,7 +997,7 @@ function afterVerify(d){ if(d.device_token) trustSave(SEC.email, d.device_token,
 /* ----- step 2: choose how to confirm it's you (passkey, authenticator app, emailed code) */
 const GV_LABELS = { pk:"Passkey", totp:"Authenticator app", email:"Email code" };
 function setupVerify(d){
-  SEC.v3 = true; SEC.cid = d.challenge_id; SEC.hint = d.email_hint || ""; SEC.opts = d.options || null; SEC.emailSent = false;
+  SEC.v3 = true; SEC.pkAll = false; SEC.cid = d.challenge_id; SEC.hint = d.email_hint || ""; SEC.opts = d.options || null; SEC.emailSent = false;
   const m = d.methods || {};
   SEC.methods = { pk: !!m.passkey && pkOK() && !!SEC.opts, totp: !!m.totp, email: m.email !== false };
   const avail = Object.keys(GV_LABELS).filter(k => SEC.methods[k]);
@@ -1219,6 +1231,7 @@ async function openSecurity(){
       const o = await api("passkey_add_options");
       const resp = await createPasskey(o.options);
       await api("passkey_add_verify", { challenge_id: o.challenge_id, response: resp, label: deviceLabel() });
+      pkCredSet(S.user && S.user.email, resp.id);
       toast("Passkey added."); openSecurity();
     }catch(e){ $("#secErr").textContent = pkErr(e); add.disabled = false; }
   });
