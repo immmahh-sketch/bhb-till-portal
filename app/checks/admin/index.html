@@ -183,20 +183,37 @@
       <div class="navgroup">
         <div class="navtitle">CHECKS</div>
         <button class="nav active" data-tab="dashboard"><span>Dashboard</span><span class="badge hidden" id="bdDash"></span></button>
+        <button class="nav" data-tab="actions"><span>Actions</span><span class="badge hidden" id="bd_actions"></span></button>
         <button class="nav" data-tab="overview"><span>Right now</span></button>
         <button class="nav" data-tab="today"><span>Today</span></button>
         <button class="nav" data-tab="history"><span>History</span></button>
+        <div class="navtitle">FOOD SAFETY</div>
+        <button class="nav" data-tab="temps"><span>Temperature log</span><span class="badge hidden" id="bd_temps"></span></button>
+        <button class="nav" data-tab="complaints"><span>Food complaints</span><span class="badge hidden" id="bd_complaints"></span></button>
+        <button class="nav" data-tab="enforcement"><span>Enforcement visits</span><span class="badge hidden" id="bd_enforcement"></span></button>
         <div class="navtitle">SAFETY &amp; COMPLIANCE</div>
         <button class="nav" data-tab="documents"><span>Compliance documents</span><span class="badge hidden" id="bdDocs"></span></button>
+        <button class="nav" data-tab="risk"><span>Risk assessments &amp; COSHH</span><span class="badge hidden" id="bd_risk"></span></button>
+        <button class="nav" data-tab="policies"><span>Policies</span><span class="badge hidden" id="bd_policies"></span></button>
+        <button class="nav" data-tab="training"><span>Training &amp; certificates</span><span class="badge hidden" id="bd_training"></span></button>
+        <button class="nav" data-tab="suppliers"><span>Suppliers &amp; contractors</span><span class="badge hidden" id="bd_suppliers"></span></button>
         <button class="nav" data-tab="accidents"><span>Accident reports</span><span class="badge hidden" id="bdAcc"></span></button>
         <div class="navtitle">SET UP</div>
         <button class="nav" data-tab="manage"><span>Manage checklists</span></button>
-        <button class="nav" data-tab="alerts"><span>Alerts</span></button>
+        <button class="nav" data-tab="alerts"><span>Alerts &amp; emails</span></button>
         <a class="portal" href="https://app.blackhorsebeamish.co.uk/portal/app.html">&#8592; Back to the Staff Portal</a>
       </div>
     </aside>
     <main class="main">
     <section id="tab-dashboard"><div class="card muted">Loading…</div></section>
+    <section id="tab-actions" class="hidden"></section>
+    <section id="tab-temps" class="hidden"></section>
+    <section id="tab-complaints" class="hidden"></section>
+    <section id="tab-enforcement" class="hidden"></section>
+    <section id="tab-risk" class="hidden"></section>
+    <section id="tab-policies" class="hidden"></section>
+    <section id="tab-training" class="hidden"></section>
+    <section id="tab-suppliers" class="hidden"></section>
     <section id="tab-overview" class="hidden"></section>
     <section id="tab-today" class="hidden"></section>
     <section id="tab-history" class="hidden"></section>
@@ -212,11 +229,16 @@
 <div id="toast"></div>
 <div id="printarea"></div>
 
-<script src="../shared.js"></script>
+<script src="../shared.js?v=20261203b"></script>
 <script>
 "use strict";
 var ST = { templates:[], items:[], runs:[], accidents:[], docs:[], tab:"dashboard" };
-var TABS = ["dashboard","overview","today","history","manage","documents","accidents","alerts"];
+var TABS = ["dashboard","actions","overview","today","history","temps","complaints","enforcement","documents","risk","policies","training","suppliers","accidents","manage","alerts"];
+/* Each newer area lives in its own file (js/<name>.js) and plugs in here:
+     MODULES.<tab> = { render:function(box){...}, refresh:function(box){...} (optional, called once a minute), badge:function(cb){ cb(count, isWarning); } (optional) };
+   Helpers a module may use: $, sb, sbAll, sbUpload, esc, escA, toast, fmtDT, fmtDate, pad, uid, daysUntil, expiryState,
+   showModal, csvDownload, createAction, adminName, ST (templates/items/runs/docs/accidents), CATORDER/CATLBL, DOC_CATS. */
+var MODULES = {};
 function $(id){ return document.getElementById(id); }
 function toast(m){ var t=$("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(function(){t.classList.remove("show");},2800); }
 
@@ -239,19 +261,51 @@ function setTab(t){
   TABS.forEach(function(x){ $("tab-"+x).classList.toggle("hidden", x!==t); });
   $("side").classList.remove("open");
   ST.alertsDrawn = false;
+  ST.tabFresh = true;
   if(!ST.loaded) loadAll(); else renderTab();
+}
+/* ---- helpers for the plug-in areas ---- */
+function adminName(){ var n = ""; try{ n = sessionStorage.getItem("bhb_staff_name") || sessionStorage.getItem("bhb_staff_email") || ""; }catch(e){} return n || "Checks admin"; }
+function fmtDate(d){ if(!d) return "—"; var x = (typeof d==="string" && d.length<=10) ? parseYmd(d) : new Date(d); return x.toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }); }
+function daysUntil(d){ if(!d) return null; var x = (typeof d==="string" && d.length<=10) ? parseYmd(d) : new Date(d); return Math.ceil((dayStart(x) - dayStart(new Date()))/86400000); }
+/* "expired" | "soon" (within 30 days) | "valid" | "none" */
+function expiryState(d, soonDays){ var n = daysUntil(d); if(n===null) return "none"; return n < 0 ? "expired" : (n <= (soonDays||30) ? "soon" : "valid"); }
+/* a centred panel over the page; returns the element, call .remove() to close */
+function showModal(innerHtml, wide){
+  var m = document.createElement("div");
+  m.style.cssText = "position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.5);z-index:40;overflow:auto;padding:20px";
+  m.innerHTML = '<div style="max-width:'+(wide?"980":"760")+'px;margin:0 auto;background:#f0efe9;border-radius:14px;padding:20px">'+innerHtml+'</div>';
+  m.onclick = function(e){ if(e.target===m) m.remove(); };
+  document.body.appendChild(m); return m;
+}
+/* rows = array of arrays (first row = headings) */
+function csvDownload(filename, rows){
+  function q(v){ return '"' + String(v==null?"":v).replace(/"/g, '""') + '"'; }
+  var csv = "﻿" + rows.map(function(r){ return r.map(q).join(","); }).join("\r\n");
+  var blob = new Blob([csv], { type:"text/csv;charset=utf-8" });
+  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(a.href); }, 500);
+  toast("Downloaded " + filename);
+}
+/* One follow-up task (table checklist_actions). o: {title, detail, source, source_ref, area, priority, owner_name, owner_email, due_date, template_id, run_id, item_id, photo_url} */
+function createAction(o){
+  var row = { title:o.title, detail:o.detail||null, source:o.source||"manual", source_ref:o.source_ref||null, area:o.area||null, priority:o.priority||3,
+    owner_name:o.owner_name||null, owner_email:o.owner_email||null, due_date:o.due_date||null, template_id:o.template_id||null, run_id:o.run_id||null, item_id:o.item_id||null,
+    photo_url:o.photo_url||null, created_by:o.created_by||adminName() };
+  return sb("checklist_actions", { method:"POST", prefer:"return=representation", body:[row] }).then(function(r){ return (r||[])[0]; });
 }
 
 /* ---------------- load ---------------- */
 function loadAll(){
   Promise.all([
     sb("checklist_templates?select=*&order=sort_order"),
-    sb("checklist_items?select=*&order=sort_order"),
+    sbAll("checklist_items?select=*&order=template_id,sort_order,id"),
     sb("checklist_runs?select=*&order=completed_at.desc&limit=500"),
     sb("accident_reports?select=*&order=incident_at.desc"),
-    sb("compliance_documents?select=*&order=expiry_date.asc.nullslast")
+    sb("compliance_documents?select=*&order=expiry_date.asc.nullslast"),
+    sbAll("checklist_sections?select=*&order=template_id,sort_order,id").catch(function(){ return []; })
   ]).then(function(r){
-    ST.templates=r[0]||[]; ST.items=r[1]||[]; ST.runs=r[2]||[]; ST.accidents=r[3]||[]; ST.docs=r[4]||[];
+    ST.templates=r[0]||[]; ST.items=r[1]||[]; ST.runs=r[2]||[]; ST.accidents=r[3]||[]; ST.docs=r[4]||[]; ST.sections=r[5]||[];
     ST.loaded = true;
     $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-GB");
     updateBadges();
@@ -271,6 +325,7 @@ function updateBadges(){
   var docs = 0; ST.docs.forEach(function(d){ var s = docStatus(d); if(s==="expired"||s==="soon") docs++; });
   setBadge("bdDocs", docs, true);
   setBadge("bdAcc", ST.accidents.filter(function(a){ return a.status==="open"; }).length, true);
+  Object.keys(MODULES).forEach(function(k){ var m = MODULES[k]; if(m && m.badge){ try{ m.badge(function(n, warn){ setBadge("bd_"+k, n||0, warn!==false); }); }catch(e){} } });
 }
 function itemsFor(tid){ return ST.items.filter(function(i){ return i.template_id===tid; }); }
 function runFor(t, key){ return ST.runs.filter(function(r){ return r.template_id===t.id && r.period_key===key; })[0]; }
@@ -280,10 +335,15 @@ function renderTab(){
   else if(ST.tab==="overview") renderOverview();
   else if(ST.tab==="today") renderToday();
   else if(ST.tab==="history") renderHistory();
-  else if(ST.tab==="manage") renderManage();
-  else if(ST.tab==="documents") renderDocuments();
+  else if(ST.tab==="manage"){ if(ST.tabFresh || ST.manageForce){ ST.manageForce = false; renderManage(); } }      // not on the minute refresh: it would wipe edits in progress
+  else if(ST.tab==="documents" && !MODULES.documents) renderDocuments();
   else if(ST.tab==="accidents") renderAccidents();
   else if(ST.tab==="alerts"){ if(!ST.alertsDrawn){ ST.alertsDrawn = true; renderAlerts(); } }      // drawn once: the minute-by-minute refresh must not wipe what is being edited
+  else if(MODULES[ST.tab]){
+    var M = MODULES[ST.tab], bx = $("tab-"+ST.tab);
+    try{ if(ST.tabFresh) M.render(bx); else if(M.refresh) M.refresh(bx); }catch(e){ bx.innerHTML = '<div class="card"><b>This page hit a problem.</b><br><span class="muted">'+escA(e.message)+'</span></div>'; }
+  }
+  ST.tabFresh = false;
 }
 
 /* ================= ALERTS (overdue daily checks by email) ================= */
@@ -325,7 +385,9 @@ function drawAlerts(){
     }).join("") + '</tbody></table></div></div>';
   html += '<div class="card"><div style="display:flex;flex-wrap:wrap"><button class="primary" id="alSave" style="margin:0 8px 8px 0">Save</button><button id="alTest" style="margin:0 8px 8px 0">Send me a test email</button><button id="alPrev" style="margin:0 8px 8px 0">Show what would go out now</button></div><div id="alMsg" class="muted" style="margin-top:4px"></div><div id="alPrevOut"></div></div>';
   html += '<div class="card"><h3 style="font-size:15px;margin-bottom:6px">Recently sent</h3>' + (d.sent.length ? '<div class="tablewrap"><table><thead><tr><th>When</th><th>Checklist</th><th>Day</th><th>Told</th></tr></thead><tbody>' + d.sent.map(function(x){ return '<tr><td>'+escA(new Date(x.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))+'</td><td>'+escA(x.name)+'<div class="meta muted">'+escA(x.area)+'</div></td><td>'+escA(x.period)+'</td><td>'+escA((x.to||[]).join(", "))+'</td></tr>'; }).join("") + '</tbody></table></div>' : '<div class="muted">Nothing has been sent yet.</div>') + '</div>';
+  html += '<div id="dgBox"></div>';
   box.innerHTML = html;
+  loadDigest();
   function msg(t, bad){ var m = $("alMsg"); m.textContent = t; m.style.color = bad ? "#96402f" : ""; }
   function collect(){ var owners = []; Array.prototype.forEach.call(box.querySelectorAll("select[data-own]"), function(sel){ var c = d.checklists[+sel.getAttribute("data-own")]; owners.push({template_id:c.id, owner_email:sel.value}); });
     return { enabled:$("alOn").checked, delay_minutes:+$("alDelay").value||0, recipients:s.recipients, owners:owners }; }
@@ -338,6 +400,66 @@ function drawAlerts(){
   $("alPrev").onclick = function(){ msg("Checking…"); alertsCall("preview").then(function(r){
     var out = r.overdue.length ? '<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Overdue now</th><th>Day</th><th>Due</th></tr></thead><tbody>' + r.overdue.map(function(o){ return '<tr><td>'+escA(o.name)+'<div class="meta muted">'+escA(o.area)+'</div></td><td>'+escA(o.day)+'</td><td>'+escA(o.due)+'</td></tr>'; }).join("") + '</tbody></table></div><p class="muted" style="margin:8px 0 0">If alerts were ON these emails would go out now: ' + r.would_email.map(function(w){ return escA(w.email)+' ('+w.checklists.length+')'; }).join(", ") + '.</p>' : '<p class="muted" style="margin-top:8px">Nothing is overdue right now, so nothing would be sent.</p>';
     $("alPrevOut").innerHTML = out; msg(r.enabled ? "Alerts are ON." : "Alerts are OFF: nothing is being sent. This is only a preview."); }).catch(function(e){ msg(e.message, true); }); };
+}
+
+/* ---- weekly summary + expiry reminder emails (function checks-digest, both OFF until switched on here) ---- */
+function digestCall(action, payload){
+  return new Promise(function(resolve, reject){
+    var staff = ""; try{ staff = sessionStorage.getItem("bhb_staff_email") || ""; }catch(e){}
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", CFG.SUPABASE_URL + "/functions/v1/checks-digest", true);
+    xhr.setRequestHeader("Content-Type","application/json"); xhr.setRequestHeader("apikey", CFG.SUPABASE_KEY); xhr.setRequestHeader("Authorization","Bearer " + CFG.SUPABASE_KEY);
+    xhr.timeout = 60000;
+    xhr.onload = function(){ var d = {}; try{ d = JSON.parse(xhr.responseText); }catch(e){} if(xhr.status>=200 && xhr.status<300 && !d.error) resolve(d); else reject(new Error(d.error || ("Request failed (" + xhr.status + ")"))); };
+    xhr.onerror = function(){ reject(new Error("Could not reach the server.")); }; xhr.ontimeout = function(){ reject(new Error("The server took too long.")); };
+    var p = {action:action, staff_email:staff}; for(var k in (payload||{})) p[k]=payload[k];
+    xhr.send(JSON.stringify(p));
+  });
+}
+var DG = null;
+function loadDigest(){
+  var box = $("dgBox"); if(!box) return;
+  box.innerHTML = '<div class="card muted">Loading the email settings…</div>';
+  digestCall("get").then(function(d){ DG = d; drawDigest(); }).catch(function(e){ box.innerHTML = '<div class="card"><b>The summary and reminder emails could not be opened.</b><br><span class="muted">'+escA(e.message)+'</span></div>'; });
+}
+function drawDigest(){
+  var d = DG, s = d.settings, box = $("dgBox"); if(!box) return;
+  var have = {}; s.recipients.forEach(function(r){ have[r.email]=1; });
+  var addable = d.people.filter(function(p){ return !have[p.email]; });
+  var dows = [[1,"Monday"],[2,"Tuesday"],[3,"Wednesday"],[4,"Thursday"],[5,"Friday"],[6,"Saturday"],[7,"Sunday"]];
+  var html = '<h2 class="sec">Summary and reminder emails</h2>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px">Weekly summary</h3>' +
+    '<p class="muted" style="margin:0 0 10px">One email a week: how many checks were done on time, late or missed over the last seven days, per checklist, with open actions, out-of-range temperatures and anything expiring soon. Sent from 7am.</p>' +
+    '<label style="display:flex;align-items:center;margin-bottom:10px;font-weight:700"><input type="checkbox" id="dgWeekly" style="width:20px;height:20px;margin-right:10px"'+(s.weekly_enabled?" checked":"")+'> Send the weekly summary <span class="muted" style="margin-left:10px;font-weight:400">'+(s.weekly_enabled?"ON":"OFF")+'</span></label>' +
+    '<label class="muted">Every <select id="dgDay" style="margin:0 6px">'+dows.map(function(x){ return '<option value="'+x[0]+'"'+(x[0]===s.weekly_day?" selected":"")+'>'+x[1]+'</option>'; }).join("")+'</select></label></div>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px">Expiry reminders</h3>' +
+    '<p class="muted" style="margin:0 0 10px">An email when a compliance document, risk assessment or policy review, supplier certificate, training certificate or enforcement follow-up is getting close, and again once it has expired. Each one is only reported once at each point.</p>' +
+    '<label style="display:flex;align-items:center;margin-bottom:10px;font-weight:700"><input type="checkbox" id="dgExpiry" style="width:20px;height:20px;margin-right:10px"'+(s.expiry_enabled?" checked":"")+'> Send expiry reminders <span class="muted" style="margin-left:10px;font-weight:400">'+(s.expiry_enabled?"ON":"OFF")+'</span></label>' +
+    '<label class="muted">Remind me this many days before <input id="dgDays" value="'+escA(s.expiry_days.join(", "))+'" style="width:140px;margin:0 6px"> (for example 30, 14, 7)</label></div>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px">Who gets these two emails</h3><p class="muted" style="margin:0 0 8px">Nobody is on this list until you add them.</p><div>' +
+    (s.recipients.length ? s.recipients.map(function(r,i){ return '<div class="rowline"><div><div class="nm">'+escA(r.name||r.email)+'</div><div class="meta">'+escA(r.email)+'</div></div><button class="del" data-dgrm="'+i+'">Remove</button></div>'; }).join("") : '<div class="muted">No one yet.</div>') + '</div>' +
+    '<div style="margin-top:8px"><select id="dgAddSel" style="min-width:230px"><option value="">Add someone from the portal…</option>'+addable.map(function(p){ return '<option value="'+escA(p.email)+'">'+escA(p.name)+' ('+escA(p.email)+')</option>'; }).join("")+'</select> <button id="dgAdd">Add</button></div>' +
+    '<div style="margin-top:8px"><input id="dgAddEmail" placeholder="or type another email address" style="min-width:230px"> <button id="dgAddE">Add address</button>' +
+    (d.suggested.length && !s.recipients.length ? ' <button id="dgCopy">Use the overdue-alert list ('+d.suggested.length+' people)</button>' : '') + '</div></div>' +
+    '<div class="card"><div style="display:flex;flex-wrap:wrap"><button class="primary" id="dgSave" style="margin:0 8px 8px 0">Save</button><button id="dgTest" style="margin:0 8px 8px 0">Send me a test summary</button><button id="dgPrev" style="margin:0 8px 8px 0">Show what would go out</button></div><div id="dgMsg" class="muted" style="margin-top:4px"></div><div id="dgPrevOut"></div></div>';
+  box.innerHTML = html;
+  function msg(t, bad){ var m = $("dgMsg"); m.textContent = t; m.style.color = bad ? "#96402f" : ""; }
+  function collect(){ var ds = $("dgDays").value.split(/[,\s]+/).map(function(x){ return parseInt(x,10); }).filter(function(n){ return n>0 && n<=365; });
+    return { weekly_enabled:$("dgWeekly").checked, weekly_day:+$("dgDay").value, expiry_enabled:$("dgExpiry").checked, expiry_days:ds, recipients:s.recipients }; }
+  function keep(){ var c = collect(); s.weekly_enabled = c.weekly_enabled; s.weekly_day = c.weekly_day; s.expiry_enabled = c.expiry_enabled; if(c.expiry_days.length) s.expiry_days = c.expiry_days; drawDigest(); }
+  Array.prototype.forEach.call(box.querySelectorAll("button[data-dgrm]"), function(b){ b.onclick = function(){ s.recipients.splice(+b.getAttribute("data-dgrm"),1); keep(); }; });
+  $("dgAdd").onclick = function(){ var v = $("dgAddSel").value; if(!v) return; var p = d.people.filter(function(x){ return x.email===v; })[0]; s.recipients.push({name:p?p.name:"", email:v}); keep(); };
+  $("dgAddE").onclick = function(){ var v = $("dgAddEmail").value.trim().toLowerCase(); if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)){ msg("That is not an email address.", true); return; } s.recipients.push({name:"", email:v}); keep(); };
+  if($("dgCopy")) $("dgCopy").onclick = function(){ d.suggested.forEach(function(r){ s.recipients.push({name:r.name||"", email:String(r.email).toLowerCase()}); }); keep(); };
+  $("dgSave").onclick = function(){ var c = collect(); if(!c.expiry_days.length){ msg("Give at least one number of days, for example 30, 14, 7.", true); return; } $("dgSave").disabled = true; msg("Saving…");
+    digestCall("save", c).then(function(r){ DG.settings = r.settings; msg("Saved. Weekly summary "+(r.settings.weekly_enabled?"ON":"OFF")+", expiry reminders "+(r.settings.expiry_enabled?"ON":"OFF")+"."); toast("Saved"); setTimeout(drawDigest, 700); }).catch(function(e){ msg(e.message, true); }).then(function(){ var b=$("dgSave"); if(b) b.disabled=false; }); };
+  $("dgTest").onclick = function(){ $("dgTest").disabled = true; msg("Sending the test summary…"); digestCall("test").then(function(r){ msg("A test weekly summary has been sent to "+r.sent_to+". Nothing is switched on by this."); }).catch(function(e){ msg(e.message, true); }).then(function(){ var b=$("dgTest"); if(b) b.disabled=false; }); };
+  $("dgPrev").onclick = function(){ msg("Checking…"); digestCall("preview").then(function(r){
+    var w = r.weekly, x = r.expiry, out = "";
+    if(w && typeof w==="object") out += '<p style="margin:8px 0 0"><b>Weekly summary:</b> '+w.totals.completed+' on time, '+w.totals.late+' late, '+w.totals.missed+' missed across '+w.checklists+' checklist'+(w.checklists===1?"":"s")+'; '+w.open_actions+' open action'+(w.open_actions===1?"":"s")+' ('+w.overdue_actions+' overdue); '+w.temps_out+' temperature reading'+(w.temps_out===1?"":"s")+' out of range. '+(w.would_send?"It would go out today.":"It does not go out today.")+'</p>';
+    if(x && typeof x==="object"){ out += '<p style="margin:8px 0 0"><b>Expiry reminders:</b> '+(x.items.length ? x.items.length+' would be reported now:' : 'nothing is due to be reported now.')+'</p>';
+      if(x.items.length) out += '<div class="tablewrap" style="margin-top:6px"><table><thead><tr><th>What</th><th>Type</th><th>Date</th><th>Days</th></tr></thead><tbody>' + x.items.map(function(i){ return '<tr><td>'+escA(i.label)+'</td><td>'+escA(i.detail)+'</td><td>'+escA(fmtDate(i.date))+'</td><td>'+i.days+'</td></tr>'; }).join("") + '</tbody></table></div>'; }
+    $("dgPrevOut").innerHTML = out; msg("This is only a preview: nothing was sent."); }).catch(function(e){ msg(e.message, true); }); };
 }
 
 /* ================= DASHBOARD =================
@@ -371,7 +493,7 @@ function fmtSpan(ms){
 function tplBaseline(t){ var b = t.live_since || t.created_at; return b ? new Date(b) : new Date(0); }
 
 /* Every period of template t whose due time falls between from and to, with its status. */
-function occurrencesFor(t, from, to, runIdx, now){
+function occurrencesFor(t, from, to, runIdx, now, reopenIdx){
   var out = [], seen = {}, base = tplBaseline(t), grace = (t.late_cutoff_hours||0)*3600000;
   var d = dayStart(from), last = dayEnd(to);
   while(d <= last){
@@ -380,16 +502,17 @@ function occurrencesFor(t, from, to, runIdx, now){
       seen[key] = 1;
       var due = periodDueAt(t.frequency, t.due_time, d);
       var run = runIdx[t.id+"|"+key];
-      if(due >= from && due <= last && (run || (t.live && due >= base))){
-        var st, lateBy = 0;
+      if(due >= from && due <= last && (run || (t.live && due >= base && runsOnDay(t, d)))){
+        var st, lateBy = 0, graceEnd = new Date(due.getTime()+grace), reopened = reopenIdx && reopenIdx[t.id+"|"+key];
+        if(reopened && reopened > graceEnd) graceEnd = reopened;
         if(run){
           var dueAt = run.due_at ? new Date(run.due_at) : due;
           var doneAt = new Date(run.completed_at);
           if(doneAt > dueAt){ st = "late"; lateBy = doneAt - dueAt; } else st = "completed";
-        } else if(now > new Date(due.getTime()+grace)) st = "missed";
+        } else if(now > graceEnd) st = "missed";
         else if(now > due) st = "overdue";
         else st = "notdue";
-        out.push({ t:t, key:key, due:due, run:run||null, status:st, lateBy:lateBy, grace:new Date(due.getTime()+grace) });
+        out.push({ t:t, key:key, due:due, run:run||null, status:st, lateBy:lateBy, grace:graceEnd, reopened:!!(reopened && reopened > new Date(due.getTime()+grace)) });
       }
     }
     d = new Date(d.getFullYear(), d.getMonth(), d.getDate()+1);
@@ -462,10 +585,13 @@ function loadDbQuiet(r, key, first){
   var lo = new Date(r.from.getTime()-2*86400000).toISOString(), hi = new Date(r.to.getTime()+2*86400000).toISOString();
   Promise.all([
     sbAll("checklist_runs?select=*&and=("+encodeURIComponent("due_at.gte."+lo)+","+encodeURIComponent("due_at.lte."+hi)+")&order=due_at.desc"),
-    sbAll("checklist_answers?select=*&flagged=eq.true&created_at=gte."+encodeURIComponent(lo)+"&order=created_at.desc")
+    sbAll("checklist_answers?select=*&flagged=eq.true&created_at=gte."+encodeURIComponent(lo)+"&order=created_at.desc"),
+    sbAll("checklist_reopens?select=*&order=created_at.desc").catch(function(){ return []; }),
+    sbAll("checklist_actions?select=id,status,due_date,priority&status=neq.closed").catch(function(){ return []; })
   ]).then(function(res){
     if(mine !== DB.req) return;
-    DB.runs = res[0]; DB.flags = res[1]; DB.loaded = true; DB.key = key;
+    DB.runs = res[0]; DB.flags = res[1]; DB.reopens = res[2]; DB.actions = res[3]; DB.loaded = true; DB.key = key;
+    DB.reopenIdx = {}; DB.reopens.forEach(function(x){ var u = new Date(x.reopened_until), k = x.template_id+"|"+x.period_key; if(!DB.reopenIdx[k] || u > DB.reopenIdx[k]) DB.reopenIdx[k] = u; });
     if($("dbBody")) $("dbBody").style.opacity = "";
     drawDbData();
   }).catch(function(e){
@@ -482,7 +608,7 @@ function dbOccurrences(){
     if(DB.cat && t.category!==DB.cat) return;
     if(DB.area && t.area!==DB.area) return;
     if(DB.tpl && t.id!==DB.tpl) return;
-    occurrencesFor(t, r.from, r.to, idx, now).forEach(function(o){ out.push(o); });
+    occurrencesFor(t, r.from, r.to, idx, now, DB.reopenIdx).forEach(function(o){ out.push(o); });
   });
   return out;
 }
@@ -540,8 +666,8 @@ function donutSvg(counts, total){
 function statusText(o){
   var t = o.t;
   if(o.status==="completed") return "Done by "+esc(o.run.completed_by)+" · "+fmtDT(o.run.completed_at);
-  if(o.status==="late") return "Done by "+esc(o.run.completed_by)+" · "+fmtDT(o.run.completed_at)+" · "+fmtSpan(o.lateBy)+" late";
-  if(o.status==="overdue") return "Was due "+fmtDT(o.due)+" · can still be logged until "+fmtDT(o.grace);
+  if(o.status==="late") return "Done by "+esc(o.run.completed_by)+" · "+fmtDT(o.run.completed_at)+" · "+fmtSpan(o.lateBy)+" late"+(o.run.late_reason ? '<div class="muted">Reason: '+esc(o.run.late_reason)+'</div>' : "");
+  if(o.status==="overdue") return "Was due "+fmtDT(o.due)+" · can still be logged until "+fmtDT(o.grace)+(o.reopened ? " (reopened by a manager)" : "");
   if(o.status==="missed") return "Was due "+fmtDT(o.due)+" · could be logged until "+fmtDT(o.grace)+" · never done";
   return "Due "+fmtDT(o.due);
 }
@@ -552,8 +678,9 @@ function drawDbData(){
     counts[o.status]++;
     var k = bucketKey(o); if(!bk[k]) bk[k] = { key:k, counts:{ completed:0, late:0, overdue:0, missed:0, notdue:0 }, total:0 };
     bk[k].counts[o.status]++; bk[k].total++;
-    var b = by[o.t.id]; if(!b) b = by[o.t.id] = { t:o.t, counts:{ completed:0, late:0, overdue:0, missed:0, notdue:0 }, total:0 };
+    var b = by[o.t.id]; if(!b) b = by[o.t.id] = { t:o.t, counts:{ completed:0, late:0, overdue:0, missed:0, notdue:0 }, total:0, scoreSum:0, scoreN:0 };
     b.counts[o.status]++; b.total++;
+    if(o.run && o.run.score_pct!=null){ b.scoreSum += +o.run.score_pct; b.scoreN++; }
   });
   var buckets = Object.keys(bk).sort().map(function(k){ return bk[k]; });
   var total = occ.length, dueSoFar = total - counts.notdue, done = counts.completed + counts.late;
@@ -562,22 +689,25 @@ function drawDbData(){
   DB_STATUS.forEach(function(st){
     html += '<button class="tile'+(DB.status===st?" sel":"")+'" data-st="'+st+'" style="border-top-color:'+DB_COL[st]+'" title="'+escA(DB_HELP[st])+'"><div class="n">'+counts[st]+'</div><div class="l">'+DB_LBL[st]+'</div><div class="s">'+escA(DB_HELP[st])+'</div></button>';
   });
-  html += '<div class="tile static" style="border-top-color:#5c6b52"><div class="n">'+(dueSoFar?pct(counts.completed, dueSoFar)+"%":"–")+'</div><div class="l">Done on time</div><div class="s">'+(dueSoFar?pct(done, dueSoFar)+"% done at all (incl. late)":"nothing due yet")+'</div></div></div>';
+  html += '<div class="tile static" style="border-top-color:#5c6b52"><div class="n">'+(dueSoFar?pct(counts.completed, dueSoFar)+"%":"–")+'</div><div class="l">Done on time</div><div class="s">'+(dueSoFar?pct(done, dueSoFar)+"% done at all (incl. late)":"nothing due yet")+'</div></div>';
+  var acts = DB.actions || [], todayStr = ymd(new Date()), actOver = acts.filter(function(a){ return a.due_date && a.due_date < todayStr; }).length;
+  html += '<button class="tile" data-goto="actions" style="border-top-color:#9c7a3c"><div class="n">'+acts.length+'</div><div class="l">Open actions</div><div class="s">Follow-ups from failed checks. Click to open.</div></button>' +
+    '<button class="tile" data-goto="actions" style="border-top-color:#b4452f"><div class="n">'+actOver+'</div><div class="l">Actions overdue</div><div class="s">Past their due date and not closed</div></button></div>';
   html += '<div class="two"><div class="box" style="-webkit-flex:3 1 560px;flex:3 1 560px;min-width:0"><h3>Checks by status</h3><div class="chartwrap">'+chartSvg(buckets)+'</div>' +
     '<div class="legend2">'+DB_STATUS.map(function(st){ return '<span><i style="background:'+DB_COL[st]+'"></i>'+DB_LBL[st]+'</span>'; }).join("")+'</div></div>' +
-    '<div class="box" style="-webkit-flex:1 1 220px;flex:1 1 220px"><h3>Overall</h3>'+donutSvg(counts, total)+'</div></div>';
+    '<div class="box" style="-webkit-flex:1 1 220px;flex:1 1 220px"><h3>Overall</h3>'+donutSvg(counts, total)+'</div></div>@@TOPFAILED@@';
 
   /* by checklist */
   var rows = Object.keys(by).map(function(k){ return by[k]; });
   rows.sort(function(a,b){ return (b.counts.missed+b.counts.overdue) - (a.counts.missed+a.counts.overdue) || (b.counts.late - a.counts.late) || a.t.name.localeCompare(b.t.name); });
-  html += '<h2 class="sec">By checklist</h2><div class="tablewrap"><table><thead><tr><th>Checklist</th><th>How often</th><th>Done</th><th>Late</th><th>Overdue</th><th>Missed</th><th>Not yet due</th><th style="min-width:130px">Done on time</th></tr></thead><tbody>';
+  html += '<h2 class="sec">By checklist</h2><div class="tablewrap"><table><thead><tr><th>Checklist</th><th>How often</th><th>Done</th><th>Late</th><th>Overdue</th><th>Missed</th><th>Not yet due</th><th style="min-width:130px">Done on time</th><th>Avg score</th></tr></thead><tbody>';
   rows.forEach(function(r){
     var ds = r.total - r.counts.notdue, p = pct(r.counts.completed, ds);
     html += '<tr class="clk'+(DB.pick===r.t.id?" rowsel":"")+'" data-pick="'+r.t.id+'"><td><b>'+esc(r.t.name)+'</b><div class="muted">'+esc(r.t.area||"")+(r.t.live?"":" · not live")+'</div></td><td>'+FREQ_LABEL[r.t.frequency]+'<div class="muted">due '+esc(String(r.t.due_time).slice(0,5))+'</div></td>' +
       '<td>'+r.counts.completed+'</td><td>'+(r.counts.late?'<span class="pill late">'+r.counts.late+'</span>':'0')+'</td><td>'+(r.counts.overdue?'<span class="pill overdue">'+r.counts.overdue+'</span>':'0')+'</td><td>'+(r.counts.missed?'<span class="pill missed">'+r.counts.missed+'</span>':'0')+'</td><td>'+r.counts.notdue+'</td>' +
-      '<td>'+(ds?'<div class="bar100"><div style="width:'+p+'%"></div></div><div class="muted">'+p+'%</div>':'<span class="muted">–</span>')+'</td></tr>';
+      '<td>'+(ds?'<div class="bar100"><div style="width:'+p+'%"></div></div><div class="muted">'+p+'%</div>':'<span class="muted">–</span>')+'</td><td>'+(r.scoreN ? Math.round(r.scoreSum/r.scoreN)+'%' : '<span class="muted">–</span>')+'</td></tr>';
   });
-  if(!rows.length) html += '<tr><td colspan="8" class="muted">No live checklists match these filters.</td></tr>';
+  if(!rows.length) html += '<tr><td colspan="9" class="muted">No live checklists match these filters.</td></tr>';
   html += '</tbody></table></div>';
 
   /* detail list */
@@ -589,11 +719,11 @@ function drawDbData(){
     (DB.status ? '<span class="pill '+DB.status+'">'+DB_LBL[DB.status]+'</span><button class="linkbtn" id="dbNoSt">show all statuses</button>' : '<span class="muted">worst first: overdue, missed, late, then the rest</span>') +
     (pickT ? '<span class="pill none">'+esc(pickT.name)+'</span><button class="linkbtn" id="dbNoPick">show all checklists</button>' : '') +
     '<span style="-webkit-flex:1;flex:1"></span><button id="dbCsv">Download as CSV</button></div></div>';
-  html += '<div class="tablewrap"><table><thead><tr><th>Checklist</th><th>Which one</th><th>Status</th><th>What happened</th></tr></thead><tbody>';
+  html += '<div class="tablewrap"><table><thead><tr><th>Checklist</th><th>Which one</th><th>Status</th><th>What happened</th><th></th></tr></thead><tbody>';
   list.slice(0, DB.shown).forEach(function(o, i){
-    html += '<tr class="'+(o.run?"clk":"")+'" data-i="'+i+'"><td><b>'+esc(o.t.name)+'</b><div class="muted">'+esc(o.t.area||"")+'</div></td><td>'+esc(periodLabel(o.t.frequency, o.key))+'</td><td><span class="pill '+o.status+'">'+DB_LBL[o.status]+'</span></td><td>'+statusText(o)+(o.run?' <span class="muted">· open ›</span>':'')+'</td></tr>';
+    html += '<tr class="'+(o.run?"clk":"")+'" data-i="'+i+'"><td><b>'+esc(o.t.name)+'</b><div class="muted">'+esc(o.t.area||"")+'</div></td><td>'+esc(periodLabel(o.t.frequency, o.key))+'</td><td><span class="pill '+o.status+'">'+DB_LBL[o.status]+'</span></td><td>'+statusText(o)+(o.run?' <span class="muted">· open ›</span>':'')+'</td><td>'+(o.status==="missed" ? '<button data-reopen="'+i+'">Reopen</button>' : '')+'</td></tr>';
   });
-  if(!list.length) html += '<tr><td colspan="4" class="muted">Nothing to show.</td></tr>';
+  if(!list.length) html += '<tr><td colspan="5" class="muted">Nothing to show.</td></tr>';
   html += '</tbody></table></div>';
   if(list.length > DB.shown) html += '<div style="text-align:center;margin:12px 0"><button id="dbMore">Show '+Math.min(50, list.length-DB.shown)+' more of '+(list.length-DB.shown)+' left</button></div>';
 
@@ -611,8 +741,17 @@ function drawDbData(){
     html += '</tbody></table></div>' + (flags.length>100 ? '<p class="muted">Showing the latest 100 of '+flags.length+'.</p>' : '');
   } else html += '<div class="card muted">No answers were flagged for the checks shown.</div>';
 
+  var tf = {};
+  flags.forEach(function(a){ var o = okRuns[a.run_id], it = itemById[a.item_id], k = a.item_id; if(!tf[k]) tf[k] = { n:0, prompt: it ? it.prompt : "(question since removed)", tpl: o.t.name }; tf[k].n++; });
+  var tfl = Object.keys(tf).map(function(k){ return tf[k]; }).sort(function(a,b){ return b.n - a.n; }).slice(0, 10), tfMax = tfl.length ? tfl[0].n : 1;
+  var tfHtml = '<div class="box" style="margin:14px 0 0"><h3>Top failed questions</h3>' + (tfl.length ? tfl.map(function(r){
+    return '<div style="display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin:7px 0"><div style="-webkit-flex:0 0 46%;flex:0 0 46%;min-width:0;padding-right:10px;font-size:13px">'+esc(String(r.prompt).slice(0,110))+'<div class="muted">'+esc(r.tpl)+'</div></div><div style="-webkit-flex:1;flex:1"><div style="background:#b4452f;height:14px;border-radius:4px;width:'+Math.max(4, Math.round(r.n/tfMax*100))+'%"></div></div><div style="width:40px;text-align:right;font-weight:800">'+r.n+'</div></div>';
+  }).join("") : '<p class="muted" style="margin:0">Nothing was flagged in this period.</p>') + '</div>';
+  html = html.replace("@@TOPFAILED@@", tfHtml);
   $("dbBody").innerHTML = html;
   var bodyEl = $("dbBody");
+  Array.prototype.forEach.call(bodyEl.querySelectorAll("[data-goto]"), function(b){ b.onclick = function(){ setTab(b.getAttribute("data-goto")); }; });
+  Array.prototype.forEach.call(bodyEl.querySelectorAll("button[data-reopen]"), function(b){ b.onclick = function(e){ e.stopPropagation(); openReopen(list[+b.getAttribute("data-reopen")]); }; });
   Array.prototype.forEach.call(bodyEl.querySelectorAll("button.tile[data-st]"), function(b){ b.onclick = function(){ var s = b.getAttribute("data-st"); DB.status = (DB.status===s ? "" : s); DB.shown = 50; drawDbData(); }; });
   Array.prototype.forEach.call(bodyEl.querySelectorAll("tr[data-pick]"), function(tr){ tr.onclick = function(){ var p = tr.getAttribute("data-pick"); DB.pick = (DB.pick===p ? "" : p); DB.shown = 50; drawDbData(); }; });
   if($("dbNoSt")) $("dbNoSt").onclick = function(){ DB.status = ""; drawDbData(); };
@@ -622,11 +761,27 @@ function drawDbData(){
   Array.prototype.forEach.call(bodyEl.querySelectorAll("tr[data-fr]"), function(tr){ tr.onclick = function(){ var o = okRuns[tr.getAttribute("data-fr")]; if(o) openRun(o.run, o.t); }; });
   $("dbCsv").onclick = function(){ dbCsv(list); };
 }
+/* A manager lets the team complete a missed check after all: the checks app offers it again until the chosen time. */
+function openReopen(o){
+  if(!o) return;
+  var m = showModal('<h2>Reopen this check</h2><p class="muted">'+esc(o.t.name)+' · '+esc(periodLabel(o.t.frequency, o.key))+'<br>It will show on the checks app again so someone can complete it. It will still be counted as late.</p>' +
+    '<div class="kv"><span>Open it for</span><span><select id="roHrs"><option value="12">12 hours</option><option value="24" selected>24 hours</option><option value="48">2 days</option><option value="72">3 days</option></select></span></div>' +
+    '<div style="margin:10px 0"><label class="muted">Why (shown in the history)</label><textarea id="roWhy" style="width:100%;min-height:60px" placeholder="e.g. tablet was broken, agreed with the GM"></textarea></div>' +
+    '<div class="addbar"><button class="primary" id="roGo">Reopen</button><button id="roNo">Cancel</button></div>');
+  $("roNo").onclick = function(){ m.remove(); };
+  $("roGo").onclick = function(){
+    var until = new Date(Date.now() + (+$("roHrs").value)*3600000).toISOString();
+    $("roGo").disabled = true;
+    sb("checklist_reopens", { method:"POST", prefer:"return=minimal", body:[{ template_id:o.t.id, period_key:o.key, reopened_until:until, reason:$("roWhy").value.trim()||null, reopened_by:adminName() }] })
+      .then(function(){ m.remove(); toast("Reopened"); loadDashboard(true); })
+      .catch(function(e){ $("roGo").disabled = false; toast("Failed: "+e.message); });
+  };
+}
 function dbCsv(list){
   function q(v){ return '"' + String(v==null?"":v).replace(/"/g, '""') + '"'; }
-  var rows = [["Checklist","Area","How often","Which one","Due","Status","Done by","Done at","Late by"]];
+  var rows = [["Checklist","Area","How often","Which one","Due","Status","Done by","Done at","Late by","Late reason"]];
   list.forEach(function(o){
-    rows.push([o.t.name, o.t.area||"", FREQ_LABEL[o.t.frequency], periodLabel(o.t.frequency, o.key), fmtDT(o.due), DB_LBL[o.status], o.run?o.run.completed_by:"", o.run?fmtDT(o.run.completed_at):"", o.status==="late"?fmtSpan(o.lateBy):""]);
+    rows.push([o.t.name, o.t.area||"", FREQ_LABEL[o.t.frequency], periodLabel(o.t.frequency, o.key), fmtDT(o.due), DB_LBL[o.status], o.run?o.run.completed_by:"", o.run?fmtDT(o.run.completed_at):"", o.status==="late"?fmtSpan(o.lateBy):"", o.run&&o.run.late_reason?o.run.late_reason:""]);
   });
   var csv = "﻿" + rows.map(function(r){ return r.map(q).join(","); }).join("\r\n");
   var blob = new Blob([csv], { type:"text/csv;charset=utf-8" });
@@ -794,102 +949,237 @@ function openRun(r, t){
 /* ================= MANAGE ================= */
 var CATORDER = ["guest_journey","shift","health_safety"];
 var CATLBL = {guest_journey:"Guest Journey", shift:"Shift Checks", health_safety:"Health & Safety"};
+var MG = { open:"", q:"", cat:"", live:"" };
+var DEPTS = ["Kitchen","Front of House","Bar","Housekeeping","Management","Grounds","Farm","Maintenance"];
+var DOWS = [[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[7,"Sun"]];
+var PRI_LBL = {1:"1 Critical",2:"2 High",3:"3 Medium",4:"4 Low",5:"5 Minor"};
+var TYPE_OPTS = [["yes_no","Yes / No"],["text","Text"],["number","Number"],["temperature","Temperature"],["photo","Photo"]];
+function reloadManage(){ ST.manageForce = true; loadAll(); }
+function sectionsFor(tid){ return (ST.sections||[]).filter(function(s){ return s.template_id===tid; }).sort(function(a,b){ return (a.sort_order||0)-(b.sort_order||0); }); }
+function optsHtml(list, cur){ return list.map(function(o){ return '<option value="'+escA(o[0])+'"'+(String(o[0])===String(cur)?" selected":"")+'>'+escA(o[1])+'</option>'; }).join(""); }
+function hhmm(t){ return t ? String(t).slice(0,5) : ""; }
 function renderManage(){
-  var html = '<div class="card"><div class="addbar">' +
+  var copyOpts = '<option value="">Start empty</option>' + ST.templates.map(function(t){ return '<option value="'+t.id+'">'+esc(t.name)+'</option>'; }).join("");
+  var html = '<h2 class="pagetitle">Manage checklists</h2><p class="muted" style="margin:0 0 12px">Build and change the checklists the team fills in. New checklists start <b>not live</b>: tick "Checklist live" when one is ready and the team will see it.</p>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Add a checklist</h3><div class="addbar">' +
     '<input id="mtName" placeholder="New checklist name" style="min-width:220px">' +
     '<select id="mtCat">'+CATORDER.map(function(c){return '<option value="'+c+'">'+CATLBL[c]+'</option>';}).join("")+'</select>' +
     '<input id="mtArea" placeholder="Area (e.g. Bar)" style="width:140px">' +
     '<select id="mtFreq"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="six_monthly">6-monthly</option><option value="annual">Annual</option></select>' +
     '<input id="mtTime" type="time" value="18:00">' +
-    '<button class="primary" id="mtAdd">Add checklist</button>' +
-    '</div></div><div id="mtList"></div>';
+    '<select id="mtCopy" title="Copy the sections and questions of an existing checklist">'+copyOpts+'</select>' +
+    '<button class="primary" id="mtAdd">Add checklist</button></div></div>' +
+    '<div class="card"><div class="addbar"><input id="mgQ" placeholder="Search checklists…" value="'+escA(MG.q)+'" style="min-width:200px">' +
+    '<select id="mgCat"><option value="">All types</option>'+CATORDER.map(function(c){return '<option value="'+c+'"'+(MG.cat===c?" selected":"")+'>'+CATLBL[c]+'</option>';}).join("")+'</select>' +
+    '<select id="mgLive"><option value="">Live and not live</option><option value="1"'+(MG.live==="1"?" selected":"")+'>Live only</option><option value="0"'+(MG.live==="0"?" selected":"")+'>Not live only</option></select>' +
+    '<span class="muted" id="mgCount"></span></div></div><div id="mtList"></div>';
   $("tab-manage").innerHTML = html;
   $("mtAdd").onclick = addTemplate;
+  $("mgQ").onkeyup = function(){ MG.q = this.value; renderTemplateList(); };
+  $("mgCat").onchange = function(){ MG.cat = this.value; renderTemplateList(); };
+  $("mgLive").onchange = function(){ MG.live = this.value; renderTemplateList(); };
   renderTemplateList();
 }
 function renderTemplateList(){
-  var box = $("mtList"); box.innerHTML="";
+  var box = $("mtList"); box.innerHTML = "";
+  var q = (MG.q||"").toLowerCase(), shown = 0;
   ST.templates.forEach(function(t){
-    var items = itemsFor(t.id);
+    if(MG.cat && t.category!==MG.cat) return;
+    if(MG.live==="1" && !t.live) return;
+    if(MG.live==="0" && t.live) return;
+    if(q && t.name.toLowerCase().indexOf(q)<0 && String(t.area||"").toLowerCase().indexOf(q)<0) return;
+    shown++;
+    var items = itemsFor(t.id), secs = sectionsFor(t.id), open = MG.open===t.id;
     var div = document.createElement("div"); div.className="tplcard";
+    var dows = (t.weekdays && t.weekdays.length && t.frequency==="daily") ? " · " + DOWS.filter(function(d){ return t.weekdays.indexOf(d[0])>=0; }).map(function(d){ return d[1]; }).join(" ") : "";
     div.innerHTML =
       '<div class="tplhead">' +
         '<b>'+esc(t.name)+'</b>' +
-        '<span class="muted">'+CATLBL[t.category]+' · '+esc(t.area)+' · '+FREQ_LABEL[t.frequency]+' · due '+esc(t.due_time).slice(0,5)+'</span>' +
+        '<span class="muted">'+(CATLBL[t.category]||"")+' · '+esc(t.area||"")+' · '+FREQ_LABEL[t.frequency]+dows+' · due '+esc(hhmm(t.due_time))+(t.visible_from?' · opens '+esc(hhmm(t.visible_from)):'')+' · '+items.length+' question'+(items.length===1?"":"s")+(secs.length?' in '+secs.length+' section'+(secs.length===1?"":"s"):"")+'</span>' +
         '<span style="-webkit-flex:1;flex:1"></span>' +
         '<label class="live" title="Ticked: this checklist appears on the checks app and counts as due. Unticked: it is still being built and the team cannot see it.">' +
           '<input type="checkbox" data-act="live"'+(t.live?" checked":"")+'> Checklist live</label>' +
         (t.live ? '' : '<span class="muted" style="font-weight:600">Not live yet</span>') +
-        '<button data-act="toggle">'+(t.active?"Deactivate":"Activate")+'</button>' +
-        '<button class="del" data-act="del">Delete checklist</button>' +
-      '</div>' +
-      '<div class="items"></div>' +
-      '<div class="addbar" style="margin-top:8px">' +
-        '<input data-new-prompt placeholder="New question" style="min-width:220px">' +
-        '<select data-new-type><option value="yes_no">Yes/No</option><option value="text">Text</option><option value="number">Number</option><option value="temperature">Temperature</option><option value="photo">Photo</option></select>' +
-        '<button data-act="addItem">Add question</button>' +
-      '</div>';
-    var itemsBox = div.querySelector(".items");
-    items.forEach(function(it){ itemsBox.appendChild(itemRow(it)); });
-    div.querySelector('[data-act=toggle]').onclick = function(){ toggleTemplate(t); };
+        (t.active ? '' : '<span class="pill none">Deactivated</span>') +
+        '<button data-act="open">'+(open?"Close ▴":"Open ▾")+'</button>' +
+      '</div><div class="tplpanel"></div>';
     div.querySelector('[data-act=live]').onchange = function(){ setLive(t, this.checked); };
-    div.querySelector('[data-act=del]').onclick = function(){ deleteTemplate(t); };
-    div.querySelector('[data-act=addItem]').onclick = function(){
-      var p = div.querySelector('[data-new-prompt]').value.trim();
-      var ty = div.querySelector('[data-new-type]').value;
-      if(!p){ toast("Enter a question"); return; }
-      var maxSort = items.reduce(function(m,i){return Math.max(m,i.sort_order||0);},0);
-      sb("checklist_items", {method:"POST", prefer:"return=minimal", body:[{template_id:t.id, sort_order:maxSort+1, prompt:p, input_type:ty, required:true}]})
-        .then(function(){ toast("Question added"); loadAll(); }).catch(function(e){ toast("Failed: "+e.message); });
-    };
+    div.querySelector('[data-act=open]').onclick = function(){ MG.open = open ? "" : t.id; renderTemplateList(); if(!open) div.scrollIntoView(); };
+    if(open) div.querySelector(".tplpanel").appendChild(tplPanel(t, items, secs));
     box.appendChild(div);
   });
+  if($("mgCount")) $("mgCount").textContent = shown + " checklist" + (shown===1?"":"s");
+  if(!shown) box.innerHTML = '<div class="card muted">No checklists match.</div>';
 }
-function itemRow(it){
-  var row = document.createElement("div"); row.className="itemrow";
+function tplPanel(t, items, secs){
+  var p = document.createElement("div"); p.style.cssText = "margin-top:12px;border-top:1px solid rgba(26,26,26,.14);padding-top:12px";
+  var dowBoxes = DOWS.map(function(d){ return '<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" data-dow="'+d[0]+'"'+((t.weekdays||[]).indexOf(d[0])>=0?" checked":"")+'> '+d[1]+'</label>'; }).join("");
+  var html =
+    '<h3 style="font-size:14px;margin:0 0 8px">Details</h3>' +
+    '<div class="filters">' +
+      '<label>Name<input data-d="name" value="'+escA(t.name)+'" style="min-width:260px"></label>' +
+      '<label>Type<select data-d="category">'+optsHtml(CATORDER.map(function(c){ return [c, CATLBL[c]]; }), t.category)+'</select></label>' +
+      '<label>Area<input data-d="area" value="'+escA(t.area||"")+'" style="min-width:140px"></label>' +
+      '<label>Department<input data-d="department" list="dlDept" value="'+escA(t.department||"")+'" style="min-width:140px"><datalist id="dlDept">'+DEPTS.map(function(d){ return '<option value="'+escA(d)+'">'; }).join("")+'</datalist></label>' +
+      '<label>How often<select data-d="frequency">'+optsHtml([["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["six_monthly","6-monthly"],["annual","Annual"]], t.frequency)+'</select></label>' +
+      '<label>Due by<input data-d="due_time" type="time" value="'+escA(hhmm(t.due_time))+'" style="min-width:110px"></label>' +
+      '<label>Shows from (daily only)<input data-d="visible_from" type="time" value="'+escA(hhmm(t.visible_from))+'" style="min-width:110px"></label>' +
+      '<label>Can be done late for (hours)<input data-d="late_cutoff_hours" type="number" min="0" max="720" value="'+escA(t.late_cutoff_hours==null?12:t.late_cutoff_hours)+'" style="min-width:90px;width:90px"></label>' +
+    '</div>' +
+    '<div class="muted" style="margin:2px 0 10px">Days it runs (daily checklists; tick none for every day): <span style="color:#141414">'+dowBoxes+'</span></div>' +
+    '<div class="addbar"><button class="primary" data-act="saveDetails">Save details</button><button data-act="dup">Duplicate</button><button data-act="toggle">'+(t.active?"Deactivate":"Activate")+'</button><button class="del" data-act="del">Delete checklist</button></div>';
+
+  /* sections */
+  html += '<h3 style="font-size:14px;margin:18px 0 8px">Sections</h3><div id="secList"></div>' +
+    '<div class="addbar"><input data-new-sec placeholder="New section name" style="min-width:220px"><button data-act="addSec">Add section</button></div>';
+  /* questions grouped by section */
+  html += '<h3 style="font-size:14px;margin:18px 0 8px">Questions</h3><div id="qList"></div>' +
+    '<div class="card" style="margin-top:10px"><b>Add a question</b><div class="addbar" style="margin-top:6px"><input data-new-prompt placeholder="New question" style="min-width:260px">' +
+    '<select data-new-type>'+optsHtml(TYPE_OPTS, "yes_no")+'</select><select data-new-sec-sel>'+'<option value="">No section</option>'+secs.map(function(s){ return '<option value="'+s.id+'">'+esc(s.name)+'</option>'; }).join("")+'</select><button data-act="addItem">Add question</button></div>' +
+    '<div style="margin-top:10px"><b>Add several at once</b> <span class="muted">(one question per line, all Yes / No)</span><textarea data-bulk style="width:100%;min-height:70px;margin-top:6px" placeholder="Is the floor clean?&#10;Are the bins empty?"></textarea>' +
+    '<div class="addbar"><select data-bulk-sec><option value="">No section</option>'+secs.map(function(s){ return '<option value="'+s.id+'">'+esc(s.name)+'</option>'; }).join("")+'</select><button data-act="addBulk">Add these questions</button></div></div></div>';
+  p.innerHTML = html;
+
+  function val(f){ var el = p.querySelector('[data-d="'+f+'"]'); return el ? el.value : ""; }
+  p.querySelector('[data-act=saveDetails]').onclick = function(){
+    var nm = val("name").trim(); if(!nm){ toast("Enter a name"); return; }
+    var days = []; Array.prototype.forEach.call(p.querySelectorAll("[data-dow]"), function(c){ if(c.checked) days.push(+c.getAttribute("data-dow")); });
+    var lh = parseFloat(val("late_cutoff_hours")); if(isNaN(lh) || lh < 0) lh = 12;
+    var body = { name:nm, category:val("category"), area:val("area").trim()||"General", department:val("department").trim()||null, frequency:val("frequency"),
+      due_time: (val("due_time")||"18:00")+":00", visible_from: val("visible_from") ? val("visible_from")+":00" : null, late_cutoff_hours: lh,
+      weekdays: (val("frequency")==="daily" && days.length && days.length<7) ? days : null };
+    sb("checklist_templates?id=eq."+t.id, {method:"PATCH", prefer:"return=minimal", body:body}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
+  };
+  p.querySelector('[data-act=dup]').onclick = function(){ duplicateTemplate(t, t.name + " (copy)"); };
+  p.querySelector('[data-act=toggle]').onclick = function(){ toggleTemplate(t); };
+  p.querySelector('[data-act=del]').onclick = function(){ deleteTemplate(t); };
+
+  /* sections list */
+  var secBox = p.querySelector("#secList");
+  if(!secs.length) secBox.innerHTML = '<div class="muted" style="margin-bottom:6px">No sections yet: the questions run as one list. Add sections to split a long checklist into parts.</div>';
+  secs.forEach(function(s, i){
+    var row = document.createElement("div"); row.className = "itemrow";
+    var cnt = items.filter(function(it){ return it.section_id===s.id; }).length;
+    row.innerHTML = '<input data-f="name" value="'+escA(s.name)+'" style="min-width:220px"><span class="muted">'+cnt+' question'+(cnt===1?"":"s")+'</span><button data-act="up"'+(i===0?" disabled":"")+'>↑</button><button data-act="down"'+(i===secs.length-1?" disabled":"")+'>↓</button><button data-act="save">Save</button><button class="del" data-act="del">Delete</button>';
+    row.querySelector('[data-act=save]').onclick = function(){ var n = row.querySelector('[data-f=name]').value.trim(); if(!n){ toast("Enter a name"); return; } sb("checklist_sections?id=eq."+s.id, {method:"PATCH", prefer:"return=minimal", body:{name:n}}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); }); };
+    row.querySelector('[data-act=del]').onclick = function(){ if(!confirm('Delete the section "'+s.name+'"? Its '+cnt+' question(s) stay, with no section.')) return; sb("checklist_sections?id=eq."+s.id, {method:"DELETE"}).then(function(){ toast("Deleted"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); }); };
+    row.querySelector('[data-act=up]').onclick = function(){ swapSort("checklist_sections", s, secs[i-1]); };
+    row.querySelector('[data-act=down]').onclick = function(){ swapSort("checklist_sections", s, secs[i+1]); };
+    secBox.appendChild(row);
+  });
+  p.querySelector('[data-act=addSec]').onclick = function(){
+    var n = p.querySelector("[data-new-sec]").value.trim(); if(!n){ toast("Enter a section name"); return; }
+    var mx = secs.reduce(function(m,s){ return Math.max(m, s.sort_order||0); }, 0);
+    sb("checklist_sections", {method:"POST", prefer:"return=minimal", body:[{template_id:t.id, name:n, sort_order:mx+1}]}).then(function(){ toast("Section added"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
+  };
+
+  /* questions list, grouped */
+  var qBox = p.querySelector("#qList");
+  var groups = secs.map(function(s){ return { sec:s, items:items.filter(function(it){ return it.section_id===s.id; }) }; });
+  var loose = items.filter(function(it){ return !it.section_id || !secs.filter(function(s){ return s.id===it.section_id; }).length; });
+  if(loose.length || !secs.length) groups.push({ sec:null, items:loose });
+  if(!items.length) qBox.innerHTML = '<div class="muted">No questions yet.</div>';
+  groups.forEach(function(g){
+    if(!g.items.length) return;
+    if(secs.length){ var h = document.createElement("div"); h.style.cssText = "font-weight:800;margin:12px 0 4px;color:#5c6b52"; h.textContent = g.sec ? g.sec.name : "No section"; qBox.appendChild(h); }
+    g.items.forEach(function(it, i){ qBox.appendChild(itemRow(it, secs, g.items, i)); });
+  });
+  p.querySelector('[data-act=addItem]').onclick = function(){
+    var pr = p.querySelector('[data-new-prompt]').value.trim(), ty = p.querySelector('[data-new-type]').value, sec = p.querySelector('[data-new-sec-sel]').value;
+    if(!pr){ toast("Enter a question"); return; }
+    var mx = items.reduce(function(m,i){ return Math.max(m, i.sort_order||0); }, 0);
+    sb("checklist_items", {method:"POST", prefer:"return=minimal", body:[{template_id:t.id, sort_order:mx+1, prompt:pr, input_type:ty, required:true, section_id:sec||null, allow_na:false, priority:3, comment_on_no:false}]})
+      .then(function(){ toast("Question added"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
+  };
+  p.querySelector('[data-act=addBulk]').onclick = function(){
+    var lines = p.querySelector('[data-bulk]').value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(function(x){ return x; });
+    if(!lines.length){ toast("Type or paste some questions first"); return; }
+    var sec = p.querySelector('[data-bulk-sec]').value, mx = items.reduce(function(m,i){ return Math.max(m, i.sort_order||0); }, 0);
+    sb("checklist_items", {method:"POST", prefer:"return=minimal", body:lines.map(function(l, n){ return {template_id:t.id, sort_order:mx+n+1, prompt:l, input_type:"yes_no", required:true, section_id:sec||null, allow_na:false, priority:3, comment_on_no:false}; })})
+      .then(function(){ toast(lines.length+" questions added"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
+  };
+  return p;
+}
+function swapSort(table, a, b){
+  if(!a || !b) return;
+  var sa = a.sort_order||0, sb2 = b.sort_order||0;
+  if(sa===sb2){ sb2 = sa + 1; }                                   // equal numbers: give them an order first
+  Promise.all([
+    sb(table+"?id=eq."+a.id, {method:"PATCH", prefer:"return=minimal", body:{sort_order:sb2}}),
+    sb(table+"?id=eq."+b.id, {method:"PATCH", prefer:"return=minimal", body:{sort_order:sa}})
+  ]).then(function(){ reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
+}
+function itemRow(it, secs, group, idx){
+  var row = document.createElement("div"); row.className="itemrow"; row.style.cssText = "border-top:1px solid rgba(26,26,26,.1);padding:8px 0";
+  var isT = it.input_type==="temperature" || it.input_type==="number";
   row.innerHTML =
-    '<input data-f="prompt" value="'+esc(it.prompt)+'">' +
-    '<select data-f="input_type">'+["yes_no","text","number","temperature","photo"].map(function(ty){return '<option value="'+ty+'"'+(ty===it.input_type?' selected':'')+'>'+ty+'</option>';}).join("")+'</select>' +
+    '<input data-f="prompt" value="'+escA(it.prompt)+'">' +
+    '<select data-f="input_type">'+optsHtml(TYPE_OPTS, it.input_type)+'</select>' +
+    '<select data-f="section_id"><option value="">No section</option>'+secs.map(function(s){ return '<option value="'+s.id+'"'+(s.id===it.section_id?" selected":"")+'>'+esc(s.name)+'</option>'; }).join("")+'</select>' +
     '<label class="muted"><input type="checkbox" data-f="required" '+(it.required?"checked":"")+'> required</label>' +
-    '<input data-f="pass_min" type="number" step="0.1" placeholder="min" value="'+(it.pass_min!=null?it.pass_min:"")+'" style="width:70px">' +
-    '<input data-f="pass_max" type="number" step="0.1" placeholder="max" value="'+(it.pass_max!=null?it.pass_max:"")+'" style="width:70px">' +
-    '<button data-act="save">Save</button><button class="del" data-act="del">Delete</button>';
+    '<label class="muted" title="Adds an N/A button"><input type="checkbox" data-f="allow_na" '+(it.allow_na?"checked":"")+'> N/A allowed</label>' +
+    '<label class="muted" title="Staff must say what is wrong when they answer No"><input type="checkbox" data-f="comment_on_no" '+(it.comment_on_no?"checked":"")+'> comment on No</label>' +
+    '<select data-f="priority" title="How urgent the follow-up action is when this fails">'+[1,2,3,4,5].map(function(n){ return '<option value="'+n+'"'+((it.priority||3)===n?" selected":"")+'>'+PRI_LBL[n]+'</option>'; }).join("")+'</select>' +
+    (isT ? '<input data-f="pass_min" type="number" step="0.1" placeholder="min" value="'+(it.pass_min!=null?it.pass_min:"")+'" style="width:70px"><input data-f="pass_max" type="number" step="0.1" placeholder="max" value="'+(it.pass_max!=null?it.pass_max:"")+'" style="width:70px">' : '') +
+    '<input data-f="help_text" placeholder="Help text shown under the question (optional)" value="'+escA(it.help_text||"")+'" style="-webkit-flex:1 1 100%;flex:1 1 100%">' +
+    '<button data-act="up"'+(idx===0?" disabled":"")+'>↑</button><button data-act="down"'+(idx===group.length-1?" disabled":"")+'>↓</button><button data-act="save">Save</button><button class="del" data-act="del">Delete</button>';
+  function f(n){ return row.querySelector('[data-f='+n+']'); }
   row.querySelector('[data-act=save]').onclick = function(){
-    var body = {
-      prompt: row.querySelector('[data-f=prompt]').value.trim(),
-      input_type: row.querySelector('[data-f=input_type]').value,
-      required: row.querySelector('[data-f=required]').checked,
-      pass_min: row.querySelector('[data-f=pass_min]').value===""?null:parseFloat(row.querySelector('[data-f=pass_min]').value),
-      pass_max: row.querySelector('[data-f=pass_max]').value===""?null:parseFloat(row.querySelector('[data-f=pass_max]').value)
-    };
-    sb("checklist_items?id=eq."+it.id, {method:"PATCH", prefer:"return=minimal", body:body})
-      .then(function(){ toast("Saved"); loadAll(); }).catch(function(e){ toast("Failed: "+e.message); });
+    var body = { prompt:f("prompt").value.trim(), input_type:f("input_type").value, section_id:f("section_id").value||null, required:f("required").checked, allow_na:f("allow_na").checked && f("input_type").value==="yes_no",
+      comment_on_no:f("comment_on_no").checked, priority:+f("priority").value, help_text:f("help_text").value.trim()||null,
+      pass_min: f("pass_min") && f("pass_min").value!=="" ? parseFloat(f("pass_min").value) : null, pass_max: f("pass_max") && f("pass_max").value!=="" ? parseFloat(f("pass_max").value) : null };
+    if(!body.prompt){ toast("The question cannot be empty"); return; }
+    sb("checklist_items?id=eq."+it.id, {method:"PATCH", prefer:"return=minimal", body:body}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
   };
   row.querySelector('[data-act=del]').onclick = function(){
     if(!confirm('Delete question “'+it.prompt+'”?')) return;
-    sb("checklist_items?id=eq."+it.id, {method:"DELETE"}).then(function(){ toast("Deleted"); loadAll(); }).catch(function(e){ toast("Failed: "+e.message); });
+    sb("checklist_items?id=eq."+it.id, {method:"DELETE"}).then(function(){ toast("Deleted"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
   };
+  row.querySelector('[data-act=up]').onclick = function(){ swapSort("checklist_items", it, group[idx-1]); };
+  row.querySelector('[data-act=down]').onclick = function(){ swapSort("checklist_items", it, group[idx+1]); };
+  f("input_type").onchange = function(){ if(f("input_type").value!=="yes_no") f("allow_na").checked = false; };
   return row;
 }
 function addTemplate(){
   var name=$("mtName").value.trim(); if(!name){ toast("Enter a name"); return; }
   var maxSort = ST.templates.reduce(function(m,t){return Math.max(m,t.sort_order||0);},0);
   var body = { name:name, category:$("mtCat").value, area:$("mtArea").value.trim()||"General", frequency:$("mtFreq").value, due_time:$("mtTime").value+":00", sort_order:maxSort+1 };
+  var src = $("mtCopy").value ? ST.templates.filter(function(t){ return t.id===$("mtCopy").value; })[0] : null;
+  if(src){ copyTemplateInto(body, src).then(function(){ $("mtName").value=""; $("mtArea").value=""; toast("Checklist added"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); }); return; }
   sb("checklist_templates", {method:"POST", prefer:"return=minimal", body:[body]})
-    .then(function(){ $("mtName").value=""; $("mtArea").value=""; toast("Checklist added"); loadAll(); })
+    .then(function(){ $("mtName").value=""; $("mtArea").value=""; toast("Checklist added"); reloadManage(); })
     .catch(function(e){ toast("Failed: "+e.message); });
+}
+/* create a new (not live) checklist from `body`, copying the sections and questions of src */
+function copyTemplateInto(body, src){
+  return sb("checklist_templates", {method:"POST", prefer:"return=representation", body:[body]}).then(function(r){
+    var nt = r[0], secs = sectionsFor(src.id), items = itemsFor(src.id);
+    var secRows = secs.map(function(s){ return {template_id:nt.id, name:s.name, sort_order:s.sort_order}; });
+    var p = secRows.length ? sb("checklist_sections", {method:"POST", prefer:"return=representation", body:secRows}) : Promise.resolve([]);
+    return p.then(function(newSecs){
+      var map = {}; secs.forEach(function(s, i){ if(newSecs[i]) map[s.id] = newSecs[i].id; });
+      var rows = items.map(function(it){ return {template_id:nt.id, sort_order:it.sort_order, section_id:it.section_id ? (map[it.section_id]||null) : null, prompt:it.prompt, input_type:it.input_type, help_text:it.help_text, required:it.required, pass_min:it.pass_min, pass_max:it.pass_max, active:true, allow_na:!!it.allow_na, priority:it.priority||3, comment_on_no:!!it.comment_on_no}; });
+      var chunks = []; for(var i=0; i<rows.length; i+=100) chunks.push(rows.slice(i, i+100));
+      return chunks.reduce(function(pr, ch){ return pr.then(function(){ return sb("checklist_items", {method:"POST", prefer:"return=minimal", body:ch}); }); }, Promise.resolve());
+    }).then(function(){ return nt; });
+  });
+}
+function duplicateTemplate(t, name){
+  var maxSort = ST.templates.reduce(function(m,x){return Math.max(m,x.sort_order||0);},0);
+  copyTemplateInto({ name:name, category:t.category, area:t.area, department:t.department||null, frequency:t.frequency, due_time:t.due_time, visible_from:t.visible_from||null, weekdays:t.weekdays||null, late_cutoff_hours:t.late_cutoff_hours, sort_order:maxSort+1 }, t)
+    .then(function(nt){ MG.open = nt.id; toast("Duplicated, not live yet"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
 }
 function setLive(t, on){
   sb("checklist_templates?id=eq."+t.id, {method:"PATCH", prefer:"return=minimal", body:{live: !!on}})
-    .then(function(){ toast(on ? t.name+" is live: the team can see it on the checks app" : t.name+" is hidden from the checks app"); loadAll(); }).catch(function(e){ toast("Failed: "+e.message); loadAll(); });
+    .then(function(){ toast(on ? t.name+" is live: the team can see it on the checks app" : t.name+" is hidden from the checks app"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); reloadManage(); });
 }
 function toggleTemplate(t){
   sb("checklist_templates?id=eq."+t.id, {method:"PATCH", prefer:"return=minimal", body:{active: !t.active}})
-    .then(function(){ toast(t.active?"Deactivated":"Activated"); loadAll(); }).catch(function(e){ toast("Failed: "+e.message); });
+    .then(function(){ toast(t.active?"Deactivated":"Activated"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
 }
 function deleteTemplate(t){
   if(!confirm('Delete "'+t.name+'" and all its history? This cannot be undone.')) return;
-  sb("checklist_templates?id=eq."+t.id, {method:"DELETE"}).then(function(){ toast("Deleted"); loadAll(); }).catch(function(e){ toast("Failed: "+e.message); });
+  sb("checklist_templates?id=eq."+t.id, {method:"DELETE"}).then(function(){ toast("Deleted"); MG.open = ""; reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
 }
 
 /* ================= DOCUMENTS ================= */
@@ -1038,5 +1328,14 @@ function openAccidentDetail(a){
 }
 function kv(k,v){ return '<div class="kv"><span>'+k+'</span><span>'+v+'</span></div>'; }
 </script>
+<script src="js/actions.js"></script>
+<script src="js/temps.js"></script>
+<script src="js/complaints.js"></script>
+<script src="js/enforcement.js"></script>
+<script src="js/documents.js"></script>
+<script src="js/risk.js"></script>
+<script src="js/policies.js"></script>
+<script src="js/training.js"></script>
+<script src="js/suppliers.js"></script>
 </body>
 </html>

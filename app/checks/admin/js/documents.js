@@ -1,0 +1,370 @@
+/* Checks Admin: compliance document library (folders, tags, versions, archive).
+   Plugs in as MODULES.documents; the built-in renderDocuments() on the page stays as a fallback.
+   ES5 only (old tablets): var, function, XMLHttpRequest through sb(). */
+(function(){
+"use strict";
+
+var FOLDER_SUGGEST = ["Fire safety","Gas and electrical","Food safety","Insurance","Licensing","Health and safety","Policies","Other"];
+var STATE_LBL = { expired:"Expired", soon:"Expires within 30 days", valid:"Valid", none:"No expiry date" };
+var STATE_COL = { expired:"#b4452f", soon:"#c9822e", valid:"#2f6d3d", none:"#9a9a8a" };
+var SM = "padding:4px 9px;font-size:12px;margin:2px 4px 2px 0";
+
+var DS = { status:"", cat:"", q:"", folder:"all", fname:"", tag:"", showArch:false, docs:[], visible:[], box:null, token:0 };
+
+/* ---------- small helpers ---------- */
+function safeUrl(u){ return /^https?:\/\//i.test(u||"") ? u : "#"; }
+function byId(id){ for(var i=0;i<DS.docs.length;i++){ if(DS.docs[i].id===id) return DS.docs[i]; } return null; }
+function docState(d){ return expiryState(d.expiry_date, 30); }
+function tagsOf(d){ return (d && d.tags && d.tags.length) ? d.tags : []; }
+function trim(s){ return String(s==null?"":s).replace(/^\s+|\s+$/g,""); }
+function parseTags(s){
+  var out = [], seen = {};
+  String(s||"").split(",").forEach(function(t){ t = trim(t); if(!t) return; var k = t.toLowerCase(); if(seen[k]) return; seen[k] = 1; out.push(t); });
+  return out;
+}
+function actEl(e, root){ var n = e.target; while(n && n!==root){ if(n.getAttribute && n.getAttribute("data-act")) return n; n = n.parentNode; } return null; }
+function setOptions(sel, items, value, firstLabel){
+  if(!sel) return;
+  var sig = items.join("\u0001") + "|" + firstLabel;
+  if(sel._sig !== sig){
+    sel._sig = sig;
+    var h = '<option value="">'+esc(firstLabel)+'</option>';
+    items.forEach(function(c){ h += '<option value="'+escA(c)+'">'+esc(c)+'</option>'; });
+    sel.innerHTML = h;
+  }
+  sel.value = value;
+}
+function tagChip(t, on){
+  return '<span style="display:inline-block;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:700;margin:2px 4px 0 0;'+(on?'background:#141414;color:#fff':'background:#ece9df;color:#444')+'">'+esc(t)+'</span>';
+}
+function uploadFile(f){
+  return sbUpload("compliance", uid()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_"), f, f.type||"application/octet-stream");
+}
+function load(){
+  return sbAll("compliance_documents?select=*&order=title.asc").then(function(rows){ DS.docs = rows || []; });
+}
+function reloadAndDraw(){
+  var tk = DS.token;
+  return load().then(function(){ if(tk===DS.token) draw(); });
+}
+function kvRow(k, v){ return '<div class="kv"><span class="muted" style="font-size:13px">'+esc(k)+'</span><span style="text-align:right">'+v+'</span></div>'; }
+
+/* ---------- page shell ---------- */
+function render(box){
+  DS.box = box; DS.token++;
+  var tk = DS.token;
+  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
+  var catOptsAdd = cats.map(function(c){ return '<option value="'+escA(c)+'">'+esc(c)+'</option>'; }).join("");
+  box.innerHTML =
+    '<h2 class="pagetitle">Compliance documents</h2>' +
+    '<p class="muted" style="margin:0 0 12px">The certificates, service records and policies the venue has to keep. Click a tile to see only those; file them in folders and tag them to find them quickly.</p>' +
+    '<div id="dxTiles"><div class="card muted">Loading…</div></div>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Add a document</h3><div class="addbar">' +
+      '<select id="dxCat">'+catOptsAdd+'</select>' +
+      '<input id="dxTitle" placeholder="Title (e.g. Annual fire alarm service)" style="min-width:220px">' +
+      '<input id="dxFolder" list="dxFolderList" placeholder="Folder (optional)" style="min-width:150px">' +
+      '<input id="dxTags" placeholder="Tags, separated by commas" style="min-width:180px">' +
+      '<label class="muted">Issued <input id="dxIssued" type="date"></label>' +
+      '<label class="muted">Expires <input id="dxExpiry" type="date"></label>' +
+      '<input id="dxFile" type="file">' +
+      '<button class="primary" id="dxUpload">Upload</button>' +
+    '</div></div>' +
+    '<datalist id="dxFolderList"></datalist>' +
+    '<div class="card"><div class="muted" style="font-weight:700;margin-bottom:6px">Folders</div><div id="dxFolders"></div>' +
+      '<div id="dxTagsWrap" class="hidden"><div class="muted" style="font-weight:700;margin:8px 0 6px">Tags</div><div id="dxTagRow"></div></div></div>' +
+    '<div class="card"><div class="addbar">' +
+      '<select id="dxfCat"><option value="">All types of document</option></select>' +
+      '<input id="dxfQ" placeholder="Search title, folder or tag…" style="min-width:200px">' +
+      '<label class="muted" style="display:inline-flex;align-items:center"><input type="checkbox" id="dxArch" style="width:18px;height:18px;margin-right:6px"> Show archived</label>' +
+      '<span class="muted" id="dxCount"></span>' +
+      '<span id="dxClr"></span>' +
+      '<button id="dxCsv">Download CSV</button>' +
+    '</div></div>' +
+    '<div class="tablewrap"><table><thead><tr><th>Category</th><th>Title</th><th>Status</th><th>Issued</th><th>Expires</th><th>File</th><th></th></tr></thead><tbody id="dxBody"></tbody></table></div>';
+
+  $("dxfQ").value = DS.q; $("dxArch").checked = DS.showArch;
+  $("dxUpload").onclick = addDocument;
+  $("dxfCat").onchange = function(){ DS.cat = this.value; draw(); };
+  $("dxfQ").oninput = function(){ DS.q = this.value; draw(); };
+  $("dxArch").onchange = function(){ DS.showArch = this.checked; draw(); };
+  $("dxCsv").onclick = exportCsv;
+  box.onclick = function(e){
+    var el = actEl(e, box); if(!el) return;
+    var act = el.getAttribute("data-act"), id = el.getAttribute("data-id"), v = el.getAttribute("data-v");
+    if(act==="tile"){ DS.status = (DS.status===v ? "" : v); draw(); }
+    else if(act==="clr"){ DS.status = ""; draw(); }
+    else if(act==="miss"){ $("dxCat").value = v; $("dxTitle").focus(); }
+    else if(act==="folder"){ DS.folder = v; DS.fname = el.getAttribute("data-n") || ""; draw(); }
+    else if(act==="tag"){ DS.tag = (DS.tag===v ? "" : v); draw(); }
+    else if(act==="open") openDetail(id);
+    else if(act==="edit") openEdit(id);
+    else if(act==="newver") openNewVersion(id);
+    else if(act==="arch") setArchived(id, true);
+    else if(act==="rest") setArchived(id, false);
+    else if(act==="del") deleteDoc(id);
+  };
+  load().then(function(){ if(tk===DS.token) draw(); }).catch(function(e){
+    if(tk!==DS.token) return;
+    $("dxTiles").innerHTML = '<div class="card"><b>The documents could not be loaded.</b><br><span class="muted">'+esc(e.message)+'</span></div>';
+  });
+}
+/* once a minute: pull fresh data and redraw the lists only (the add form and any open pop-up are left alone) */
+function refresh(box){
+  if(!DS.box || DS.box!==box || !$("dxBody")) return;
+  reloadAndDraw().catch(function(){});
+}
+
+/* ---------- drawing the lists ---------- */
+function draw(){
+  if(!$("dxBody")) return;
+  var active = DS.docs.filter(function(d){ return !d.archived; });
+  var archivedCount = DS.docs.length - active.length;
+  var pool = DS.showArch ? DS.docs : active;
+
+  /* tiles use live (non-archived) documents only */
+  var counts = { expired:0, soon:0, valid:0, none:0 }, have = {};
+  active.forEach(function(d){ counts[docState(d)]++; have[d.category] = 1; });
+  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
+  var missing = cats.filter(function(c){ return c!=="Other" && !have[c]; });
+  var th = '<div class="tiles">';
+  ["expired","soon","valid","none"].forEach(function(s){
+    th += '<button class="tile'+(DS.status===s?" sel":"")+'" data-act="tile" data-v="'+s+'" style="border-top-color:'+STATE_COL[s]+'"><div class="n">'+counts[s]+'</div><div class="l">'+STATE_LBL[s]+'</div></button>';
+  });
+  th += '<div class="tile static" style="border-top-color:#9a7b3c"><div class="n">'+missing.length+'</div><div class="l">Not uploaded yet</div><div class="s">of the '+Math.max(cats.length-1,0)+' usual certificates</div></div></div>';
+  if(missing.length) th += '<div class="card"><b>Not uploaded yet</b> <span class="muted">— click one to start an upload for it</span><div class="chips" style="margin-top:8px">'+missing.map(function(c){ return '<span data-act="miss" data-v="'+escA(c)+'">'+esc(c)+'</span>'; }).join("")+'</div></div>';
+  if(archivedCount && !DS.showArch) th += '<p class="muted" style="margin:0 0 8px">'+archivedCount+' archived document'+(archivedCount===1?"":"s")+' hidden. Tick "Show archived" to see '+(archivedCount===1?"it":"them")+'.</p>';
+  $("dxTiles").innerHTML = th;
+
+  /* folders */
+  var fcount = {}, unfiled = 0;
+  pool.forEach(function(d){ if(d.folder) fcount[d.folder] = (fcount[d.folder]||0)+1; else unfiled++; });
+  var fnames = Object.keys(fcount).sort(function(a,b){ return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  if(DS.folder==="name" && !fcount[DS.fname]){ DS.folder = "all"; DS.fname = ""; }
+  if(DS.folder==="none" && !unfiled){ DS.folder = "all"; }
+  function fbtn(label, k, n, on){
+    return '<button data-act="folder" data-v="'+k+'" data-n="'+escA(n||"")+'" class="'+(on?"primary":"")+'" style="'+SM+'">'+esc(label)+'</button>';
+  }
+  var fh = fbtn("All ("+pool.length+")", "all", "", DS.folder==="all") + fbtn("Unfiled ("+unfiled+")", "none", "", DS.folder==="none");
+  fnames.forEach(function(n){ fh += fbtn(n+" ("+fcount[n]+")", "name", n, DS.folder==="name" && DS.fname===n); });
+  $("dxFolders").innerHTML = fh;
+
+  /* folder suggestions for the forms (suggestions only, nothing is created) */
+  var seenF = {}, flist = [];
+  fnames.concat(FOLDER_SUGGEST).forEach(function(n){ var k = n.toLowerCase(); if(!seenF[k]){ seenF[k] = 1; flist.push(n); } });
+  var dl = $("dxFolderList"), sig = flist.join("|");
+  if(dl && dl._sig!==sig){ dl._sig = sig; dl.innerHTML = flist.map(function(n){ return '<option value="'+escA(n)+'"></option>'; }).join(""); }
+
+  /* tags */
+  var tcount = {}, tkey = {};
+  pool.forEach(function(d){ tagsOf(d).forEach(function(t){ var k = t.toLowerCase(); tkey[k] = tkey[k] || t; tcount[k] = (tcount[k]||0)+1; }); });
+  var tkeys = Object.keys(tcount).sort();
+  if(DS.tag && !tcount[DS.tag.toLowerCase()]) DS.tag = "";
+  $("dxTagsWrap").classList.toggle("hidden", !tkeys.length);
+  $("dxTagRow").innerHTML = tkeys.map(function(k){
+    var on = DS.tag && DS.tag.toLowerCase()===k;
+    return '<span data-act="tag" data-v="'+escA(tkey[k])+'" style="cursor:pointer">'+tagChip(tkey[k]+" ("+tcount[k]+")", on)+'</span>';
+  }).join("");
+
+  /* category filter: usual list plus any other category already in use */
+  var allCats = cats.slice();
+  DS.docs.forEach(function(d){ if(d.category && allCats.indexOf(d.category)<0) allCats.push(d.category); });
+  setOptions($("dxfCat"), allCats, DS.cat, "All types of document");
+  $("dxClr").innerHTML = DS.status ? '<button class="linkbtn" data-act="clr">show every status</button>' : "";
+
+  /* rows */
+  var q = (DS.q||"").toLowerCase(), rows = [];
+  pool.forEach(function(d){
+    if(DS.status && docState(d)!==DS.status) return;
+    if(DS.cat && d.category!==DS.cat) return;
+    if(DS.folder==="none" && d.folder) return;
+    if(DS.folder==="name" && d.folder!==DS.fname) return;
+    if(DS.tag){ var ok = false; tagsOf(d).forEach(function(t){ if(t.toLowerCase()===DS.tag.toLowerCase()) ok = true; }); if(!ok) return; }
+    if(q){
+      var hay = ((d.title||"")+" "+(d.folder||"")+" "+(d.category||"")+" "+tagsOf(d).join(" ")).toLowerCase();
+      if(hay.indexOf(q) < 0) return;
+    }
+    rows.push(d);
+  });
+  DS.visible = rows;
+  var h = "";
+  rows.forEach(function(d){
+    var s = docState(d);
+    var pill = d.archived ? '<span class="pill none">Archived</span>' : (s==="expired" ? '<span class="pill expired">Expired</span>' : (s==="soon" ? '<span class="pill expiring">Expires soon</span>' : (s==="valid" ? '<span class="pill valid">Valid</span>' : '<span class="pill none">No expiry</span>')));
+    var sub = "";
+    if(d.folder) sub += '<div class="muted">Folder: '+esc(d.folder)+'</div>';
+    var tg = tagsOf(d).map(function(t){ return tagChip(t, false); }).join("");
+    if(tg) sub += '<div>'+tg+'</div>';
+    h += '<tr'+(d.archived?' style="opacity:.65"':'')+'><td>'+esc(d.category)+'</td>' +
+      '<td style="min-width:170px"><button class="linkbtn" data-act="open" data-id="'+escA(d.id)+'">'+esc(d.title)+'</button>'+((d.version||1)>1?' <b>v'+esc(d.version)+'</b>':'')+sub+'</td>' +
+      '<td>'+pill+'</td><td>'+esc(fmtDate(d.issued_date))+'</td><td>'+esc(fmtDate(d.expiry_date))+'</td>' +
+      '<td>'+(d.file_url?'<a href="'+escA(safeUrl(d.file_url))+'" target="_blank">View</a>':'—')+'</td>' +
+      '<td style="white-space:nowrap">' +
+        '<button data-act="edit" data-id="'+escA(d.id)+'" style="'+SM+'">Edit</button>' +
+        '<button data-act="newver" data-id="'+escA(d.id)+'" style="'+SM+'">New version</button>' +
+        (d.archived ? '<button data-act="rest" data-id="'+escA(d.id)+'" style="'+SM+'">Restore</button>' : '<button data-act="arch" data-id="'+escA(d.id)+'" style="'+SM+'">Archive</button>') +
+        '<button class="del" data-act="del" data-id="'+escA(d.id)+'" style="'+SM+'">Delete</button>' +
+      '</td></tr>';
+  });
+  if(!rows.length){
+    var msg = !DS.docs.length ? "No documents have been uploaded yet. Use Add a document above: pick the type, give it a title and choose the file." : (pool.length ? "No documents match these filters." : "Every document is archived. Tick Show archived to see them.");
+    h = '<tr><td colspan="7" class="muted">'+msg+'</td></tr>';
+  }
+  $("dxBody").innerHTML = h;
+  $("dxCount").textContent = rows.length + " document" + (rows.length===1?"":"s");
+}
+
+/* ---------- add ---------- */
+function addDocument(){
+  var f = $("dxFile").files && $("dxFile").files[0];
+  var title = trim($("dxTitle").value);
+  if(!f || !title){ toast("Choose a file and enter a title"); return; }
+  var btn = $("dxUpload"); btn.disabled = true; btn.textContent = "Uploading…";
+  var tags = parseTags($("dxTags").value), folder = trim($("dxFolder").value);
+  var row = { category:$("dxCat").value, title:title, file_name:f.name, folder:folder||null, tags:tags.length?tags:null,
+    issued_date:$("dxIssued").value||null, expiry_date:$("dxExpiry").value||null, uploaded_by:adminName(), version:1, archived:false };
+  uploadFile(f).then(function(url){
+    row.file_url = url;
+    return sb("compliance_documents", { method:"POST", prefer:"return=minimal", body:[row] });
+  }).then(function(){
+    toast("Document uploaded");
+    if($("dxTitle")){ $("dxTitle").value = ""; $("dxFolder").value = ""; $("dxTags").value = ""; $("dxIssued").value = ""; $("dxExpiry").value = ""; $("dxFile").value = ""; }
+    return reloadAndDraw();
+  }).catch(function(e){ toast("Upload failed: "+e.message); }).then(function(){ var b = $("dxUpload"); if(b){ b.disabled = false; b.textContent = "Upload"; } });
+}
+
+/* ---------- archive / delete ---------- */
+function setArchived(id, on){
+  var d = byId(id); if(!d) return;
+  sb("compliance_documents?id=eq."+id, { method:"PATCH", prefer:"return=minimal", body:{ archived:!!on } })
+    .then(function(){ toast(on ? "Archived" : "Restored"); return reloadAndDraw(); })
+    .catch(function(e){ toast("Failed: "+e.message); });
+}
+function deleteDoc(id){
+  var d = byId(id); if(!d) return;
+  if(!confirm('Delete "'+d.title+'"'+((d.version||1)>1?' (v'+d.version+')':'')+'? This cannot be undone. To keep it on file without it showing, use Archive instead.')) return;
+  sb("compliance_documents?id=eq."+id, { method:"DELETE" })
+    .then(function(){ toast("Deleted"); return reloadAndDraw(); })
+    .catch(function(e){ toast("Failed: "+e.message); });
+}
+
+/* ---------- version history ---------- */
+function chainFor(d){
+  var root = d, guard = 0, nextOf = {};
+  DS.docs.forEach(function(x){ if(x.replaces_id && !nextOf[x.replaces_id]) nextOf[x.replaces_id] = x; });
+  while(root.replaces_id && byId(root.replaces_id) && guard++ < 100) root = byId(root.replaces_id);
+  var list = [root], cur = root; guard = 0;
+  while(nextOf[cur.id] && guard++ < 100){ cur = nextOf[cur.id]; list.push(cur); }
+  return list;
+}
+
+/* ---------- pop-ups ---------- */
+function openDetail(id){
+  var d = byId(id); if(!d) return;
+  var chain = chainFor(d).reverse();
+  var s = docState(d);
+  var h = '<h2>'+esc(d.title)+((d.version||1)>1?' <span class="muted" style="font-size:15px">v'+esc(d.version)+'</span>':'')+'</h2>' +
+    '<div class="detail" style="margin-top:10px">' +
+    kvRow("Category", esc(d.category)) + kvRow("Folder", d.folder ? esc(d.folder) : "Unfiled") +
+    kvRow("Tags", tagsOf(d).length ? tagsOf(d).map(function(t){ return tagChip(t,false); }).join("") : "None") +
+    kvRow("Status", d.archived ? '<span class="pill none">Archived</span>' : '<span class="pill '+(s==="soon"?"expiring":s)+'">'+esc(STATE_LBL[s])+'</span>') +
+    kvRow("Issued", esc(fmtDate(d.issued_date))) + kvRow("Expires", esc(fmtDate(d.expiry_date))) +
+    kvRow("Uploaded", esc((d.uploaded_at||d.created_at) ? fmtDT(d.uploaded_at||d.created_at) : "—") + (d.uploaded_by ? " by "+esc(d.uploaded_by) : "")) +
+    kvRow("File", d.file_url ? '<a href="'+escA(safeUrl(d.file_url))+'" target="_blank">'+esc(d.file_name||"View")+'</a>' : "—") +
+    '</div>' +
+    '<h3 style="margin:16px 0 8px;font-size:15px">Version history</h3>';
+  if(chain.length < 2){
+    h += '<p class="muted" style="margin:0">This is the only version so far. Use New version when the certificate is renewed: the old one is archived and kept here.</p>';
+  } else {
+    h += '<div class="tablewrap"><table><thead><tr><th>Version</th><th>Issued</th><th>Expires</th><th>Uploaded</th><th>File</th></tr></thead><tbody>';
+    chain.forEach(function(x){
+      var cur = (x.id===d.id);
+      h += '<tr'+(cur?' style="background:#fff"':'')+'><td><b>v'+esc(x.version||1)+'</b> '+(x.archived?'<span class="pill none">Archived</span>':'<span class="pill valid">Current</span>')+(cur?' <span class="muted">(this one)</span>':'')+'</td>' +
+        '<td>'+esc(fmtDate(x.issued_date))+'</td><td>'+esc(fmtDate(x.expiry_date))+'</td><td>'+esc((x.uploaded_at||x.created_at) ? fmtDate(x.uploaded_at||x.created_at) : "—")+'</td>' +
+        '<td>'+(x.file_url?'<a href="'+escA(safeUrl(x.file_url))+'" target="_blank">'+esc(x.file_name||"View")+'</a>':'—')+'</td></tr>';
+    });
+    h += '</tbody></table></div>';
+  }
+  h += '<div class="addbar" style="margin-top:14px"><button data-m="edit">Edit</button><button data-m="newver">New version</button>' +
+    '<button data-m="'+(d.archived?"rest":"arch")+'">'+(d.archived?"Restore":"Archive")+'</button><button class="del" data-m="del">Delete</button><button data-m="close">Close</button></div>';
+  var m = showModal(h, true);
+  Array.prototype.forEach.call(m.querySelectorAll("button[data-m]"), function(b){
+    b.onclick = function(){
+      var k = b.getAttribute("data-m");
+      m.remove();
+      if(k==="edit") openEdit(id);
+      else if(k==="newver") openNewVersion(id);
+      else if(k==="arch") setArchived(id, true);
+      else if(k==="rest") setArchived(id, false);
+      else if(k==="del") deleteDoc(id);
+    };
+  });
+}
+
+function openEdit(id){
+  var d = byId(id); if(!d) return;
+  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS.slice() : [];
+  if(d.category && cats.indexOf(d.category)<0) cats.push(d.category);
+  var h = '<h2>Edit document</h2><div class="card" style="margin-top:10px">' +
+    '<div class="filters" style="display:block">' +
+    '<label>Title<input id="exTitle" value="'+escA(d.title)+'" style="width:100%"></label>' +
+    '<label>Category<select id="exCat" style="width:100%">'+cats.map(function(c){ return '<option'+(c===d.category?" selected":"")+' value="'+escA(c)+'">'+esc(c)+'</option>'; }).join("")+'</select></label>' +
+    '<label>Folder<input id="exFolder" list="dxFolderList" value="'+escA(d.folder||"")+'" placeholder="Leave blank for Unfiled" style="width:100%"></label>' +
+    '<label>Tags (separated by commas)<input id="exTags" value="'+escA(tagsOf(d).join(", "))+'" style="width:100%"></label>' +
+    '<label>Issued<input id="exIssued" type="date" value="'+escA(d.issued_date||"")+'"></label>' +
+    '<label>Expires<input id="exExpiry" type="date" value="'+escA(d.expiry_date||"")+'"></label>' +
+    '</div>' +
+    '<p class="muted" style="margin:0 0 10px">To change the file itself, use New version so the old one is kept.</p>' +
+    '<div class="addbar"><button class="primary" id="exSave">Save</button><button id="exCancel">Cancel</button></div></div>';
+  var m = showModal(h);
+  $("exCancel").onclick = function(){ m.remove(); };
+  $("exSave").onclick = function(){
+    var title = trim($("exTitle").value);
+    if(!title){ toast("Enter a title"); return; }
+    var tags = parseTags($("exTags").value), folder = trim($("exFolder").value);
+    var btn = $("exSave"); btn.disabled = true;
+    sb("compliance_documents?id=eq."+id, { method:"PATCH", prefer:"return=minimal", body:{ title:title, category:$("exCat").value, folder:folder||null, tags:tags.length?tags:null, issued_date:$("exIssued").value||null, expiry_date:$("exExpiry").value||null } })
+      .then(function(){ m.remove(); toast("Saved"); return reloadAndDraw(); })
+      .catch(function(e){ toast("Failed: "+e.message); btn.disabled = false; });
+  };
+}
+
+function openNewVersion(id){
+  var d = byId(id); if(!d) return;
+  var nv = (d.version||1) + 1;
+  var h = '<h2>New version of "'+esc(d.title)+'"</h2>' +
+    '<p class="muted" style="margin:4px 0 10px">This adds v'+nv+' with the same type, folder and tags, and archives v'+esc(d.version||1)+'. The old file stays in the version history.</p>' +
+    '<div class="card"><div class="filters" style="display:block">' +
+    '<label>New file<input id="nvFile" type="file" style="width:100%"></label>' +
+    '<label>Issued<input id="nvIssued" type="date"></label>' +
+    '<label>Expires<input id="nvExpiry" type="date"></label></div>' +
+    '<div class="addbar"><button class="primary" id="nvSave">Upload v'+nv+'</button><button id="nvCancel">Cancel</button></div></div>';
+  var m = showModal(h);
+  $("nvCancel").onclick = function(){ m.remove(); };
+  $("nvSave").onclick = function(){
+    var f = $("nvFile").files && $("nvFile").files[0];
+    if(!f){ toast("Choose the new file"); return; }
+    var btn = $("nvSave"); btn.disabled = true; btn.textContent = "Uploading…";
+    var row = { category:d.category, title:d.title, folder:d.folder||null, tags:tagsOf(d).length?tagsOf(d):null, version:nv, replaces_id:d.id, archived:false,
+      file_name:f.name, issued_date:$("nvIssued").value||null, expiry_date:$("nvExpiry").value||null, uploaded_by:adminName() };
+    uploadFile(f).then(function(url){
+      row.file_url = url;
+      return sb("compliance_documents", { method:"POST", prefer:"return=representation", body:[row] });
+    }).then(function(){
+      return sb("compliance_documents?id=eq."+id, { method:"PATCH", prefer:"return=minimal", body:{ archived:true } });
+    }).then(function(){
+      m.remove(); toast("v"+nv+" uploaded; the old version is archived"); return reloadAndDraw();
+    }).catch(function(e){ toast("Failed: "+e.message); btn.disabled = false; btn.textContent = "Upload v"+nv; });
+  };
+}
+
+/* ---------- CSV ---------- */
+function exportCsv(){
+  var rows = [["Category","Title","Version","Folder","Tags","Status","Archived","Issued","Expires","File"]];
+  DS.visible.forEach(function(d){
+    rows.push([d.category, d.title, d.version||1, d.folder||"", tagsOf(d).join("; "), STATE_LBL[docState(d)], d.archived?"Yes":"No", d.issued_date||"", d.expiry_date||"", d.file_url||""]);
+  });
+  csvDownload("compliance-documents-"+ymd(new Date())+".csv", rows);
+}
+
+MODULES.documents = { render:render, refresh:refresh };
+})();

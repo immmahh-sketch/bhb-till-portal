@@ -50,6 +50,13 @@ function sb(path, opts) {
   });
 }
 
+/* A request returns at most 1000 rows, so page through bigger tables. `path` must have a stable order (add id as the last sort key). */
+function sbAll(path) {
+  var out = [];
+  function page(off) { return sb(path + "&limit=1000&offset=" + off).then(function (r) { r = r || []; out = out.concat(r); return r.length === 1000 ? page(off + 1000) : out; }); }
+  return page(0);
+}
+
 /* Upload a Blob/File to a public bucket. Returns the public URL. */
 function sbUpload(bucket, path, blob, contentType) {
   return new Promise(function (resolve, reject) {
@@ -133,6 +140,34 @@ function periodLabel(freq, key) {
 }
 var FREQ_LABEL = { daily: "Daily", weekly: "Weekly", monthly: "Monthly", six_monthly: "6-monthly", annual: "Annual" };
 var CAT_LABEL = { guest_journey: "Guest Journey", shift: "Shift Checks", health_safety: "Health & Safety" };
+
+/* ---- weekday schedules, "opens at" times and reopened periods (added 3 Dec 2026) ---- */
+/* ISO weekday of a date: 1 = Monday .. 7 = Sunday */
+function isoDow(d) { return ((d.getDay() + 6) % 7) + 1; }
+/* A daily checklist can be limited to certain weekdays (t.weekdays, ISO numbers); null/empty = every day. */
+function runsOnDay(t, d) {
+  if (t.frequency !== "daily" || !t.weekdays || !t.weekdays.length) return true;
+  return t.weekdays.indexOf(isoDow(d)) >= 0;
+}
+/* The time on day d from which the checklist shows on the checks app (t.visible_from, HH:MM:SS); null = all day. */
+function visibleFromAt(t, d) {
+  if (!t.visible_from) return null;
+  var p = String(t.visible_from).split(":");
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), +p[0] || 0, +p[1] || 0, 0, 0);
+}
+/* A date inside the period named by key (the reverse of periodKey) */
+function refDateFromKey(freq, key) {
+  var p;
+  if (freq === "daily") { p = key.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  if (freq === "monthly") { p = key.split("-"); return new Date(+p[0], +p[1] - 1, 1); }
+  if (freq === "six_monthly") { p = key.split("-H"); return new Date(+p[0], p[1] === "1" ? 0 : 6, 1); }
+  if (freq === "weekly") {
+    p = key.split("-W"); var jan4 = new Date(+p[0], 0, 4);
+    var mon = new Date(jan4.getFullYear(), 0, 4 - ((jan4.getDay() + 6) % 7));
+    return new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + (+p[1] - 1) * 7);
+  }
+  return new Date(+String(key).slice(0, 4), 0, 1);
+}
 
 /* A date guaranteed to fall in the period immediately before the one containing d. */
 function previousPeriodRefDate(freq, d) {

@@ -88,6 +88,32 @@
   #toast{position:fixed;left:50%;bottom:24px;-webkit-transform:translateX(-50%);transform:translateX(-50%);background:#141414;color:#fff;
     padding:10px 18px;border-radius:22px;font-size:14px;opacity:0;-webkit-transition:opacity .2s;transition:opacity .2s;pointer-events:none;z-index:50;max-width:88%;text-align:center}
   #toast.show{opacity:1}
+
+  /* ---- sections, N/A, comments, locked items, temperature + policies screens (3 Dec 2026) ---- */
+  .yn button.sel-na{background:#6b6b6b;border-color:#6b6b6b;color:#fff}
+  h2.cat.sec{display:-webkit-flex;display:flex;-webkit-justify-content:space-between;justify-content:space-between;margin:22px 0 8px;padding-top:6px;border-top:2px solid rgba(26,26,26,.12)}
+  h2.cat.sec span{font-weight:600;letter-spacing:0;color:rgba(0,0,0,.45);text-transform:none}
+  .cmtlink{margin-top:10px;font-size:12px;font-weight:700;color:#5c6b52}
+  .cmtbox{margin-top:8px;min-height:56px!important}
+  .nonote{font-size:12px;color:#96402f;font-weight:700;margin-top:8px}
+  .item.locked{opacity:.6}
+  .item .tag.locked{background:#ece9df;color:#555}
+  .bigbtn{display:block;width:100%;background:#fff;border:1.5px solid #141414;border-radius:14px;padding:14px 16px;text-align:left;margin-bottom:10px}
+  .bigbtn b{display:block;font-size:16px}
+  .bigbtn span{display:block;font-size:12px;color:rgba(0,0,0,.55);margin-top:2px}
+  .bigbtn.dark{background:#141414;color:#fff;border-color:#141414}
+  .bigbtn.dark span{color:rgba(255,255,255,.75)}
+  .tline{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:10px 0;border-top:1px solid rgba(26,26,26,.1)}
+  .tline .tl{-webkit-flex:1;flex:1;min-width:0;padding-right:10px}
+  .tline .tl b{display:block;font-size:14px}
+  .tline .tl span{font-size:12px;color:rgba(0,0,0,.55)}
+  .tline input{width:96px;padding:10px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1;font-size:16px}
+  .tline.bad input{border-color:#96402f;background:#f5e0da}
+  .okpill{display:inline-block;font-size:11px;font-weight:800;padding:3px 9px;border-radius:20px;background:#e7f2e9;color:#2f6d3d;white-space:nowrap}
+  .pol{background:#fff;border:1px solid rgba(26,26,26,.14);border-radius:12px;padding:14px;margin-bottom:12px}
+  .pol b{font-size:15px}
+  .pol .sm{font-size:12px;color:rgba(0,0,0,.55);margin:4px 0 8px}
+  .pol a{color:#96402f;font-weight:700}
 </style>
 </head>
 <body>
@@ -137,15 +163,31 @@
   <div class="body" id="accBody"></div>
 </section>
 
+<section id="temps" class="screen">
+  <div class="topbar">
+    <button id="tempBack">&lsaquo; Back</button>
+    <span class="who" id="tempTitle">Temperature checks</span>
+  </div>
+  <div class="body" id="tempBody"></div>
+</section>
+
+<section id="policies" class="screen">
+  <div class="topbar">
+    <button id="polBack">&lsaquo; Back</button>
+    <span class="who">Policies to read</span>
+  </div>
+  <div class="body" id="polBody"></div>
+</section>
+
 <div id="toast"></div>
 
-<script src="../shared.js"></script>
+<script src="../shared.js?v=20261203b"></script>
 <script>
 "use strict";
-var S = { templates: [], items: {}, runsByKey: {}, name: "" };
+var S = { templates: [], items: {}, sections: {}, reopens: [], extras: [], runsByKey: {}, name: "" };
 function $(id){ return document.getElementById(id); }
 function toast(m){ var t=$("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(function(){t.classList.remove("show");},2800); }
-function show(id){ ["gate","name","home","fill","accident"].forEach(function(n){ $(n).classList.toggle("on", n===id); }); }
+function show(id){ ["gate","name","home","fill","accident","temps","policies"].forEach(function(n){ $(n).classList.toggle("on", n===id); }); }
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
 
 /* ---------------- gate + name ---------------- */
@@ -167,13 +209,22 @@ $("btnChangeName").onclick = function(){ $("nmInput").value = S.name; show("name
 /* ---------------- load templates/items/runs ---------------- */
 function loadAll(){
   $("homeBody").innerHTML = '<div class="empty">Loading…</div>';
+  var nowIso = new Date().toISOString();
   Promise.all([
     sb("checklist_templates?select=*&active=eq.true&live=eq.true&order=sort_order"),
-    sb("checklist_items?select=*&active=eq.true&order=sort_order")
+    sb("checklist_sections?select=*&order=sort_order").catch(function(){ return []; }),
+    sb("checklist_reopens?select=*&reopened_until=gt." + encodeURIComponent(nowIso)).catch(function(){ return []; })
   ]).then(function(r){
     S.templates = r[0] || [];
+    S.sections = {};
+    (r[1]||[]).forEach(function(s){ S.sections[s.id] = s; });
+    S.reopens = r[2] || [];
+    /* only the live checklists' questions, paged: a request returns at most 1000 rows */
+    var ids = S.templates.map(function(t){ return t.id; });
+    return ids.length ? sbAll("checklist_items?select=*&active=eq.true&template_id=in.(" + ids.join(",") + ")&order=template_id,sort_order,id") : [];
+  }).then(function(items){
     S.items = {};
-    (r[1]||[]).forEach(function(it){ (S.items[it.template_id] = S.items[it.template_id]||[]).push(it); });
+    (items||[]).forEach(function(it){ (S.items[it.template_id] = S.items[it.template_id]||[]).push(it); });
     var now = new Date();
     var keys = {};
     S.templates.forEach(function(t){
@@ -181,22 +232,42 @@ function loadAll(){
       t._periods = p;
       keys[p.current.key]=1; keys[p.previous.key]=1;
     });
+    S.reopens.forEach(function(x){ keys[x.period_key]=1; });
     var inList = Object.keys(keys).join(",");
+    if(!inList) return [];
     return sb("checklist_runs?select=*&period_key=in.(" + inList + ")");
   }).then(function(runs){
     S.runsByKey = {};
     (runs||[]).forEach(function(r){ S.runsByKey[r.template_id+"|"+r.period_key] = r; });
     var now = new Date();
+    S.extras = [];
     S.templates.forEach(function(t){
-      var p = t._periods;
-      var prevRun = S.runsByKey[t.id+"|"+p.previous.key];
+      var p = t._periods, prevKey = p.previous.key;
+      var prevRun = S.runsByKey[t.id+"|"+prevKey];
+      var grace = p.previous.graceDeadline;
+      S.reopens.forEach(function(x){ if(x.template_id===t.id && x.period_key===prevKey && new Date(x.reopened_until) > grace) grace = new Date(x.reopened_until); });
+      var prevOn = runsOnDay(t, refDateFromKey(t.frequency, prevKey));
+      var curOn = runsOnDay(t, now);
+      t._opensAt = null;
       /* Still within the late-submission grace window for the last period, and it was never
          completed: keep offering that period instead of silently replacing it with the new one. */
-      if(!prevRun && now <= p.previous.graceDeadline){
-        t._period = p.previous.key; t._due = p.previous.due; t._late = true;
-      } else {
+      if(!prevRun && prevOn && now <= grace){
+        t._period = prevKey; t._due = p.previous.due; t._late = true;
+      } else if(curOn){
         t._period = p.current.key; t._due = p.current.due; t._late = false;
+        var vf = visibleFromAt(t, now);
+        if(t.frequency==="daily" && vf && now < vf) t._opensAt = vf;
+      } else {
+        t._period = null; t._due = null; t._late = false;      // not scheduled today
       }
+    });
+    /* periods a manager has reopened (a missed check that may now be done) */
+    S.reopens.forEach(function(x){
+      var t = S.templates.filter(function(y){ return y.id===x.template_id; })[0];
+      if(!t || x.period_key===t._periods.current.key || x.period_key===t._periods.previous.key) return;
+      if(S.runsByKey[t.id+"|"+x.period_key]) return;
+      var due = periodDueAt(t.frequency, t.due_time, refDateFromKey(t.frequency, x.period_key));
+      S.extras.push({ t:t, key:x.period_key, due:due, until:new Date(x.reopened_until) });
     });
     renderHome();
   }).catch(function(e){
@@ -205,47 +276,73 @@ function loadAll(){
   });
 }
 
-function runFor(t){ return S.runsByKey[t.id + "|" + t._period]; }
+function runFor(t){ return t._period ? S.runsByKey[t.id + "|" + t._period] : null; }
 
 function renderHome(){
   var cats = ["guest_journey","shift","health_safety"];
-  var html = '<button class="accbtn" id="accOpenBtn"><b>⚠ Report an accident / incident</b><span>Tap to fill in an accident report</span></button>';
+  var html = '<button class="accbtn" id="accOpenBtn"><b>⚠ Report an accident / incident</b><span>Tap to fill in an accident report</span></button>' +
+    '<button class="bigbtn dark" id="tempOpenBtn"><b>Temperature checks</b><span>Fridges and freezers, deliveries, cooking, hot and cold holding, chilling</span></button>' +
+    '<button class="bigbtn" id="polOpenBtn"><b>Policies to read</b><span id="polSub">Check you have read the latest versions</span></button>';
   cats.forEach(function(cat){
-    var list = S.templates.filter(function(t){ return t.category===cat; });
+    var list = S.templates.filter(function(t){ return t.category===cat && t._period; });
     if(!list.length) return;
     html += '<h2 class="cat">' + CAT_LABEL[cat] + '</h2>';
     list.forEach(function(t){
       var run = runFor(t);
       var overdue = !run && new Date() > t._due;
-      var cls = run ? "done" : (overdue ? "overdue" : "");
-      var tag = run ? '<span class="tag done">Done</span>' : (overdue ? '<span class="tag overdue">Overdue</span>' : '<span class="tag due">Due</span>');
+      var locked = !run && t._opensAt;
+      var cls = run ? "done" : (overdue ? "overdue" : (locked ? "locked" : ""));
+      var tag = run ? '<span class="tag done">Done</span>' : (overdue ? '<span class="tag overdue">Overdue</span>' : (locked ? '<span class="tag locked">Opens ' + t._opensAt.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}) + '</span>' : '<span class="tag due">Due</span>'));
       var meta = run
         ? ("Completed by " + esc(run.completed_by) + " · " + fmtDT(run.completed_at))
         : (FREQ_LABEL[t.frequency] + " · due " + t._due.toLocaleString("en-GB", {weekday: t.frequency==="daily"?undefined:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"}));
-      html += '<div class="item ' + cls + '" data-id="' + t.id + '" onclick="' + (run ? "" : "openFill('" + t.id + "')") + '">' +
+      html += '<div class="item ' + cls + '" data-id="' + t.id + '" onclick="' + ((run || locked) ? "" : "openFill('" + t.id + "')") + '">' +
         '<div class="main"><div class="nm">' + esc(t.name) + '</div><div class="meta">' + meta + '</div></div>' + tag + '</div>';
     });
   });
+  if(S.extras.length){
+    html += '<h2 class="cat">Reopened by a manager</h2>';
+    S.extras.forEach(function(x, i){
+      html += '<div class="item overdue" onclick="openExtra(' + i + ')"><div class="main"><div class="nm">' + esc(x.t.name) + '</div><div class="meta">' + esc(periodLabel(x.t.frequency, x.key)) + ' · can be done until ' + fmtDT(x.until) + '</div></div><span class="tag overdue">Reopened</span></div>';
+    });
+  }
   $("homeBody").innerHTML = html;
   $("accOpenBtn").onclick = openAccident;
+  $("tempOpenBtn").onclick = openTemps;
+  $("polOpenBtn").onclick = openPolicies;
+  checkPolicyBadge();
 }
+function openExtra(i){ var x = S.extras[i]; if(x) openFill(x.t.id, x.key, x.due); }
 
 /* ---------------- fill in a checklist ---------------- */
 var FILL = null;
-function openFill(templateId){
+function openFill(templateId, key, due){
   var t = S.templates.filter(function(x){ return x.id===templateId; })[0];
   if(!t) return;
-  FILL = { template: t, photos: {} };
+  FILL = { template: t, photos: {}, period: key || t._period, due: due || t._due };
   $("fillTitle").textContent = t.name;
   var items = S.items[t.id] || [];
-  var html = '';
+  var groups = [], byId = {};
   items.forEach(function(it){
-    html += '<div class="q" data-item="' + it.id + '" data-type="' + it.input_type + '">' +
-      '<div class="prompt">' + esc(it.prompt) + (it.required ? '' : ' <span style="color:rgba(0,0,0,.4);font-weight:400">(optional)</span>') + '</div>' +
-      (it.help_text ? '<div class="help">' + esc(it.help_text) + '</div>' : '') +
-      renderInput(it) + '</div>';
+    var sid = it.section_id || "";
+    if(!byId.hasOwnProperty("k"+sid)){ byId["k"+sid] = { sec: S.sections[sid] || null, items: [] }; groups.push(byId["k"+sid]); }
+    byId["k"+sid].items.push(it);
   });
+  var showHeads = groups.length > 1;
+  var html = '';
+  groups.forEach(function(g, gi){
+    if(showHeads) html += '<h2 class="cat sec" data-sec="' + gi + '">' + esc(g.sec ? g.sec.name : "Other") + '<span data-cnt="' + gi + '">0 of ' + g.items.length + '</span></h2>';
+    g.items.forEach(function(it){
+      html += '<div class="q" data-item="' + it.id + '" data-type="' + it.input_type + '" data-g="' + gi + '">' +
+        '<div class="prompt">' + esc(it.prompt) + (it.required ? '' : ' <span style="color:rgba(0,0,0,.4);font-weight:400">(optional)</span>') + '</div>' +
+        (it.help_text ? '<div class="help">' + esc(it.help_text) + '</div>' : '') +
+        renderInput(it) + commentBlock(it) + '</div>';
+    });
+  });
+  FILL.groups = groups; FILL.showHeads = showHeads;
   html += '<div class="q"><div class="prompt">Additional notes</div><textarea id="fillNotes" placeholder="Anything else to record (optional)"></textarea></div>';
+  var late = new Date() > FILL.due;
+  html += '<div class="q' + (late ? '' : ' hidden') + '" id="lateBox"><div class="prompt">Why is this being done late?</div><div class="help">Required, so the manager can see what happened.</div><textarea id="lateReason" placeholder="e.g. short staffed, event running over"></textarea></div>';
   html += '<div class="sigwrap"><label>Sign off</label><canvas id="sigPad" class="sig"></canvas><button class="sigclear" id="sigClear" type="button">Clear signature</button></div>';
   html += '<button class="btn" id="fillSubmit">Submit checklist</button>';
   $("fillBody").innerHTML = html;
@@ -253,9 +350,15 @@ function openFill(templateId){
   wireInputs();
   $("fillSubmit").onclick = submitFill;
   show("fill");
+  $("fillBody").scrollTop = 0;
+}
+function commentBlock(it){
+  if(it.input_type==="photo") return '';
+  return '<div class="cmt"><button type="button" class="cmtlink">+ Add a comment</button><textarea class="cmtbox hidden" data-field="comment" placeholder="' + (it.comment_on_no ? 'What is wrong? (required when you answer No)' : 'Comment (optional)') + '"></textarea></div>' +
+    '<div class="nonote hidden">A manager will be given an action to put this right.</div>';
 }
 function renderInput(it){
-  if(it.input_type==="yes_no") return '<div class="yn"><button type="button" data-v="yes">YES</button><button type="button" data-v="no">NO</button></div>';
+  if(it.input_type==="yes_no") return '<div class="yn"><button type="button" data-v="yes">YES</button><button type="button" data-v="no">NO</button>' + (it.allow_na ? '<button type="button" data-v="na">N/A</button>' : '') + '</div>';
   if(it.input_type==="text") return '<textarea data-field="value" placeholder="Type here"></textarea>';
   if(it.input_type==="number") return '<input type="number" step="0.01" data-field="value" placeholder="Enter a number">';
   if(it.input_type==="temperature"){
@@ -268,31 +371,49 @@ function renderInput(it){
   if(it.input_type==="photo") return '<div class="photoRow"><input type="file" accept="image/*" capture="environment" data-field="photo"><img class="hidden"></div>';
   return '';
 }
+function itemOf(q){ return (S.items[FILL.template.id]||[]).filter(function(x){ return x.id===q.getAttribute("data-item"); })[0]; }
+function updateSecCounts(){
+  if(!FILL || !FILL.showHeads) return;
+  FILL.groups.forEach(function(g, gi){
+    var n = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('#fillBody .q[data-g="' + gi + '"]'), function(q){ if(q.getAttribute("data-value")) n++; });
+    var el = document.querySelector('#fillBody [data-cnt="' + gi + '"]');
+    if(el) el.textContent = n + " of " + g.items.length;
+  });
+}
 function wireInputs(){
-  Array.prototype.forEach.call(document.querySelectorAll("#fillBody .q"), function(q){
+  Array.prototype.forEach.call(document.querySelectorAll("#fillBody .q[data-item]"), function(q){
     var type = q.getAttribute("data-type");
+    var it = itemOf(q);
+    var cbox = q.querySelector(".cmtbox"), clink = q.querySelector(".cmtlink"), nonote = q.querySelector(".nonote");
+    if(clink) clink.onclick = function(){ cbox.classList.remove("hidden"); clink.classList.add("hidden"); cbox.focus(); };
     if(type==="yes_no"){
       var btns = q.querySelectorAll(".yn button");
       Array.prototype.forEach.call(btns, function(b){
         b.onclick = function(){
           Array.prototype.forEach.call(btns, function(x){ x.className = ""; });
-          b.className = "sel-" + b.getAttribute("data-v");
-          q.setAttribute("data-value", b.getAttribute("data-v"));
+          var v = b.getAttribute("data-v");
+          b.className = "sel-" + v;
+          q.setAttribute("data-value", v);
+          if(nonote) nonote.classList.toggle("hidden", v!=="no");
+          if(v==="no" && cbox && cbox.classList.contains("hidden")){ cbox.classList.remove("hidden"); if(clink) clink.classList.add("hidden"); }
+          updateSecCounts();
         };
       });
     } else if(type==="temperature" || type==="number"){
       var inp = q.querySelector("input");
       var warn = q.querySelector(".flagwarn");
-      var it = (S.items[FILL.template.id]||[]).filter(function(x){ return x.id===q.getAttribute("data-item"); })[0];
       inp.addEventListener("input", function(){
         q.setAttribute("data-value", inp.value);
-        if(!warn || !it) return;
+        updateSecCounts();
+        if(!it) return;
         var n = parseFloat(inp.value);
         var out = inp.value!=="" && !isNaN(n) && ((it.pass_min!=null && n<it.pass_min) || (it.pass_max!=null && n>it.pass_max));
-        warn.classList.toggle("hidden", !out);
+        if(warn) warn.classList.toggle("hidden", !out);
+        if(nonote) nonote.classList.toggle("hidden", !out);
       });
     } else if(type==="text"){
-      q.querySelector("textarea").addEventListener("input", function(){ q.setAttribute("data-value", this.value); });
+      q.querySelector("textarea[data-field=value]").addEventListener("input", function(){ q.setAttribute("data-value", this.value.trim() ? this.value : ""); updateSecCounts(); });
     } else if(type==="photo"){
       var file = q.querySelector('input[type=file]');
       file.addEventListener("change", function(){
@@ -303,6 +424,7 @@ function wireInputs(){
         img.src = URL.createObjectURL(f);
         img.classList.remove("hidden");
         q.setAttribute("data-value", "photo");
+        updateSecCounts();
       });
     }
   });
@@ -330,14 +452,24 @@ function setupSig(){
   c.addEventListener("touchstart", start, {passive:false}); c.addEventListener("touchmove", move, {passive:false}); c.addEventListener("touchend", end);
   $("sigClear").onclick = function(){ sigCtx.clearRect(0,0,c.width,c.height); sigHas = false; };
 }
+function ymdStr(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+function actionDue(priority, from){ var d = new Date((from||new Date()).getTime()); d.setDate(d.getDate() + (priority<=2 ? 1 : (priority===3 ? 7 : 14))); return ymdStr(d); }
 function submitFill(){
   var t = FILL.template;
   var qs = Array.prototype.slice.call(document.querySelectorAll("#fillBody .q[data-item]"));
   var missing = qs.filter(function(q){
-    var it = (S.items[t.id]||[]).filter(function(x){ return x.id===q.getAttribute("data-item"); })[0];
+    var it = itemOf(q);
     return it && it.required && !q.getAttribute("data-value");
   });
-  if(missing.length){ toast("Please answer all required questions"); missing[0].scrollIntoView({block:"center"}); return; }
+  if(missing.length){ toast("Please answer all required questions (" + missing.length + " left)"); missing[0].scrollIntoView({block:"center"}); return; }
+  var needComment = qs.filter(function(q){
+    var it = itemOf(q), c = q.querySelector(".cmtbox");
+    return it && it.comment_on_no && q.getAttribute("data-value")==="no" && !(c && c.value.trim());
+  });
+  if(needComment.length){ toast("Please say what is wrong where you answered No"); var cb = needComment[0].querySelector(".cmtbox"); needComment[0].scrollIntoView({block:"center"}); if(cb) cb.focus(); return; }
+  var late = new Date() > FILL.due;
+  var lateReason = ($("lateReason") ? $("lateReason").value.trim() : "");
+  if(late && !lateReason){ toast("Please say why this is late"); $("lateBox").scrollIntoView({block:"center"}); return; }
   if(!sigHas){ toast("Please sign to confirm"); return; }
   var btn = $("fillSubmit"); btn.disabled = true; btn.textContent = "Submitting…";
   var runId = uid();
@@ -351,25 +483,43 @@ function submitFill(){
       });
       return Promise.all(photoUploads).then(function(photoResults){
         var photoMap = {}; photoResults.forEach(function(p){ if(p) photoMap[p.itemId]=p.url; });
+        var yes = 0, no = 0, na = 0, fails = 0, actions = [];
         var answers = qs.map(function(q){
           var itemId = q.getAttribute("data-item");
           var type = q.getAttribute("data-type");
           var val = q.getAttribute("data-value") || "";
-          var it = (S.items[t.id]||[]).filter(function(x){ return x.id===itemId; })[0];
+          var it = itemOf(q);
+          var cbox = q.querySelector(".cmtbox");
+          var comment = (cbox && cbox.value.trim()) || null;
           var flagged = false;
-          if(type==="yes_no") flagged = (val==="no");
-          else if((type==="number"||type==="temperature") && val!==""){
+          if(type==="yes_no"){
+            flagged = (val==="no");
+            if(val==="yes") yes++; else if(val==="no") no++; else if(val==="na") na++;
+          } else if((type==="number"||type==="temperature") && val!==""){
             var n = parseFloat(val);
             if(it.pass_min!=null && n<it.pass_min) flagged = true;
             if(it.pass_max!=null && n>it.pass_max) flagged = true;
           }
-          return { id: uid(), run_id: runId, item_id: itemId, value: type==="photo" ? "photo" : val, flagged: flagged, photo_url: photoMap[itemId]||null };
+          if(flagged){
+            fails++;
+            var pr = it.priority || 3;
+            actions.push({ title: String(it.prompt).slice(0,160), detail: (comment ? comment + " — " : "") + (type==="yes_no" ? "Answered No" : "Reading " + val), source: "checklist", source_ref: runId,
+              template_id: t.id, run_id: runId, item_id: itemId, area: t.area || null, priority: pr, due_date: actionDue(pr), created_by: S.name });
+          }
+          return { id: uid(), run_id: runId, item_id: itemId, value: type==="photo" ? "photo" : val, flagged: flagged, photo_url: photoMap[itemId]||null, comment: comment };
         });
-        var run = { id: runId, template_id: t.id, period_key: t._period, due_at: t._due.toISOString(),
+        var scored = yes + no;
+        var run = { id: runId, template_id: t.id, period_key: FILL.period, due_at: FILL.due.toISOString(),
           status: "completed", completed_by: S.name, completed_at: new Date().toISOString(),
-          signature_url: sigUrl, notes: ($("fillNotes").value||"").trim() || null };
+          signature_url: sigUrl, notes: ($("fillNotes").value||"").trim() || null,
+          late_reason: late ? lateReason : null, score_pct: scored ? Math.round(yes/scored*1000)/10 : null, fail_count: fails, na_count: na };
         return sb("checklist_runs", { method:"POST", prefer:"return=minimal", body:[run] })
-          .then(function(){ return sb("checklist_answers", { method:"POST", prefer:"return=minimal", body:answers }); });
+          .then(function(){ return sb("checklist_answers", { method:"POST", prefer:"return=minimal", body:answers }); })
+          .then(function(){
+            /* one follow-up action per failed answer; a problem here must not lose the completed check */
+            if(!actions.length) return null;
+            return sb("checklist_actions", { method:"POST", prefer:"return=minimal", body:actions }).catch(function(){ toast("Saved, but the follow-up actions could not be created"); });
+          });
       });
     }).then(function(){
       toast("Checklist submitted");
@@ -381,6 +531,186 @@ function submitFill(){
   }, "image/png");
 }
 $("fillBack").onclick = function(){ if(confirm("Discard this checklist?")) show("home"); };
+
+/* ---------------- temperature checks ---------------- */
+var TP = { appliances: [], today: [], mode: "" };
+var TCHK = { fridge_freezer:"Fridge and freezer checks", delivery:"Delivery check", cooking:"Cooking and reheating", hot_cold_holding:"Hot and cold holding", chilling:"Chilling" };
+function tempLimits(a){ var s = ""; if(a.min_c!=null && a.max_c!=null) s = a.min_c + " to " + a.max_c + "°C"; else if(a.max_c!=null) s = a.max_c + "°C or below"; else if(a.min_c!=null) s = a.min_c + "°C or above"; return s; }
+function inRange(v, lo, hi){ return !((lo!=null && v<lo) || (hi!=null && v>hi)); }
+function openTemps(){
+  TP.mode = ""; show("temps"); $("tempTitle").textContent = "Temperature checks";
+  $("tempBody").innerHTML = '<div class="empty">Loading…</div>';
+  var d0 = new Date(); d0.setHours(0,0,0,0);
+  Promise.all([
+    sb("temp_appliances?select=*&active=eq.true&order=sort_order,name"),
+    sb("temp_readings?select=id,check_type,appliance_id,value_c,ok,recorded_at&recorded_at=gte." + encodeURIComponent(d0.toISOString()) + "&order=recorded_at.desc")
+  ]).then(function(r){ TP.appliances = r[0]||[]; TP.today = r[1]||[]; drawTempMenu(); })
+    .catch(function(e){ $("tempBody").innerHTML = '<div class="empty">Couldn’t load.<br>' + esc(e.message) + '</div>'; });
+}
+function drawTempMenu(){
+  TP.mode = "";
+  $("tempTitle").textContent = "Temperature checks";
+  var n = TP.today.length, bad = TP.today.filter(function(x){ return !x.ok; }).length;
+  var html = '<p class="muted" style="font-size:13px;color:rgba(0,0,0,.55);margin:0 0 12px">' + n + ' reading' + (n===1?"":"s") + ' recorded today' + (bad ? ' · <b style="color:#96402f">' + bad + ' out of range</b>' : '') + '</p>';
+  Object.keys(TCHK).forEach(function(k){
+    var c = TP.today.filter(function(x){ return x.check_type===k; }).length;
+    var sub = k==="fridge_freezer" ? (TP.appliances.length ? TP.appliances.filter(function(a){ return a.kind!=="hot_hold"; }).length + ' appliances set up' : 'No appliances set up yet: ask a manager to add them in Checks Admin') : (c ? c + ' today' : 'Tap to record');
+    html += '<button class="bigbtn" data-k="' + k + '"><b>' + TCHK[k] + '</b><span>' + sub + '</span></button>';
+  });
+  $("tempBody").innerHTML = html;
+  Array.prototype.forEach.call(document.querySelectorAll("#tempBody .bigbtn"), function(b){ b.onclick = function(){ openTempForm(b.getAttribute("data-k")); }; });
+}
+function openTempForm(kind){
+  TP.mode = kind; $("tempTitle").textContent = TCHK[kind];
+  var html = "";
+  if(kind==="fridge_freezer"){
+    var list = TP.appliances.filter(function(a){ return a.kind!=="hot_hold"; });
+    if(!list.length){ $("tempBody").innerHTML = '<div class="empty">No fridges or freezers are set up yet.<br>A manager adds them in Checks Admin, under Temperature log.</div>'; return; }
+    html += '<div class="q"><div class="help">Enter the reading for each one you have checked. Leave the rest blank.</div>';
+    list.forEach(function(a, i){
+      var done = TP.today.filter(function(x){ return x.appliance_id===a.id && x.check_type==="fridge_freezer"; })[0];
+      html += '<div class="tline" data-i="' + i + '"><div class="tl"><b>' + esc(a.name) + '</b><span>' + esc(a.location||"") + (a.location?" · ":"") + (tempLimits(a) || "no limit set") + (done ? ' · <span class="okpill">' + (done.ok?"done ":"out ") + done.value_c + '°C</span>' : '') + '</span></div><input type="number" step="0.1" inputmode="decimal" placeholder="°C"></div>' +
+        '<div class="fix hidden" data-fix="' + i + '"><textarea class="cmtbox" placeholder="Out of range: what did you do about it? (required)"></textarea></div>';
+    });
+    html += '</div>';
+    TP.list = list;
+  } else if(kind==="delivery"){
+    html += '<div class="fld"><label>Supplier or item</label><input id="tfItem" type="text" placeholder="e.g. Brakes chilled order"></div>' +
+      '<div class="fld"><label>Type of delivery</label><select id="tfType"><option value="chilled">Chilled (8°C or below)</option><option value="frozen">Frozen (-15°C or below)</option><option value="other">Other (no limit)</option></select></div>' +
+      '<div class="fld"><label>Temperature °C</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+  } else if(kind==="cooking"){
+    html += '<div class="fld"><label>Food item</label><input id="tfItem" type="text" placeholder="e.g. Chicken breast, reheated soup"></div>' +
+      '<div class="fld"><label>Core temperature °C (75°C or above)</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+  } else if(kind==="hot_cold_holding"){
+    var hold = TP.appliances.filter(function(a){ return a.kind==="hot_hold" || a.kind==="cold_display"; });
+    html += '<div class="fld"><label>Item or appliance</label><input id="tfItem" type="text" list="tfAppl" placeholder="e.g. Bain-marie, cold display"><datalist id="tfAppl">' + hold.map(function(a){ return '<option value="' + escAttr(a.name) + '">'; }).join("") + '</datalist></div>' +
+      '<div class="fld"><label>Held</label><select id="tfType"><option value="hot">Hot (63°C or above)</option><option value="cold">Cold (8°C or below)</option></select></div>' +
+      '<div class="fld"><label>Temperature °C</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+  } else if(kind==="chilling"){
+    html += '<div class="fld"><label>Food item</label><input id="tfItem" type="text" placeholder="e.g. Cooked rice, stock"></div>' +
+      '<div class="fld"><label>Temperature at the start °C (optional)</label><input id="tfStart" type="number" step="0.1" inputmode="decimal"></div>' +
+      '<div class="fld"><label>Temperature at the end °C (8°C or below, within 90 minutes)</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+  }
+  if(kind!=="fridge_freezer"){
+    html += '<div class="fld hidden" id="tfFixBox"><label>Out of range: what did you do about it? (required)</label><textarea id="tfFix"></textarea></div>';
+  }
+  html += '<div class="fld"><label>Note (optional)</label><input id="tfNote" type="text"></div><button class="btn" id="tfSave">Save</button>';
+  $("tempBody").innerHTML = html;
+  $("tfSave") && ($("tfSave").onclick = function(){ saveTemps(kind); });
+  if(kind==="fridge_freezer"){
+    Array.prototype.forEach.call(document.querySelectorAll("#tempBody .tline"), function(row){
+      var i = +row.getAttribute("data-i"), a = TP.list[i], inp = row.querySelector("input"), fix = document.querySelector('[data-fix="' + i + '"]');
+      inp.addEventListener("input", function(){
+        var v = parseFloat(inp.value), bad = inp.value!=="" && !isNaN(v) && !inRange(v, a.min_c, a.max_c);
+        row.classList.toggle("bad", bad); fix.classList.toggle("hidden", !bad);
+      });
+    });
+  } else {
+    var upd = function(){
+      var lim = tfLimits(kind), v = parseFloat($("tfVal").value), bad = $("tfVal").value!=="" && !isNaN(v) && !inRange(v, lim.min, lim.max);
+      $("tfFixBox").classList.toggle("hidden", !bad);
+    };
+    $("tfVal").addEventListener("input", upd);
+    if($("tfType")) $("tfType").addEventListener("change", upd);
+  }
+}
+function escAttr(s){ return esc(s).replace(/'/g, "&#39;"); }
+function tfLimits(kind){
+  var ty = $("tfType") ? $("tfType").value : "";
+  if(kind==="delivery") return ty==="chilled" ? {min:null,max:8} : (ty==="frozen" ? {min:null,max:-15} : {min:null,max:null});
+  if(kind==="cooking") return {min:75,max:null};
+  if(kind==="hot_cold_holding") return ty==="hot" ? {min:63,max:null} : {min:null,max:8};
+  if(kind==="chilling") return {min:null,max:8};
+  return {min:null,max:null};
+}
+function saveTemps(kind){
+  var rows = [], now = new Date().toISOString(), note = ($("tfNote") && $("tfNote").value.trim()) || null;
+  if(kind==="fridge_freezer"){
+    var bad = false;
+    Array.prototype.forEach.call(document.querySelectorAll("#tempBody .tline"), function(row){
+      var i = +row.getAttribute("data-i"), a = TP.list[i], inp = row.querySelector("input");
+      if(inp.value==="") return;
+      var v = parseFloat(inp.value); if(isNaN(v)) return;
+      var ok = inRange(v, a.min_c, a.max_c), fixEl = document.querySelector('[data-fix="' + i + '"] textarea'), fix = fixEl ? fixEl.value.trim() : "";
+      if(!ok && !fix){ bad = true; row.scrollIntoView({block:"center"}); return; }
+      rows.push({ check_type:"fridge_freezer", appliance_id:a.id, item:a.name, value_c:v, limit_min_c:a.min_c, limit_max_c:a.max_c, ok:ok, note:note, recorded_by:S.name, recorded_at:now, corrective_action: ok ? null : fix });
+    });
+    if(bad){ toast("Please say what you did about any reading that is out of range"); return; }
+  } else {
+    var item = ($("tfItem").value||"").trim(), vs = $("tfVal").value;
+    if(!item || vs===""){ toast("Please fill in the item and the temperature"); return; }
+    var v2 = parseFloat(vs); if(isNaN(v2)){ toast("Please enter a number"); return; }
+    var lim = tfLimits(kind), ok2 = inRange(v2, lim.min, lim.max), fix2 = ($("tfFix").value||"").trim();
+    if(!ok2 && !fix2){ toast("Please say what you did about the reading that is out of range"); $("tfFixBox").scrollIntoView({block:"center"}); return; }
+    var second = (kind==="chilling" && $("tfStart").value!=="") ? parseFloat($("tfStart").value) : null;
+    var ty = $("tfType") ? " (" + $("tfType").value + ")" : "";
+    rows.push({ check_type:kind, appliance_id:null, item:item + ty, value_c:v2, second_value_c:second, limit_min_c:lim.min, limit_max_c:lim.max, ok:ok2, note:note, recorded_by:S.name, recorded_at:now, corrective_action: ok2 ? null : fix2 });
+  }
+  if(!rows.length){ toast("Nothing to save yet"); return; }
+  var btn = $("tfSave"); btn.disabled = true; btn.textContent = "Saving…";
+  sb("temp_readings", { method:"POST", prefer:"return=representation", body:rows }).then(function(saved){
+    /* an out-of-range reading also becomes a follow-up action; if that part fails the reading is still kept */
+    var jobs = [];
+    (saved||[]).forEach(function(rd){
+      if(rd.ok) return;
+      jobs.push(sb("checklist_actions", { method:"POST", prefer:"return=representation", body:[{ title:"Temperature out of range: " + (rd.item||TCHK[rd.check_type]) + " " + rd.value_c + "°C", detail:rd.corrective_action||null,
+        source:"temperature", source_ref:rd.id, area:null, priority:2, due_date:actionDue(2), created_by:S.name }] })
+        .then(function(a){ if(a && a[0]) return sb("temp_readings?id=eq." + rd.id, { method:"PATCH", prefer:"return=minimal", body:{ action_id:a[0].id } }); })
+        .catch(function(){}));
+    });
+    return Promise.all(jobs).then(function(){ return saved; });
+  }).then(function(saved){
+    var anyBad = (saved||[]).some(function(r){ return !r.ok; });
+    toast(anyBad ? "Saved. A manager has been given an action for the out-of-range reading" : "Temperature saved");
+    openTemps();
+  }).catch(function(e){ btn.disabled = false; btn.textContent = "Save"; toast("Save failed: " + e.message); });
+}
+$("tempBack").onclick = function(){ if(TP.mode){ drawTempMenu(); } else { show("home"); } };
+
+/* ---------------- policies to read ---------------- */
+var PO = { list: [], acks: [] };
+function nameKey(){ return String(S.name||"").trim().toLowerCase(); }
+function polRead(p){ return PO.acks.some(function(a){ return a.policy_id===p.id && String(a.policy_version||"")===String(p.version||"") && String(a.person_name||"").trim().toLowerCase()===nameKey(); }); }
+function loadPolicies(){
+  return Promise.all([
+    sb("policies?select=*&archived=eq.false&order=title"),
+    sb("policy_acks?select=*&person_name=ilike." + encodeURIComponent(String(S.name||"").trim().replace(/[%*,()]/g, "")))
+  ]).then(function(r){ PO.list = r[0]||[]; PO.acks = r[1]||[]; });
+}
+function checkPolicyBadge(){
+  loadPolicies().then(function(){
+    var n = PO.list.filter(function(p){ return p.must_read && !polRead(p); }).length;
+    var el = $("polSub"); if(el) el.innerHTML = n ? '<b style="color:#96402f">' + n + ' to read</b>' : (PO.list.length ? "You are up to date" : "No policies have been added yet");
+  }).catch(function(){});
+}
+function openPolicies(){
+  show("policies"); $("polBody").innerHTML = '<div class="empty">Loading…</div>';
+  loadPolicies().then(drawPolicies).catch(function(e){ $("polBody").innerHTML = '<div class="empty">Couldn’t load.<br>' + esc(e.message) + '</div>'; });
+}
+function drawPolicies(){
+  if(!PO.list.length){ $("polBody").innerHTML = '<div class="empty">No policies have been added yet.</div>'; return; }
+  var html = '<p style="font-size:13px;color:rgba(0,0,0,.55);margin:0 0 12px">Reading as <b>' + esc(S.name) + '</b>. Open each policy, read it, then tap the button.</p>';
+  var order = PO.list.slice().sort(function(a,b){ return (polRead(a)?1:0) - (polRead(b)?1:0) || String(a.title).localeCompare(b.title); });
+  order.forEach(function(p){
+    var read = polRead(p);
+    html += '<div class="pol"><b>' + esc(p.title) + '</b>' + (p.must_read ? '' : ' <span style="font-size:11px;color:rgba(0,0,0,.45)">(for information)</span>') +
+      '<div class="sm">' + (p.version ? 'Version ' + esc(p.version) + ' · ' : '') + (p.category ? esc(p.category) : '') + '</div>' +
+      (p.summary ? '<div style="font-size:13px;margin-bottom:8px">' + esc(p.summary) + '</div>' : '') +
+      (p.file_url ? '<div style="margin-bottom:10px"><a href="' + esc(p.file_url) + '" target="_blank" rel="noopener">Open the policy</a></div>' : '') +
+      (read ? '<span class="okpill">Read, thank you</span>' : '<button class="btn" data-pol="' + p.id + '">I have read and understood this</button>') + '</div>';
+  });
+  $("polBody").innerHTML = html;
+  Array.prototype.forEach.call(document.querySelectorAll("#polBody [data-pol]"), function(b){
+    b.onclick = function(){
+      var p = PO.list.filter(function(x){ return x.id===b.getAttribute("data-pol"); })[0]; if(!p) return;
+      b.disabled = true; b.textContent = "Saving…";
+      sb("policy_acks", { method:"POST", prefer:"return=representation", body:[{ policy_id:p.id, person_name:S.name, policy_version:p.version||"" }] })
+        .then(function(r){ PO.acks.push((r&&r[0]) || { policy_id:p.id, policy_version:p.version||"", person_name:S.name }); toast("Thank you, recorded"); drawPolicies(); })
+        .catch(function(e){ b.disabled = false; b.textContent = "I have read and understood this"; toast("Failed: " + e.message); });
+    };
+  });
+}
+$("polBack").onclick = function(){ show("home"); checkPolicyBadge(); };
 
 /* ---------------- accident report ---------------- */
 function openAccident(){
