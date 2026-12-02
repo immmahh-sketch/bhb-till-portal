@@ -3657,6 +3657,87 @@ async function loadWedding(id){
   catch (e) { showErr(e.message); S.current = null; $("views").innerHTML = ""; }
 }
 
+/* ---------- the function sheet for the couple ----------
+   One file per wedding, the latest only: uploading a new one replaces the old one. The couple can open it in
+   their app and cannot change it, and they are shown a notice until they have opened the new one. */
+var FS_TYPES = { pdf:"application/pdf", doc:"application/msword", docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls:"application/vnd.ms-excel", xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp" };
+var FS = { busy:false, msg:"", bad:false };
+
+function fsBytes(b){ b = Number(b) || 0; return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+
+function fsCardHtml(w){
+  var has = !!w.function_sheet_uploaded_at;
+  var seen = has && w.function_sheet_seen_at && Date.parse(w.function_sheet_seen_at) >= Date.parse(w.function_sheet_uploaded_at);
+  var h = '<div class="card"><h2 style="margin-bottom:6px">Function sheet for the couple</h2>' +
+    '<p class="muted" style="margin:0 0 12px;font-size:.875rem">The latest version the couple reads in their app. They can open it but not change it, ' +
+    'and only the latest is kept. A new upload replaces the old one and shows the couple a notice until they open it.</p>';
+  if (has) {
+    h += '<div class="notice notice--ok" style="margin:0 0 12px;font-size:.9375rem"><strong>' + esc(w.function_sheet_name || "Function sheet") + '</strong><br>' +
+      '<span class="muted" style="font-size:.8125rem">Uploaded ' + esc(ukDate(w.function_sheet_uploaded_at)) +
+      (w.function_sheet_uploaded_by ? ' by ' + esc(w.function_sheet_uploaded_by) : '') +
+      (w.function_sheet_bytes ? ' &middot; ' + esc(fsBytes(w.function_sheet_bytes)) : '') + '<br>' +
+      (seen ? 'The couple has opened it.' : '<strong>The couple has not opened it yet.</strong>') + '</span></div>';
+  } else {
+    h += '<p class="muted" style="margin:0 0 12px">Nothing uploaded yet. The couple sees &ldquo;Your function sheet is not here yet&rdquo;.</p>';
+  }
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+    '<input type="file" id="fsFile" class="hide" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.webp" onchange="fsUpload(this)">' +
+    '<button class="btn btn--sm btn--primary" id="fsPick" onclick="document.getElementById(\'fsFile\').click()"' + (FS.busy ? ' disabled' : '') + '>' + (has ? 'Upload a new version' : 'Upload the function sheet') + '</button>' +
+    (has ? '<button class="btn btn--sm" onclick="fsView()">View</button>' +
+           '<button class="btn btn--sm" style="border:0" onclick="fsRemove()">Remove</button>' : '') +
+    '</div>' +
+    '<p id="fsMsg" class="' + (FS.bad ? 'muted' : 'muted') + '" style="margin:10px 0 0;font-size:.875rem;' + (FS.bad ? 'color:var(--alert)' : '') + '">' + esc(FS.msg) + '</p>' +
+    '<p class="muted" style="margin:8px 0 0;font-size:.8125rem">PDF is best, as it opens on any phone. Word, Excel and pictures also work. 15 MB at most.</p></div>';
+  return h;
+}
+
+function fsSay(msg, bad){ FS.msg = msg; FS.bad = !!bad; var el = $("fsMsg"); if (el) { el.textContent = msg; el.style.color = bad ? "var(--alert)" : ""; } }
+
+async function fsUpload(input){
+  var f = input.files && input.files[0]; input.value = "";
+  if (!f || FS.busy) return;
+  var ext = (f.name.split(".").pop() || "").toLowerCase();
+  var mime = FS_TYPES[ext] || "";
+  if (!mime) { fsSay("That kind of file cannot be used. Please upload a PDF, a Word or Excel file, or a picture.", true); return; }
+  if (f.size > 15 * 1024 * 1024) { fsSay("That file is too big (15 MB at most).", true); return; }
+  var id = S.detail.wedding.id, had = !!S.detail.wedding.function_sheet_uploaded_at;
+  if (had && !confirm("Replace the current function sheet?\n\nThe couple will see this one instead, and be shown a notice. The old one is deleted.")) return;
+  FS.busy = true; var pick = $("fsPick"); if (pick) pick.disabled = true;
+  fsSay("Uploading…", false);
+  try {
+    var st = await call("functionsheet.start", { id:id, mime:mime, bytes:f.size });
+    var put = await fetch(st.upload_url, { method:"PUT", headers:{ "Content-Type":mime, "x-upsert":"true" }, body:f });
+    if (!put.ok) throw new Error("The upload did not go through (" + put.status + "). Please try again.");
+    await call("functionsheet.save", { id:id, path:st.path, name:f.name, mime:mime, bytes:f.size, staff_email:staffEmail() });
+    FS.busy = false;
+    S.detail.wedding = (await call("get", { id:id })).wedding;
+    FS.msg = "Uploaded. The couple will see a notice in their app."; FS.bad = false;
+    renderDetail();
+  } catch (e) {
+    FS.busy = false; fsSay(e.message || "That did not work. Please try again.", true);
+    var pk = $("fsPick"); if (pk) pk.disabled = false;
+  }
+}
+
+async function fsView(){
+  try {
+    var r = await call("functionsheet.view", { id:S.detail.wedding.id });
+    if (r.sheet && r.sheet.url) window.open(r.sheet.url, "_blank", "noopener");
+    else fsSay("There is no function sheet to show.", true);
+  } catch (e) { fsSay(e.message, true); }
+}
+
+async function fsRemove(){
+  if (!confirm("Remove the function sheet?\n\nThe couple will see that it is not there yet. This cannot be undone.")) return;
+  try {
+    await call("functionsheet.remove", { id:S.detail.wedding.id });
+    S.detail.wedding = (await call("get", { id:S.detail.wedding.id })).wedding;
+    FS.msg = "Removed."; FS.bad = false; renderDetail();
+  } catch (e) { fsSay(e.message, true); }
+}
+
 /* ---------- the photo album ---------- */
 var ALBUM_URL = "https://app.blackhorsebeamish.co.uk/wedding/album.html";
 
@@ -5137,6 +5218,9 @@ function viewWedding(){
         ? 'The couple can see this.' : '<strong>Currently hidden from the couple.</strong>') + '</p>' +
       '<div class="sheet">' + esc(d.event.notes) + '</div></div>';
   }
+
+  /* ---- the function sheet the couple reads in their app ---- */
+  h += fsCardHtml(w);
 
   /* ---- the menu guests choose from ---- */
   h += '<div class="card"><div class="split" style="margin-bottom:6px"><h2>Menu choices</h2>' +

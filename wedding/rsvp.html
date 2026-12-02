@@ -205,6 +205,11 @@ function render(){
   var name = [g.first_name, g.surname].filter(Boolean).join(" ");
   var already = g.rsvp === "attending" || g.rsvp === "declined";
 
+  /* Said yes but never chose a dish (a reminder email brings them here): open the reply with Yes already picked,
+     so the choices are in front of them rather than behind "Need to change your answer?". */
+  var needsMeal = g.rsvp === "attending" && d.menu.length > 0 && !g.main_choice && !d.closed;
+  if (needsMeal && S.attending === null) S.attending = true;
+
   var h = '<section class="hero">' +
     '<div class="to">' + esc(name) + '</div>' +
     '<div class="lede">Together with our families, we would love you to ' +
@@ -263,7 +268,8 @@ function render(){
 
   /* The reply */
   h += '<div class="card" id="reply">' +
-    '<h2 class="center" style="margin-bottom:16px">Can you join us?</h2>' +
+    '<h2 class="center" style="margin-bottom:' + (needsMeal ? '6px' : '16px') + '">' + (needsMeal ? 'One more thing' : 'Can you join us?') + '</h2>' +
+    (needsMeal ? '<p class="muted center" style="margin:0 0 16px;font-size:.9375rem">You have said yes. Please choose your meal below and send it back.</p>' : '') +
     '<div id="err" class="err hide"></div>' +
     '<div class="choice">' +
       '<button type="button" id="yes" aria-pressed="' + (S.attending===true) + '" onclick="pick(true)">' +
