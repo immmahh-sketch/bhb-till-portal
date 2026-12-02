@@ -118,6 +118,8 @@ button,input,select{font:inherit; color:inherit}
 .gatemsg{color:var(--good); font-size:13px; margin-top:8px; min-height:18px}
 .gateback{color:var(--sage-70); font-size:12px; margin-top:14px; cursor:pointer; text-decoration:underline; display:block}
 .gateback[hidden]{display:none}
+.gatecard .gvtab{width:auto; flex:1; padding:10px 6px; font-size:11px; background:#fff; color:var(--sage); border:1px solid var(--sage)}
+.gatecard .gvtab.on{background:var(--sage); color:#fff}
 
 /* ============================================================ header */
 header.top{background:var(--sage); color:var(--white)}
@@ -514,6 +516,35 @@ body.hkmode #app{padding-bottom:40px}
       <div class="gateerr" id="geErr"></div>
       <div class="gatemsg" id="geMsg"></div>
     </div>
+
+    <div id="gVerify" hidden>
+      <div class="sub" style="margin-bottom:10px">Confirm it's you</div>
+      <div class="gatemsg" id="gvIntro" style="color:var(--ink);margin:0 0 12px"></div>
+      <div id="gvTabs" style="display:flex;gap:6px;margin:0 0 14px"></div>
+      <div id="gv_pk" hidden>
+        <div class="gatemsg" style="color:var(--ink);margin:0 0 10px">Use your fingerprint, face, Windows Hello or screen lock. If your phone shows a QR code, close it and choose another way.</div>
+        <button id="gvPkBtn" type="button">Use passkey</button>
+      </div>
+      <div id="gv_totp" hidden>
+        <div class="gatemsg" style="color:var(--ink);margin:0 0 10px">Open your authenticator app and type the 6-digit code it shows for the Staff Portal.</div>
+        <input id="gvTotpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
+        <button id="gvTotpBtn" type="button">Check code</button>
+      </div>
+      <div id="gv_email" hidden>
+        <div class="gatemsg" style="color:var(--ink);margin:0 0 10px" id="gvEmailText"></div>
+        <div id="gvEmailSendRow"><button id="gvEmailSend" type="button">Email me a code</button></div>
+        <div id="gvEmailCodeRow" hidden>
+          <input id="gvEmailCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
+          <button id="gvEmailBtn" type="button">Check code</button>
+          <div class="gatelink" id="gvEmailAgain">Send another code</div>
+        </div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:flex-start;text-align:left;margin:16px 0 0;font-size:12px;color:var(--ink);cursor:pointer"><input type="checkbox" id="gvRemember" style="width:16px;height:16px;padding:0;margin:1px 0 0;flex:none"><span>Remember this device for 24 hours. You will still need your password, but not this extra step.</span></label>
+      <a class="gateback" id="gvDirect" href="https://app.blackhorsebeamish.co.uk/portal/app.html" target="_blank" rel="noopener" hidden>Open the portal in its own window</a>
+      <span class="gateback" id="gvBack">Back to sign in</span>
+      <div class="gateerr" id="gvErr"></div>
+      <div class="gatemsg" id="gvMsg"></div>
+    </div>
   </div>
 </div>
 
@@ -763,6 +794,7 @@ function gateMode(mode){
   $("#gMoved").hidden   = mode !== "moved";
   $("#gPasskey").hidden = mode !== "passkey";
   $("#gEnrol").hidden   = mode !== "enrol";
+  $("#gVerify").hidden  = mode !== "verify";
 }
 function openGate(msg){
   $("#gate").style.display = "flex";
@@ -772,7 +804,7 @@ function openGate(msg){
 /* The sign-in has two steps. Step 1 is the password. If the server says the rules apply to this person it answers with step 2 instead of a session:
    "passkey" (face / fingerprint / Windows Hello / screen lock on a device they registered), "enrol" (no passkey yet: an emailed code, then register one)
    or "change_password" (theirs is more than 90 days old). A session only ever comes from the last step. */
-const SEC = { cid:"", opts:null, regOpts:null, email:"", password:"", hint:"" };
+const SEC = { cid:"", opts:null, regOpts:null, email:"", password:"", hint:"", v3:false, methods:{}, method:"", emailSent:false };
 const framed = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();       // inside another website's page (e.g. an embed)
 const DIRECT_URL = "https://app.blackhorsebeamish.co.uk/portal/app.html";
 const pkOK = () => !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && navigator.credentials.get);
@@ -795,7 +827,7 @@ function pkErr(e){
   return e && (e.name === "NotAllowedError" || e.name === "AbortError") ? "The browser refused or you cancelled the passkey prompt. If no fingerprint, face or PIN prompt appeared, check this device has Windows Hello / a screen lock set up, then tap the button to try again." + n : ((e && e.message) || "That did not work.") + n;
 }
 
-if(framed){ $("#gpkDirect").hidden = false; $("#geDirect").hidden = false; }
+if(framed){ $("#gpkDirect").hidden = false; $("#geDirect").hidden = false; $("#gvDirect").hidden = false; }
 /* ----- housekeeping team: after signing in they choose housekeeping only (stays signed in until 5pm, no idle sign-out) or the rest of the portal (the normal rules) ----- */
 const hkTime = iso => new Date(iso).toLocaleTimeString("en-US", { timeZone:"Europe/London", hour:"numeric", minute:"2-digit", hour12:true }).replace(":00", "").replace(" ", "").toLowerCase();
 function rawCall(token, a){ return fetch(FN, { method:"POST", headers:{ "apikey":ANON, "Content-Type":"application/json" }, body: JSON.stringify(Object.assign({ token }, a)) }).catch(()=>{}); }
@@ -803,7 +835,7 @@ function showChoose(d){
   const first = String((d.user && d.user.name) || "").split(" ")[0] || "there";
   $("#gchMsg").textContent = `Hello ${first}. Choose how you want to use the portal.`;
   $("#gchHkNote").textContent = `You stay signed in on the housekeeping boards until ${hkTime(d.hk.until)} today, with no more sign-ins. Nothing else in the portal opens.`;
-  $("#gchAllNote").textContent = `Everything you can use, but you are signed out after ${d.idle_minutes || 20} minutes without using it.`;
+  $("#gchAllNote").textContent = `Everything you can use, but you are signed out after ${d.idle_minutes || 60} minutes without using it.`;
   $("#gchHk").onclick = () => {
     rawCall(d.token, { action:"logout" });                                  // the full sign-in is not needed
     S.token = d.hk.token; S.user = Object.assign({}, d.user, { role:"staff" }); S.portals = d.hk.portals || []; S.groups = d.groups || []; S.serverLayout = null; S.welcome = false; S.welcomeMsg = null;
@@ -833,6 +865,8 @@ function completeSignIn(d){
 function handleLoginReply(d){
   if(d.token){ finishSignIn(d); return; }
   if(d.step === "change_password"){ $("#gcMsg").textContent = d.reason || "Please choose a new password."; $("#gcErr").textContent = ""; $("#gcPw").value = ""; $("#gcPw2").value = ""; gateMode("change"); return; }
+  if(d.step === "verify"){ setupVerify(d); return; }
+  SEC.v3 = false;
   SEC.cid = d.challenge_id; SEC.hint = d.email_hint || ""; SEC.opts = d.options || null;
   if(d.step === "passkey"){ $("#gpkErr").textContent = ""; gateMode("passkey"); runPasskey(); return; }
   if(d.step === "enrol"){ startEmailFlow(false); return; }
@@ -846,7 +880,9 @@ async function trySignIn(email, password){
   if(!email || !password){ $("#gerr").textContent = "Enter your email and password."; return; }
   signingIn = true;
   try{
-    const d = await api("login", { email, password, client_v: 2 });
+    const dt = trustGet(email);                                       // a device remembered within the last 24 hours skips the second step (the password above is still checked)
+    const d = await api("login", { email, password, client_v: 3, device_token: dt || undefined });
+    if(dt && !d.token) trustDrop(email);                              // the server did not accept it (ran out, or the password changed): forget it here too
     SEC.email = email; SEC.password = password;
     handleLoginReply(d);
   }catch(e){
@@ -861,9 +897,10 @@ let pkRun = null;                                        // the passkey request 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function runPasskey(){
   if(pkRun) return;                                      // already asking: ignore a second click or a second automatic start
-  $("#gpkErr").textContent = "";
-  if(!pkOK() || !SEC.opts){ startEmailFlow(true); return; }
-  $("#gpkBtn").disabled = true;
+  const errEl = SEC.v3 ? "#gvErr" : "#gpkErr", btnEl = SEC.v3 ? "#gvPkBtn" : "#gpkBtn";
+  $(errEl).textContent = "";
+  if(!pkOK() || !SEC.opts){ if(SEC.v3) $(errEl).textContent = "This device can't use passkeys. Choose another way."; else startEmailFlow(true); return; }
+  $(btnEl).disabled = true;
   pkRun = new AbortController();
   try{
     let resp;
@@ -873,16 +910,18 @@ async function runPasskey(){
       await wait(900);
       resp = await getPasskey(SEC.opts, pkRun.signal);
     }
-    finishSignIn(await api("second_passkey_verify", { challenge_id: SEC.cid, response: resp }));
-  }catch(e){ $("#gpkErr").textContent = pkErr(e); }
-  finally{ pkRun = null; $("#gpkBtn").disabled = false; }
+    if(SEC.v3) afterVerify(await api("second_passkey_verify", { challenge_id: SEC.cid, response: resp, remember: $("#gvRemember").checked, label: deviceLabel() }));
+    else finishSignIn(await api("second_passkey_verify", { challenge_id: SEC.cid, response: resp }));
+  }catch(e){ $(errEl).textContent = pkErr(e); }
+  finally{ pkRun = null; $(btnEl).disabled = false; }
 }
 $("#gpkBtn").addEventListener("click", runPasskey);
 $("#gpkEmail").addEventListener("click", ()=> startEmailFlow(false));
-const backToSignIn = ()=>{ if(pkRun) pkRun.abort(); SEC.cid = ""; SEC.opts = null; SEC.regOpts = null; $("#gpw").value = ""; gateMode("login"); };
+const backToSignIn = ()=>{ if(pkRun) pkRun.abort(); SEC.cid = ""; SEC.opts = null; SEC.regOpts = null; SEC.v3 = false; $("#gpw").value = ""; gateMode("login"); };
 $("#gpkBack").addEventListener("click", backToSignIn);
 $("#geBack").addEventListener("click", backToSignIn);
 $("#gcBack").addEventListener("click", backToSignIn);
+$("#gvBack").addEventListener("click", backToSignIn);
 
 /* ----- step 2, other route: emailed code, then register a passkey on this device */
 function enrolPhase(p){
@@ -932,13 +971,78 @@ $("#geSkip").addEventListener("click", async ()=>{
   try{ finishSignIn(await api("second_finish_without_passkey", { challenge_id: SEC.cid })); }catch(e){ $("#geErr").textContent = e.message; }
 });
 
+/* ----- remembered device: after a second step with the "remember this device" tick the server hands back a secret that this browser keeps for 24 hours.
+         It only skips the second step. The password is typed and checked at every sign-in. */
+const TRUST_LS = "bhb_trust_v1";
+function trustRead(){ try{ return JSON.parse(localStorage.getItem(TRUST_LS) || "{}") || {}; }catch(e){ return {}; } }
+function trustGet(email){ const t = trustRead()[String(email || "").toLowerCase()]; return t && t.until > Date.now() ? t.token : ""; }
+function trustSave(email, token, until){
+  try{ const m = trustRead(); m[String(email).toLowerCase()] = { token, until: new Date(until).getTime() }; for(const k of Object.keys(m)) if(!(m[k].until > Date.now())) delete m[k]; localStorage.setItem(TRUST_LS, JSON.stringify(m)); }catch(e){}
+}
+function trustDrop(email){ try{ const m = trustRead(); delete m[String(email || "").toLowerCase()]; localStorage.setItem(TRUST_LS, JSON.stringify(m)); }catch(e){} }
+function afterVerify(d){ if(d.device_token) trustSave(SEC.email, d.device_token, d.device_until); finishSignIn(d); }
+
+/* ----- step 2: choose how to confirm it's you (passkey, authenticator app, emailed code) */
+const GV_LABELS = { pk:"Passkey", totp:"Authenticator app", email:"Email code" };
+function setupVerify(d){
+  SEC.v3 = true; SEC.cid = d.challenge_id; SEC.hint = d.email_hint || ""; SEC.opts = d.options || null; SEC.emailSent = false;
+  const m = d.methods || {};
+  SEC.methods = { pk: !!m.passkey && pkOK() && !!SEC.opts, totp: !!m.totp, email: m.email !== false };
+  const avail = Object.keys(GV_LABELS).filter(k => SEC.methods[k]);
+  $("#gvTabs").innerHTML = avail.length > 1 ? avail.map(k => `<button type="button" class="gvtab" data-m="${k}">${GV_LABELS[k]}</button>`).join("") : "";
+  $$("#gvTabs .gvtab").forEach(b => b.addEventListener("click", () => gvShow(b.dataset.m)));
+  $("#gvIntro").textContent = avail.length > 1 ? "Choose how you want to confirm it's you." : "";
+  $("#gvRemember").checked = false;
+  $("#gvEmailText").textContent = `We'll email a 6-digit code to ${SEC.hint}.`;
+  $("#gvEmailSendRow").hidden = false; $("#gvEmailCodeRow").hidden = true; $("#gvEmailCode").value = ""; $("#gvTotpCode").value = "";
+  let last = ""; try{ last = localStorage.getItem("bhb_2fa_pref") || ""; }catch(e){}
+  gateMode("verify");
+  gvShow(avail.includes(last) ? last : avail[0]);
+}
+function gvShow(m){
+  SEC.method = m; $("#gvErr").textContent = ""; $("#gvMsg").textContent = "";
+  for(const k of ["pk", "totp", "email"]) $("#gv_" + k).hidden = k !== m;
+  $$("#gvTabs .gvtab").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  try{ localStorage.setItem("bhb_2fa_pref", m); }catch(e){}
+  if(m === "pk") runPasskey(); else if(m === "totp") $("#gvTotpCode").focus();
+}
+$("#gvPkBtn").addEventListener("click", runPasskey);
+async function gvTotp(){
+  const code = $("#gvTotpCode").value.trim(); $("#gvErr").textContent = "";
+  if(code.replace(/\D/g, "").length !== 6){ $("#gvErr").textContent = "Enter the 6-digit code from your authenticator app."; return; }
+  $("#gvTotpBtn").disabled = true;
+  try{ afterVerify(await api("second_totp_verify", { challenge_id: SEC.cid, code, remember: $("#gvRemember").checked, label: deviceLabel() })); }
+  catch(e){ $("#gvErr").textContent = e.message; $("#gvTotpCode").select(); }
+  finally{ $("#gvTotpBtn").disabled = false; }
+}
+$("#gvTotpBtn").addEventListener("click", gvTotp);
+$("#gvTotpCode").addEventListener("keydown", e => { if(e.key === "Enter") gvTotp(); });
+async function gvEmailSend(){
+  $("#gvErr").textContent = ""; $("#gvMsg").textContent = ""; $("#gvEmailSend").disabled = true; $("#gvEmailAgain").style.pointerEvents = "none";
+  try{ const d = await api("second_send_code", { challenge_id: SEC.cid }); $("#gvMsg").textContent = `Code sent to ${d.sent_to}. It works for 10 minutes.`; $("#gvEmailSendRow").hidden = true; $("#gvEmailCodeRow").hidden = false; SEC.emailSent = true; $("#gvEmailCode").focus(); }
+  catch(e){ $("#gvErr").textContent = e.message; }
+  finally{ $("#gvEmailSend").disabled = false; $("#gvEmailAgain").style.pointerEvents = ""; }
+}
+$("#gvEmailSend").addEventListener("click", gvEmailSend);
+$("#gvEmailAgain").addEventListener("click", gvEmailSend);
+async function gvEmailCheck(){
+  const code = $("#gvEmailCode").value.trim(); $("#gvErr").textContent = "";
+  if(code.replace(/\D/g, "").length !== 6){ $("#gvErr").textContent = "Enter the 6-digit code from the email."; return; }
+  $("#gvEmailBtn").disabled = true;
+  try{ afterVerify(await api("second_email_verify", { challenge_id: SEC.cid, code, remember: $("#gvRemember").checked, label: deviceLabel() })); }
+  catch(e){ $("#gvErr").textContent = e.message; }
+  finally{ $("#gvEmailBtn").disabled = false; }
+}
+$("#gvEmailBtn").addEventListener("click", gvEmailCheck);
+$("#gvEmailCode").addEventListener("keydown", e => { if(e.key === "Enter") gvEmailCheck(); });
+
 /* ----- the password is out of date: choose a new one, then on to step 2 */
 async function submitExpired(){
   const pw = $("#gcPw").value, pw2 = $("#gcPw2").value; $("#gcErr").textContent = "";
   if(pw.length < 8){ $("#gcErr").textContent = "Password needs to be at least 8 characters."; return; }
   if(pw !== pw2){ $("#gcErr").textContent = "Passwords don't match."; return; }
   $("#gcBtn").disabled = true;
-  try{ const d = await api("change_expired_password", { email: SEC.email, password: SEC.password, new_password: pw }); SEC.password = pw; handleLoginReply(d); }
+  try{ const d = await api("change_expired_password", { email: SEC.email, password: SEC.password, new_password: pw, client_v: 3 }); SEC.password = pw; handleLoginReply(d); }
   catch(e){ $("#gcErr").textContent = e.message; }
   finally{ $("#gcBtn").disabled = false; }
 }
@@ -1085,19 +1189,27 @@ async function openSecurity(){
   $("#secPop").hidden = false; $("#secBody").innerHTML = "<p>Loading…</p>";
   let list = [];
   try{ list = (await api("passkey_list")).passkeys || []; }catch(e){ $("#secBody").innerHTML = `<p>${esc(e.message)}</p>`; return; }
+  let ts = { enabled:false, devices:0 }; try{ ts = await api("totp_status"); }catch(e){}
   const when = t => t ? new Date(t).toLocaleDateString("en-GB") : "never";
   $("#secBody").innerHTML = `
     <h3 style="font-size:16px;margin:0 0 6px">Passkeys</h3>
-    <p style="font-size:13px;color:var(--sage-70);margin:0 0 10px">A passkey is your fingerprint, face or screen lock on a phone or computer. You use it after your password every time you sign in.</p>
+    <p style="font-size:13px;color:var(--sage-70);margin:0 0 10px">A passkey is your fingerprint, face or screen lock on a phone or computer. It is one way to confirm it's you after your password.</p>
     ${list.length ? list.map(k => `<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--mist)"><div style="flex:1"><b>${esc(k.label || "Passkey")}</b><div style="font-size:12px;color:var(--sage-70)">Added ${when(k.created_at)} · last used ${when(k.last_used_at)}</div></div><button class="btn ghost secRm" data-id="${k.id}" style="padding:5px 10px;font-size:12px">Remove</button></div>`).join("") : `<p style="font-size:13px">No passkeys yet.</p>`}
     <div style="margin:10px 0 18px">${pkOK() ? `<button class="btn" id="secAdd">Add a passkey on this device</button>` : `<span style="font-size:13px;color:var(--sage-70)">This device can't make passkeys.</span>`}</div>
+    <h3 style="font-size:16px;margin:0 0 6px">Authenticator app</h3>
+    <p style="font-size:13px;color:var(--sage-70);margin:0 0 10px">An app on your phone (Microsoft Authenticator, Google Authenticator, Authy, 1Password) that shows a new 6-digit code every 30 seconds. You can use it instead of a passkey or an emailed code when you sign in.</p>
+    <div style="margin:10px 0 6px">${ts.enabled ? `<span style="font-size:13px">Set up on your account.</span> <button class="btn" id="secTotpRm" style="margin-left:8px">Remove</button>` : `<button class="btn" id="secTotpAdd">Set up an authenticator app</button>`}</div>
+    <div id="secTotpBox" style="margin:0 0 18px"></div>
+    <h3 style="font-size:16px;margin:0 0 6px">Remembered devices</h3>
+    <p style="font-size:13px;color:var(--sage-70);margin:0 0 10px">If you tick "Remember this device for 24 hours" when you sign in, that device skips the extra step for 24 hours. Your password is still needed every time. ${ts.devices ? `${ts.devices} remembered right now.` : "None right now."}</p>
+    <div style="margin:10px 0 18px">${ts.devices ? `<button class="btn" id="secForget">Forget all my remembered devices</button>` : ""}</div>
     <h3 style="font-size:16px;margin:0 0 6px">Change password</h3>
     <input id="secCur" type="password" placeholder="Current password" autocomplete="current-password" style="width:100%;margin:4px 0;padding:10px;border:1px solid var(--mist);border-radius:8px">
     <input id="secNew" type="password" placeholder="New password (at least 8 characters)" autocomplete="new-password" style="width:100%;margin:4px 0;padding:10px;border:1px solid var(--mist);border-radius:8px">
     <input id="secNew2" type="password" placeholder="Confirm new password" autocomplete="new-password" style="width:100%;margin:4px 0;padding:10px;border:1px solid var(--mist);border-radius:8px">
     <div style="margin:8px 0 14px"><button class="btn" id="secPw">Change password</button></div>
     <div class="gateerr" id="secErr"></div>
-    <p style="font-size:12px;color:var(--sage-70);margin:6px 0 14px">For safety the portal signs you out after ${IDLE.min || 20} minutes without use, and asks for a new password every 90 days.</p>`;
+    <p style="font-size:12px;color:var(--sage-70);margin:6px 0 14px">For safety the portal signs you out after ${IDLE.min || 60} minutes without use (your password is needed again after that), and asks for a new password every 90 days.</p>`;
   $$("#secBody .secRm").forEach(b => b.addEventListener("click", async ()=>{
     b.disabled = true; try{ await api("passkey_remove", { id: b.dataset.id }); toast("Passkey removed."); openSecurity(); }catch(e){ toast(e.message, true); b.disabled = false; }
   }));
@@ -1109,6 +1221,35 @@ async function openSecurity(){
       await api("passkey_add_verify", { challenge_id: o.challenge_id, response: resp, label: deviceLabel() });
       toast("Passkey added."); openSecurity();
     }catch(e){ $("#secErr").textContent = pkErr(e); add.disabled = false; }
+  });
+  const loadQR = () => window.QRCode ? Promise.resolve() : new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  const tadd = $("#secTotpAdd"); if(tadd) tadd.addEventListener("click", async ()=>{
+    $("#secErr").textContent = ""; tadd.disabled = true;
+    try{
+      const o = await api("totp_begin");
+      $("#secTotpBox").innerHTML = `<p style="font-size:13px;margin:0 0 8px">1. In your authenticator app choose <b>Add account</b> and scan this code.</p><div id="secQR" style="background:#fff;padding:10px;display:inline-block;border-radius:8px"></div>
+        <p style="font-size:13px;margin:10px 0 4px">No camera? On this phone <a href="${esc(o.uri)}">tap here to open your app</a>, or type this key in by hand:</p>
+        <p style="font-family:monospace;font-size:14px;letter-spacing:1px;word-break:break-all;margin:0 0 10px">${esc(o.secret)}</p>
+        <p style="font-size:13px;margin:0 0 4px">2. Type the 6-digit code the app now shows.</p>
+        <input id="secTotpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" style="width:160px;padding:10px;border:1px solid var(--mist);border-radius:8px"> <button class="btn" id="secTotpOk">Finish set-up</button>`;
+      loadQR().then(() => { try{ new QRCode($("#secQR"), { text:o.uri, width:180, height:180, colorDark:"#000000", colorLight:"#ffffff", correctLevel:QRCode.CorrectLevel.M }); }catch(e){ $("#secQR").textContent = ""; } }).catch(() => { $("#secQR").remove(); });
+      $("#secTotpOk").addEventListener("click", async ()=>{
+        $("#secErr").textContent = ""; $("#secTotpOk").disabled = true;
+        try{ await api("totp_confirm", { code: $("#secTotpCode").value.trim() }); toast("Authenticator app set up."); openSecurity(); }
+        catch(e){ $("#secErr").textContent = e.message; $("#secTotpOk").disabled = false; }
+      });
+    }catch(e){ $("#secErr").textContent = e.message; tadd.disabled = false; }
+  });
+  const trm = $("#secTotpRm"); if(trm) trm.addEventListener("click", ()=>{
+    $("#secTotpBox").innerHTML = `<p style="font-size:13px;margin:0 0 6px">Type your password to remove the authenticator app.</p><input id="secTotpPw" type="password" autocomplete="current-password" placeholder="Your password" style="width:220px;padding:10px;border:1px solid var(--mist);border-radius:8px"> <button class="btn" id="secTotpRmOk">Remove</button>`;
+    $("#secTotpRmOk").addEventListener("click", async ()=>{
+      $("#secErr").textContent = ""; $("#secTotpRmOk").disabled = true;
+      try{ await api("totp_remove", { password: $("#secTotpPw").value }); toast("Authenticator app removed."); openSecurity(); }
+      catch(e){ $("#secErr").textContent = e.message; $("#secTotpRmOk").disabled = false; }
+    });
+  });
+  const fg = $("#secForget"); if(fg) fg.addEventListener("click", async ()=>{
+    fg.disabled = true; try{ await api("trusted_forget"); trustDrop(S.user && S.user.email); toast("Remembered devices forgotten."); openSecurity(); }catch(e){ toast(e.message, true); fg.disabled = false; }
   });
   $("#secPw").addEventListener("click", async ()=>{
     const cur = $("#secCur").value, n1 = $("#secNew").value, n2 = $("#secNew2").value; $("#secErr").textContent = "";
@@ -2070,7 +2211,7 @@ function renderUsersTable(){
     $$("#usersTable .pkreset").forEach(b => b.addEventListener("click", async ev => {
       ev.stopPropagation();
       const u = S.users.find(x => x.id === b.dataset.id);
-      if(!confirm(`Remove all of ${u ? u.display_name : "this person"}'s passkeys? Their next sign-in will ask for an emailed code and set up a new one.`)) return;
+      if(!confirm(`Remove all of ${u ? u.display_name : "this person"}'s passkeys, authenticator app and remembered devices? Their next sign-in will use an emailed code.`)) return;
       b.disabled = true;
       try { await api("reset_passkeys", { id: b.dataset.id }); toast("Passkeys removed."); loadUsers(); }
       catch(e){ toast(e.message, true); b.disabled = false; }
