@@ -265,7 +265,7 @@ export function compareXero(calc, xero) {
     if (Math.abs(tips.amount - r.tips) > 0.011) diffs.push({ what: "Tips", mine: r.tips.toFixed(2), xero: tips.amount.toFixed(2) });
     for (const l of r.lines) {
       if (["sick", "ta", "wedding", "wb", "monthly", "manual"].includes(l.kind) && num(l.amount) > 0) {
-        const re = l.kind === "sick" ? /sick pay/i : l.kind === "ta" ? /trip ?advisor/i : l.kind === "wedding" ? new RegExp("^" + l.item.replace(/[^a-z ]/gi, ".") + "$", "i") : l.kind === "wb" ? /bonus/i : l.kind === "monthly" ? /salary adjustment/i : new RegExp(l.item.replace(/[^a-z0-9 ]/gi, "."), "i");
+        const re = l.kind === "sick" ? /sick pay/i : l.kind === "ta" ? /trip ?advisor/i : l.kind === "wedding" ? new RegExp("^" + l.item.replace(/[^a-z ]/gi, ".") + "$", "i") : l.kind === "wb" ? /show-?round|weddings? and events/i : l.kind === "monthly" ? /salary adjustment/i : new RegExp(l.item.replace(/[^a-z0-9 ]/gi, "."), "i");
         const x = sumItem(p, re);
         const xv = l.kind === "wedding" ? x.hours * num(l.rate || 1) : x.amount;
         if (Math.abs(xv - num(l.amount)) > 0.011) diffs.push({ what: l.item, mine: num(l.amount).toFixed(2), xero: xv.toFixed(2) });
