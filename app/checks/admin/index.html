@@ -229,7 +229,7 @@
 <div id="toast"></div>
 <div id="printarea"></div>
 
-<script src="../shared.js?v=20261203b"></script>
+<script src="../shared.js?v=20261203c"></script>
 <script>
 "use strict";
 var ST = { templates:[], items:[], runs:[], accidents:[], docs:[], tab:"dashboard" };
@@ -1025,6 +1025,7 @@ function tplPanel(t, items, secs){
       '<label>Due by<input data-d="due_time" type="time" value="'+escA(hhmm(t.due_time))+'" style="min-width:110px"></label>' +
       '<label>Shows from (daily only)<input data-d="visible_from" type="time" value="'+escA(hhmm(t.visible_from))+'" style="min-width:110px"></label>' +
       '<label>Can be done late for (hours)<input data-d="late_cutoff_hours" type="number" min="0" max="720" value="'+escA(t.late_cutoff_hours==null?12:t.late_cutoff_hours)+'" style="min-width:90px;width:90px"></label>' +
+      '<label title="Adds a button to the checklist, e.g. No function today, that records it as done with nothing to check. Leave empty for no button.">Nothing-to-check button<input data-d="skip_label" value="'+escA(t.skip_label||"")+'" placeholder="e.g. No function today" style="min-width:200px"></label>' +
     '</div>' +
     '<div class="muted" style="margin:2px 0 10px">Days it runs (daily checklists; tick none for every day): <span style="color:#141414">'+dowBoxes+'</span></div>' +
     '<div class="addbar"><button class="primary" data-act="saveDetails">Save details</button><button data-act="dup">Duplicate</button><button data-act="toggle">'+(t.active?"Deactivate":"Activate")+'</button><button class="del" data-act="del">Delete checklist</button></div>';
@@ -1046,7 +1047,7 @@ function tplPanel(t, items, secs){
     var days = []; Array.prototype.forEach.call(p.querySelectorAll("[data-dow]"), function(c){ if(c.checked) days.push(+c.getAttribute("data-dow")); });
     var lh = parseFloat(val("late_cutoff_hours")); if(isNaN(lh) || lh < 0) lh = 12;
     var body = { name:nm, category:val("category"), area:val("area").trim()||"General", department:val("department").trim()||null, frequency:val("frequency"),
-      due_time: (val("due_time")||"18:00")+":00", visible_from: val("visible_from") ? val("visible_from")+":00" : null, late_cutoff_hours: lh,
+      due_time: (val("due_time")||"18:00")+":00", visible_from: val("visible_from") ? val("visible_from")+":00" : null, late_cutoff_hours: lh, skip_label: val("skip_label").trim() || null,
       weekdays: (val("frequency")==="daily" && days.length && days.length<7) ? days : null };
     sb("checklist_templates?id=eq."+t.id, {method:"PATCH", prefer:"return=minimal", body:body}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
   };
@@ -1060,8 +1061,21 @@ function tplPanel(t, items, secs){
   secs.forEach(function(s, i){
     var row = document.createElement("div"); row.className = "itemrow";
     var cnt = items.filter(function(it){ return it.section_id===s.id; }).length;
-    row.innerHTML = '<input data-f="name" value="'+escA(s.name)+'" style="min-width:220px"><span class="muted">'+cnt+' question'+(cnt===1?"":"s")+'</span><button data-act="up"'+(i===0?" disabled":"")+'>↑</button><button data-act="down"'+(i===secs.length-1?" disabled":"")+'>↓</button><button data-act="save">Save</button><button class="del" data-act="del">Delete</button>';
-    row.querySelector('[data-act=save]').onclick = function(){ var n = row.querySelector('[data-f=name]').value.trim(); if(!n){ toast("Enter a name"); return; } sb("checklist_sections?id=eq."+s.id, {method:"PATCH", prefer:"return=minimal", body:{name:n}}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); }); };
+    var schedHtml = "";
+    if(t.frequency==="daily"){
+      schedHtml += '<span class="muted" style="-webkit-flex:1 1 100%;flex:1 1 100%">Only on: ' + DOWS.map(function(d){ return '<label style="margin-right:8px;white-space:nowrap;color:#141414"><input type="checkbox" data-swd="'+d[0]+'"'+((s.weekdays||[]).indexOf(d[0])>=0?" checked":"")+'> '+d[1]+'</label>'; }).join("") + ' (none ticked = every day)</span>';
+    }
+    if(t.frequency==="daily" || t.frequency==="weekly"){
+      schedHtml += '<span class="muted" style="-webkit-flex:1 1 100%;flex:1 1 100%">Only in week of the month: ' + [1,2,3,4,5].map(function(n){ return '<label style="margin-right:8px;white-space:nowrap;color:#141414"><input type="checkbox" data-smw="'+n+'"'+((s.month_weeks||[]).indexOf(n)>=0?" checked":"")+'> '+n+'</label>'; }).join("") + ' (none ticked = every week; week 1 = days 1 to 7' + (t.frequency==="weekly" ? ', counted by the week\'s Thursday' : '') + ')</span>';
+    }
+    row.innerHTML = '<input data-f="name" value="'+escA(s.name)+'" style="min-width:220px"><span class="muted">'+cnt+' question'+(cnt===1?"":"s")+'</span><button data-act="up"'+(i===0?" disabled":"")+'>↑</button><button data-act="down"'+(i===secs.length-1?" disabled":"")+'>↓</button><button data-act="save">Save</button><button class="del" data-act="del">Delete</button>' + schedHtml;
+    row.querySelector('[data-act=save]').onclick = function(){
+      var n = row.querySelector('[data-f=name]').value.trim(); if(!n){ toast("Enter a name"); return; }
+      var wd = [], mw = [];
+      Array.prototype.forEach.call(row.querySelectorAll("[data-swd]"), function(c){ if(c.checked) wd.push(+c.getAttribute("data-swd")); });
+      Array.prototype.forEach.call(row.querySelectorAll("[data-smw]"), function(c){ if(c.checked) mw.push(+c.getAttribute("data-smw")); });
+      sb("checklist_sections?id=eq."+s.id, {method:"PATCH", prefer:"return=minimal", body:{name:n, weekdays:(wd.length && wd.length<7)?wd:null, month_weeks:(mw.length && mw.length<5)?mw:null}}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
+    };
     row.querySelector('[data-act=del]').onclick = function(){ if(!confirm('Delete the section "'+s.name+'"? Its '+cnt+' question(s) stay, with no section.')) return; sb("checklist_sections?id=eq."+s.id, {method:"DELETE"}).then(function(){ toast("Deleted"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); }); };
     row.querySelector('[data-act=up]').onclick = function(){ swapSort("checklist_sections", s, secs[i-1]); };
     row.querySelector('[data-act=down]').onclick = function(){ swapSort("checklist_sections", s, secs[i+1]); };
@@ -1154,7 +1168,7 @@ function addTemplate(){
 function copyTemplateInto(body, src){
   return sb("checklist_templates", {method:"POST", prefer:"return=representation", body:[body]}).then(function(r){
     var nt = r[0], secs = sectionsFor(src.id), items = itemsFor(src.id);
-    var secRows = secs.map(function(s){ return {template_id:nt.id, name:s.name, sort_order:s.sort_order}; });
+    var secRows = secs.map(function(s){ return {template_id:nt.id, name:s.name, sort_order:s.sort_order, weekdays:s.weekdays||null, month_weeks:s.month_weeks||null}; });
     var p = secRows.length ? sb("checklist_sections", {method:"POST", prefer:"return=representation", body:secRows}) : Promise.resolve([]);
     return p.then(function(newSecs){
       var map = {}; secs.forEach(function(s, i){ if(newSecs[i]) map[s.id] = newSecs[i].id; });
@@ -1166,7 +1180,7 @@ function copyTemplateInto(body, src){
 }
 function duplicateTemplate(t, name){
   var maxSort = ST.templates.reduce(function(m,x){return Math.max(m,x.sort_order||0);},0);
-  copyTemplateInto({ name:name, category:t.category, area:t.area, department:t.department||null, frequency:t.frequency, due_time:t.due_time, visible_from:t.visible_from||null, weekdays:t.weekdays||null, late_cutoff_hours:t.late_cutoff_hours, sort_order:maxSort+1 }, t)
+  copyTemplateInto({ name:name, category:t.category, area:t.area, department:t.department||null, frequency:t.frequency, due_time:t.due_time, visible_from:t.visible_from||null, weekdays:t.weekdays||null, late_cutoff_hours:t.late_cutoff_hours, skip_label:t.skip_label||null, sort_order:maxSort+1 }, t)
     .then(function(nt){ MG.open = nt.id; toast("Duplicated, not live yet"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
 }
 function setLive(t, on){

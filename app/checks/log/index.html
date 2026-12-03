@@ -84,6 +84,11 @@
   .sigwrap label{display:block;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#5c6b52;font-weight:700;margin-bottom:8px}
   canvas.sig{width:100%;height:140px;background:#f7f6f1;border:1px dashed rgba(26,26,26,.3);border-radius:8px;display:block;touch-action:none}
   .sigclear{margin-top:8px;font-size:12px;color:#96402f;font-weight:700}
+  .autoid{margin-bottom:8px}
+  .autoid div{display:block;padding:6px 0;border-bottom:1px solid rgba(26,26,26,.08);font-size:15px}
+  .autoid span{display:inline-block;width:120px;font-size:12px;color:rgba(0,0,0,.5)}
+  .skipbox{background:#fff;border:1px solid rgba(26,26,26,.14);border-radius:12px;padding:14px;margin-bottom:16px}
+  .skipbox .help{margin-top:8px}
 
   #toast{position:fixed;left:50%;bottom:24px;-webkit-transform:translateX(-50%);transform:translateX(-50%);background:#141414;color:#fff;
     padding:10px 18px;border-radius:22px;font-size:14px;opacity:0;-webkit-transition:opacity .2s;transition:opacity .2s;pointer-events:none;z-index:50;max-width:88%;text-align:center}
@@ -181,7 +186,7 @@
 
 <div id="toast"></div>
 
-<script src="../shared.js?v=20261203b"></script>
+<script src="../shared.js?v=20261203c"></script>
 <script>
 "use strict";
 var S = { templates: [], items: {}, sections: {}, reopens: [], extras: [], runsByKey: {}, name: "" };
@@ -248,6 +253,10 @@ function loadAll(){
       S.reopens.forEach(function(x){ if(x.template_id===t.id && x.period_key===prevKey && new Date(x.reopened_until) > grace) grace = new Date(x.reopened_until); });
       var prevOn = runsOnDay(t, refDateFromKey(t.frequency, prevKey));
       var curOn = runsOnDay(t, now);
+      /* A checklist that went live after a period's due time does not offer that period (same rule as the dashboard) */
+      var base = t.live_since ? new Date(t.live_since) : null;
+      if(base && p.previous.due < base) prevOn = false;
+      if(base && p.current.due < base) curOn = false;
       t._opensAt = null;
       /* Still within the late-submission grace window for the last period, and it was never
          completed: keep offering that period instead of silently replacing it with the new one. */
@@ -323,6 +332,9 @@ function openFill(templateId, key, due){
   $("fillTitle").textContent = t.name;
   var items = S.items[t.id] || [];
   var groups = [], byId = {};
+  /* sections that only apply on some weekdays / weeks of the month are left out on the other days */
+  var refDate = refDateFromKey(t.frequency, FILL.period);
+  items = items.filter(function(it){ return !it.section_id || sectionApplies(t, S.sections[it.section_id], refDate); });
   items.forEach(function(it){
     var sid = it.section_id || "";
     if(!byId.hasOwnProperty("k"+sid)){ byId["k"+sid] = { sec: S.sections[sid] || null, items: [] }; groups.push(byId["k"+sid]); }
@@ -330,6 +342,7 @@ function openFill(templateId, key, due){
   });
   var showHeads = groups.length > 1;
   var html = '';
+  if(t.skip_label) html += '<div class="skipbox"><button class="btn out" id="skipBtn" type="button">' + esc(t.skip_label) + '</button><div class="help">Tap this if there is nothing to check today. It is recorded as done, with your name and the time.</div></div>';
   groups.forEach(function(g, gi){
     if(showHeads) html += '<h2 class="cat sec" data-sec="' + gi + '">' + esc(g.sec ? g.sec.name : "Other") + '<span data-cnt="' + gi + '">0 of ' + g.items.length + '</span></h2>';
     g.items.forEach(function(it){
@@ -343,12 +356,14 @@ function openFill(templateId, key, due){
   html += '<div class="q"><div class="prompt">Additional notes</div><textarea id="fillNotes" placeholder="Anything else to record (optional)"></textarea></div>';
   var late = new Date() > FILL.due;
   html += '<div class="q' + (late ? '' : ' hidden') + '" id="lateBox"><div class="prompt">Why is this being done late?</div><div class="help">Required, so the manager can see what happened.</div><textarea id="lateReason" placeholder="e.g. short staffed, event running over"></textarea></div>';
-  html += '<div class="sigwrap"><label>Sign off</label><canvas id="sigPad" class="sig"></canvas><button class="sigclear" id="sigClear" type="button">Clear signature</button></div>';
+  html += '<div class="sigwrap"><label>Sign off</label><div class="autoid"><div><span>Name</span><b>' + esc(S.name) + '</b></div><div><span>Date and time</span><b id="autoTime"></b></div></div><div class="help" style="margin:0 0 10px">Your name and the time are recorded automatically when you submit. Just sign below.</div><canvas id="sigPad" class="sig"></canvas><button class="sigclear" id="sigClear" type="button">Clear signature</button></div>';
   html += '<button class="btn" id="fillSubmit">Submit checklist</button>';
   $("fillBody").innerHTML = html;
+  tickAutoTime();
   setupSig();
   wireInputs();
   $("fillSubmit").onclick = submitFill;
+  if($("skipBtn")) $("skipBtn").onclick = submitSkip;
   show("fill");
   $("fillBody").scrollTop = 0;
 }
@@ -451,6 +466,27 @@ function setupSig(){
   c.addEventListener("mousedown", start); c.addEventListener("mousemove", move); window.addEventListener("mouseup", end);
   c.addEventListener("touchstart", start, {passive:false}); c.addEventListener("touchmove", move, {passive:false}); c.addEventListener("touchend", end);
   $("sigClear").onclick = function(){ sigCtx.clearRect(0,0,c.width,c.height); sigHas = false; };
+}
+/* the date and time shown at sign-off keep ticking while the checklist is open */
+var autoTimer = null;
+function tickAutoTime(){
+  if(autoTimer){ clearTimeout(autoTimer); autoTimer = null; }
+  var el = $("autoTime");
+  if(!el) return;
+  el.textContent = fmtDT(new Date());
+  autoTimer = setTimeout(tickAutoTime, 20000);
+}
+/* "No function today" style button: records the checklist as done with nothing to check */
+function submitSkip(){
+  var t = FILL.template;
+  if(!confirm(t.skip_label + "?\n\nThis records the checklist as done with nothing to check.")) return;
+  var btn = $("skipBtn"); btn.disabled = true;
+  var run = { id: uid(), template_id: t.id, period_key: FILL.period, due_at: FILL.due.toISOString(), status: "completed",
+    completed_by: S.name, completed_at: new Date().toISOString(), signature_url: null, notes: t.skip_label,
+    late_reason: null, score_pct: null, fail_count: 0, na_count: 0 };
+  sb("checklist_runs", { method:"POST", prefer:"return=minimal", body:[run] }).then(function(){
+    toast("Recorded: " + t.skip_label); show("home"); loadAll();
+  }).catch(function(e){ btn.disabled = false; toast("Could not save: " + e.message); });
 }
 function ymdStr(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
 function actionDue(priority, from){ var d = new Date((from||new Date()).getTime()); d.setDate(d.getDate() + (priority<=2 ? 1 : (priority===3 ? 7 : 14))); return ymdStr(d); }

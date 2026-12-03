@@ -169,6 +169,28 @@ function refDateFromKey(freq, key) {
   return new Date(+String(key).slice(0, 4), 0, 1);
 }
 
+/* ---- sections that only apply on certain weekdays / weeks of the month (added 3 Dec 2026) ---- */
+/* Week of the month, 1 to 5: days 1-7 are week 1, 8-14 week 2, and so on. */
+function weekOfMonth(d){ return Math.ceil(d.getDate() / 7); }
+/* Does section s apply to the period being filled in? ref is a date inside the period (refDateFromKey).
+   s.weekdays (ISO 1-7) is used by daily checklists; s.month_weeks (1-5) by daily and weekly ones.
+   A weekly period counts as the month of its Thursday, so each month has exactly one "week 1". */
+function sectionApplies(t, s, ref){
+  if(!s) return true;
+  var wd = s.weekdays && s.weekdays.length ? s.weekdays : null;
+  var mw = s.month_weeks && s.month_weeks.length ? s.month_weeks : null;
+  if(!wd && !mw) return true;
+  if(t.frequency !== "daily" && t.frequency !== "weekly") return true;
+  var d = ref;
+  if(t.frequency === "weekly"){
+    d = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + (4 - isoDow(ref)));
+    wd = null;
+  }
+  if(wd && wd.indexOf(isoDow(d)) < 0) return false;
+  if(mw && mw.indexOf(weekOfMonth(d)) < 0) return false;
+  return true;
+}
+
 /* A date guaranteed to fall in the period immediately before the one containing d. */
 function previousPeriodRefDate(freq, d) {
   d = new Date(d || new Date());
