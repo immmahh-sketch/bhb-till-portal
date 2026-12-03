@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approve payroll — Black Horse Beamish</title>
+<meta name="robots" content="noindex,nofollow">
+<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;600;700&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{--sage:#4D604F;--sage-70:#7B887C;--sage-10:#EDEFED;--bone:#F8F8F8;--mist:#E7E7E7;--ink:#262626;--att:#F7F0E4;--attb:#e3d3b2;--good:#4F6B4F;--goodbg:#EDF2ED;--alert:#8C4A3F;--alertbg:#F6EAE8;--display:"Orpheus Pro","Cormorant Garamond",Georgia,serif;--body:Raleway,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--sage);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;font-family:var(--body);color:var(--ink);font-style:normal}
+.card{background:#fff;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.2);width:100%;max-width:520px;padding:28px 26px}
+h1{font-family:var(--display);font-weight:600;color:var(--sage);font-size:27px;margin:0 0 4px}.sub{color:var(--sage-70);font-size:13px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse;margin:8px 0 14px}td{padding:7px 0;border-bottom:1px solid var(--mist);font-size:15px}td:last-child{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.note{background:var(--att);border:1px solid var(--attb);border-radius:8px;padding:10px 12px;font-size:13px;margin:10px 0}
+.msg{border-radius:8px;padding:12px 14px;font-size:14px;margin:12px 0}.good{background:var(--goodbg);color:var(--good)}.bad{background:var(--alertbg);color:var(--alert)}
+button{width:100%;background:var(--sage);color:#fff;border:0;border-radius:8px;padding:15px;font:700 15px var(--body);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}button:disabled{opacity:.5}
+.small{font-size:12px;color:var(--sage-70);margin-top:10px}
+</style></head>
+<body><div class="card" id="c"><h1>Payroll</h1><div class="sub">Loading...</div></div>
+<script>
+var API="https://safcrtrfdzsnftghibot.supabase.co/functions/v1/payroll-api",KEY="sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
+var t=new URLSearchParams(location.search).get("t")||"";
+var $=function(i){return document.getElementById(i)};
+var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
+var gbp=function(n){return "\u00a3"+Math.abs(Number(n)||0).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})};
+var day=function(i){return new Date(i+"T12:00:00Z").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"})};
+function call(a){return fetch(API,{method:"POST",headers:{"content-type":"application/json",apikey:KEY},body:JSON.stringify({action:a,t:t})}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||"Something went wrong.");return j})})}
+function show(d,msg,cls){
+  var s=d.summary||{};
+  $("c").innerHTML='<h1>Approve payroll</h1><div class="sub">Week ending '+esc(s.week_end?day(s.week_end):"")+'</div>'+
+  (s.week_end?'<table><tr><td>Pay day</td><td>'+esc(day(s.pay_day))+'</td></tr><tr><td>Payments</td><td>'+esc(s.payments)+' people</td></tr><tr><td>Bank file total</td><td>'+gbp(s.bank_total)+'</td></tr><tr><td>Xero net pay</td><td>'+gbp(s.xero_net)+'</td></tr><tr><td>Tips shared</td><td>'+gbp(s.tips_to_share)+'</td></tr></table>':'')+
+  ((s.warnings&&s.warnings.length)?'<div class="note"><b>Check:</b><br>'+s.warnings.map(esc).join("<br>")+'</div>':'')+
+  (msg?'<div class="msg '+cls+'">'+esc(msg)+'</div>':'')+
+  (d.status==="pending"?'<div class="note">Approving lets the payroll run <b>post the pay run in Xero and complete it</b> (payslips are filed and the Full Payment Submission goes to HMRC). The bank CSV is then emailed to you to send on to Richard.</div><button id="go">Approve</button><div class="small">This link works once and expires '+esc(new Date(d.expires_at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/London"}))+'. To stop it, just close this page.</div>':'');
+  var b=$("go");if(b)b.onclick=function(){b.disabled=true;b.textContent="Approving...";call("approval.approve").then(function(x){show(x,"Approved. The payroll run will pick this up, post and complete the pay run in Xero, then email you the CSV.","good")}).catch(function(e){show(d,e.message,"bad")})};
+}
+if(!t){$("c").innerHTML='<h1>Payroll</h1><div class="msg bad">This link is not valid.</div>'}
+else call("approval.view").then(function(d){
+  if(d.status==="approved"||d.status==="posted")show(d,d.status==="posted"?"This pay run has already been posted.":"Already approved. The payroll run will pick it up.","good");
+  else if(d.status!=="pending")show(d,d.status==="expired"?"This approval has expired. Ask for a new email.":"This approval is no longer current. Ask for a new email.","bad");
+  else show(d);
+}).catch(function(e){$("c").innerHTML='<h1>Payroll</h1><div class="msg bad">'+esc(e.message)+'</div>'});
+</script></body></html>
