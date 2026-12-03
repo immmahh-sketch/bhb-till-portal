@@ -147,7 +147,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 .bfpaper .bfwho{width:100%;border-collapse:collapse;font-size:13px} .bfpaper .bfwho td{padding:5px 8px;border-bottom:1px solid #E7E7E7;vertical-align:top} .bfpaper .bfwho td.g{width:24%;color:#7B887C;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
 .bfpaper ul{margin:4px 0 0;padding-left:20px} .bfpaper li{margin:0 0 4px}
 .bfpaper .bfloc{margin:0} .bfpaper .bfloc+.bfloc{break-before:page} .bfpaper h2.bfh{font-size:24px;margin-top:26px} .bfpaper .bfsub{font-family:var(--display);font-size:17px;color:#4D604F;margin:16px 0 6px;break-after:avoid} .bfpaper .nm .need{background:#F4EFD3;color:#3F2F28;padding:0 3px;border-radius:3px}
-.splocname{font-family:var(--display);font-size:20px;color:var(--sage);margin:18px 0 0;padding-top:10px;border-top:2px solid #CCCDB4} .splocname:first-of-type{border-top:0;margin-top:8px;padding-top:0} .spin{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:3px} .spone{display:flex;gap:4px;align-items:center;min-width:0} .spone input{min-width:0;flex:1} .spx{border:1px solid #cfd2c8;background:#fff;color:#7B887C;border-radius:8px;width:30px;height:34px;font-size:18px;line-height:1;cursor:pointer;flex:none} .spx:hover{color:#8a2d2d;border-color:#8a2d2d} .spadd{grid-column:1/-1;justify-self:start;padding:5px 10px;font-size:13px} .spzero{grid-column:1/-1} .spw{margin-top:16px} .spw summary{cursor:pointer;font-size:15px} .spwl{display:block;font-weight:700;font-size:13px;margin:14px 0 4px} .spw textarea{width:100%;padding:8px 10px;border:1px solid #cfd2c8;border-radius:8px;background:#fff;font:inherit;font-size:13px;line-height:1.45;resize:vertical;box-sizing:border-box} .spwr{min-height:4px;margin-top:2px} .spw .linkbtn{background:none;border:0;padding:0;color:var(--sage);text-decoration:underline;cursor:pointer;font:inherit} .bfpaper .nm.none{color:#7B887C;font-weight:400}
+.splocname{font-family:var(--display);font-size:20px;color:var(--sage);margin:18px 0 0;padding-top:10px;border-top:2px solid #CCCDB4} .splocname:first-of-type{border-top:0;margin-top:8px;padding-top:0} .spin{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:3px} .spone{display:flex;gap:4px;align-items:center;min-width:0} .spone input{min-width:0;flex:1} .spx{border:1px solid #cfd2c8;background:#fff;color:#7B887C;border-radius:8px;width:30px;height:34px;font-size:18px;line-height:1;cursor:pointer;flex:none} .spx:hover{color:#8a2d2d;border-color:#8a2d2d} .spadd{grid-column:1/-1;justify-self:start;padding:5px 10px;font-size:13px} .spzero{grid-column:1/-1} .bfpaper .spedit{margin:0 0 8px;border-radius:4px;outline:1px dashed transparent;outline-offset:3px;cursor:text} .bfpaper .spedit:hover{outline-color:#CCCDB4} .bfpaper .spedit.editing{outline:2px solid #C1A51D;background:#FFFDF2;white-space:pre-wrap} .bfpaper .spedit-p{margin:0 0 8px} .bfpaper .role .spedit,.bfpaper .role .spedit-p{margin:0} .bfpaper .spback{margin:2px 0 8px;font-size:12px;color:#7B887C} .bfpaper .linkbtn{background:none;border:0;padding:0;color:#4D604F;text-decoration:underline;cursor:pointer;font:inherit} .bfpaper .nm.none{color:#7B887C;font-weight:400}
 .bfpaper .whoL{margin:0 0 4px;font-size:13px} .bfpaper .loc{color:#7B887C;font-size:12px} .bfpaper .sec{color:#3F2F28;font-weight:600}
 .bfpaper .stage{break-inside:avoid;margin:0 0 12px} .bfpaper .stage h3{color:#4D604F}
 #briefOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px} #briefOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:210mm;margin:0 auto 12px} #briefOv .bfpaper{width:210mm;max-width:100%;margin:0 auto}
@@ -1812,16 +1812,23 @@ function spSections(kind){
     if (!s.length) return '<span class="sec">' + esc(label) + ':</span> ' + SP_NONE;
     return '<span class="sec">' + esc(label) + ':</span> <span class="nm">' + (s.some(Boolean) ? spJoin(s.map(x => x ? esc(x) : '<span class="need">[name needed]</span>')) : '<span class="need">[needed]</span>') + '</span>'; })).join("<br>");
 }
-function spBrief(){
+/** A block of wording. On screen (edit = true) it can be clicked and typed over in place; on paper it is plain. */
+const spInner = key => key.startsWith("w_jour_") || key === "w_gen" ? '<ul>' + spLines(key).map(x => '<li>' + spText(x) + '</li>').join("") + '</ul>' : spText(spW(key));
+const spBack = key => S.sp.names[key] ? '<div class="spback small muted">Changed from the original. <button type="button" class="linkbtn" data-spwreset="' + key + '">Put back the original</button></div>' : "";
+function spBlock(key, edit){
+  if (!edit) return '<div class="spedit-p">' + spInner(key) + '</div>';
+  return '<div class="spedit" contenteditable="plaintext-only" spellcheck="true" data-spw="' + key + '" title="Click to type over this wording">' + spInner(key) + '</div>' + spBack(key);
+}
+function spBrief(edit){
   const rowsFor = loc => '<table class="bfwho"><tbody>' + loc.roles.map(x => { const s = spSlots(loc, x); return '<tr><td class="g">' + esc(x.g) + '</td><td>' + esc(x.title) + '</td><td>' + (!s.length ? SP_NONE : s.some(Boolean) ? '<span class="nm">' + spJoin(s.map(v => v ? esc(v) : '<span class="need">[name needed]</span>')) + '</span>' : '<span class="nm need">[' + esc(x.title) + ' needed]</span>') + '</td></tr>'; }).join("") + '</tbody></table>';
   const who = SP_LOCS.map(loc => '<h3 class="bfsub">' + esc(loc.name) + '</h3>' + rowsFor(loc)).join("");
   const whoLine = title => /^Section leads/i.test(title) ? '<p class="whoL">' + spSections("lead") + '</p>' : /^Service teams/i.test(title) ? '<p class="whoL">' + spSections("team") + '</p>' : '<p class="whoL">' + spTok(title) + '</p>';
-  const duties = SP_DUTIES.map(([t], i) => '<div class="role"><h3>' + esc(t) + '</h3>' + whoLine(t) + '<p>' + spText(spW("w_duty_" + i)) + '</p></div>').join("");
-  const journey = SP_JOURNEY.map(([h], i) => '<div class="stage"><h3>' + esc(h) + '</h3><ul>' + spLines("w_jour_" + i).map(x => '<li>' + spText(x) + '</li>').join("") + '</ul></div>').join("");
+  const duties = SP_DUTIES.map(([t], i) => '<div class="role"><h3>' + esc(t) + '</h3>' + whoLine(t) + spBlock("w_duty_" + i, edit) + '</div>').join("");
+  const journey = SP_JOURNEY.map(([h], i) => '<div class="stage"><h3>' + esc(h) + '</h3>' + spBlock("w_jour_" + i, edit) + '</div>').join("");
   return '<div class="bf-head"><img src="../app/logo-dark.png" alt="Black Horse Beamish"><div><h1>Christmas Day Team Briefing</h1><div class="sub">Friday 25 December 2026</div></div></div>' +
-    '<p>' + spText(spW("w_intro")) + '</p>' +
-    '<h2>Who is doing what</h2>' + who + '<h2>Duties</h2>' + duties + '<h2>Guest journey expectations</h2><p>' + spText(spW("w_jintro")) + '</p>' + journey +
-    '<h2>General</h2><ul>' + spLines("w_gen").map(x => '<li>' + spText(x) + '</li>').join("") + '</ul>';
+    spBlock("w_intro", edit) +
+    '<h2>Who is doing what</h2>' + who + '<h2>Duties</h2>' + duties + '<h2>Guest journey expectations</h2>' + spBlock("w_jintro", edit) + journey +
+    '<h2>General</h2>' + spBlock("w_gen", edit);
 }
 /** The wording of the briefing can be typed over in the tab. What the team has typed is kept beside the names as "w_..." keys; a cleared box goes back to the original wording below. */
 const SP_WORDS = [
@@ -1841,7 +1848,7 @@ async function viewStaffing(){
 }
 function spCount(){ const all = spAll(), need = all.filter(x => !String(S.sp.names[spKey(x.loc, x.role, x.i)] || "").trim()); return { total:all.length, done:all.length - need.length, need }; }
 function spRefresh(){
-  const c = spCount(); $("#spDoc").innerHTML = spBrief();
+  const c = spCount(); $("#spDoc").innerHTML = spBrief(canEdit());
   $("#spCount").textContent = c.done + " of " + c.total;
   $("#spNeed").textContent = c.need.length ? c.need.length + " place" + (c.need.length === 1 ? "" : "s") + " still need a name" : "Every place has a name";
 }
@@ -1853,11 +1860,8 @@ function renderStaffing(){
     <div class="tiles"><div class="tile"><div class="v" id="spCount"></div><div class="l">places named</div><div class="s" id="spNeed"></div></div></div>
     <div class="spgrid"><div><div class="card"><h3>Who is doing what</h3><p class="small muted" style="margin:0 0 4px">${ed ? "Changes save by themselves." : "You can look but not change."}</p>${SP_LOCS.map(locHtml).join("")}
       <div class="small muted" id="spSave" style="margin-top:10px">${m.updated_at ? "Last saved " + esc(fmtDT(m.updated_at)) + (m.updated_by ? " by " + esc(m.updated_by) : "") : "Nothing saved yet."}</div></div>
-      <details class="card spw"${S.sp.wOpen ? " open" : ""}><summary><b>Edit the wording of the briefing</b></summary>
-        <p class="small muted" style="margin:8px 0">${ed ? "Type over any of the wording below and the briefing on the right changes as you type. Put a role in curly brackets, like {Bar runner}, and the names you have typed above appear in its place. Clear a box to go back to the original wording." : "You can look but not change."}</p>
-        ${SP_WORDS.map(w => `<label class="spwl">${esc(w.label)}${w.lines ? ' <span class="small muted">(one line for each point)</span>' : ""}</label><textarea data-spw="${w.key}" rows="${w.rows}" maxlength="3000"${ed ? "" : " disabled"}>${esc(spW(w.key))}</textarea><div class="spwr small muted">${S.sp.names[w.key] ? '<span data-spwchanged="' + w.key + '">Changed from the original. </span>' + (ed ? '<button type="button" class="linkbtn" data-spwreset="' + w.key + '">Put back the original</button>' : "") : ""}</div>`).join("")}
-      </details></div>
-      <div><div class="bfpaper" id="spDoc"></div></div></div>`;
+      </div>
+      <div>${ed ? `<p class="small muted" style="margin:0 0 8px">The wording of the briefing can be typed over: click any paragraph or list below and change it. It saves by itself. Put a role in curly brackets, like {Bar runner}, and the names typed on the left appear in its place. In a list, one line is one point.</p>` : ""}<div class="bfpaper" id="spDoc"></div></div></div>`;
   spRefresh();
   const save = (wait) => { if ($("#spSave")) $("#spSave").textContent = "Saving…";
     clearTimeout(S.sp.timer); S.sp.timer = setTimeout(async () => {
@@ -1865,15 +1869,17 @@ function renderStaffing(){
       catch(e){ if ($("#spSave")) $("#spSave").textContent = "Not saved: " + e.message; toast(e.message, true); }
     }, wait); };
   $$("[data-sp]").forEach(i => i.oninput = () => { S.sp.names[i.dataset.sp] = i.value; spRefresh(); save(700); });
-  const d = $(".spw"); if (d) d.ontoggle = () => { S.sp.wOpen = d.open; };
-  const rowOf = ta => ta.nextElementSibling;
-  const rowSet = ta => { const k = ta.dataset.spw; rowOf(ta).innerHTML = S.sp.names[k] ? 'Changed from the original. ' + (ed ? '<button type="button" class="linkbtn" data-spwreset="' + k + '">Put back the original</button>' : "") : ""; const b = rowOf(ta).querySelector("[data-spwreset]"); if (b) b.onclick = () => reset(ta); };
-  const reset = ta => { delete S.sp.names[ta.dataset.spw]; ta.value = spDef(ta.dataset.spw); rowSet(ta); spRefresh(); save(300); };
-  $$("[data-spw]").forEach(ta => {
-    ta.oninput = () => { S.sp.names[ta.dataset.spw] = ta.value; spRefresh(); save(700); };
-    ta.onchange = () => { if (!ta.value.trim()) { reset(ta); return; } if (ta.value.trim() === spDef(ta.dataset.spw).trim()) delete S.sp.names[ta.dataset.spw]; rowSet(ta); };
-  });
-  $$("[data-spwreset]").forEach(b => b.onclick = () => reset(b.parentElement.previousElementSibling));
+  /** Typing over the wording in the briefing itself. On click the block shows its plain text (with any {Role} markers) to type in; when you click away it goes back to the briefing look with the names filled in. */
+  const doc = $("#spDoc");
+  doc.addEventListener("focusin", e => { const el = e.target.closest && e.target.closest("[data-spw]"); if (!el || el.classList.contains("editing")) return; el.classList.add("editing"); el.textContent = spW(el.dataset.spw); });
+  doc.addEventListener("input", e => { const el = e.target.closest && e.target.closest("[data-spw]"); if (!el) return; S.sp.names[el.dataset.spw] = el.textContent; save(700); });
+  doc.addEventListener("focusout", e => { const el = e.target.closest && e.target.closest("[data-spw]"); if (!el || !el.classList.contains("editing")) return;
+    const k = el.dataset.spw, t = el.textContent.trim();
+    if (!t || t === spDef(k).trim()) delete S.sp.names[k]; else S.sp.names[k] = t;
+    el.classList.remove("editing"); el.innerHTML = spInner(k);                                   // back to the briefing look; only this block is redrawn so a click on the next one is not lost
+    const nx = el.nextElementSibling; if (nx && nx.classList.contains("spback")) nx.remove();
+    el.insertAdjacentHTML("afterend", spBack(k)); save(300); });
+  doc.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-spwreset]"); if (!b) return; delete S.sp.names[b.dataset.spwreset]; spRefresh(); save(300); });
   const find = v => { const [lk, id, n] = v.split("|"), loc = SP_LOCS.find(l => l.key === lk); return { loc, role:loc.roles.find(r => r.id === id), n:parseInt(n, 10) }; };
   /** Add a place at the end, or take one away (the names after it move up one), then redraw and save. */
   $$("[data-spadd]").forEach(b => b.onclick = () => { const { loc, role } = find(b.dataset.spadd); S.sp.names["n_" + loc.key + "_" + role.id] = String(Math.min(20, spN(loc, role) + 1)); renderStaffing(); save(300); });
