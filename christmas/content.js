@@ -79,7 +79,7 @@ const XMAS = {
 
   day: {
     price: { adult: 119, child: 59 }, when: "Friday 25 December 2026, 12pm to 3.30pm, subject to availability", where: "The restaurant or the Orchard Marquee",
-    includes: "A glass of prosecco on arrival, festive canapés on arrival, and a special gift from the Black Horse Beamish for every guest, adults and children. Under 3s are free.",
+    includes: "A glass of prosecco and festive canapés on arrival. Under 3s are free.",
     menu: [
       { h: "Canapés on arrival", i: ["Festive canapés"] },
       { h: "Starters", i: ["Celeriac and green apple soup (V, VE, GFA), with bread roll", "Luxury seafood cocktail (GFA), Bloody Mary sauce, baby gem, buttered whole grain bread", "Pressed duck terrine, red onion relish, truffle, toasted brioche", "Goat's cheese and beetroot tart (V), rocket, balsamic glaze"] },
