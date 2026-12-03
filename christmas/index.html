@@ -147,7 +147,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 .bfpaper .bfwho{width:100%;border-collapse:collapse;font-size:13px} .bfpaper .bfwho td{padding:5px 8px;border-bottom:1px solid #E7E7E7;vertical-align:top} .bfpaper .bfwho td.g{width:24%;color:#7B887C;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
 .bfpaper ul{margin:4px 0 0;padding-left:20px} .bfpaper li{margin:0 0 4px}
 .bfpaper .bfloc{margin:0} .bfpaper .bfloc+.bfloc{break-before:page} .bfpaper h2.bfh{font-size:24px;margin-top:26px} .bfpaper .bfsub{font-family:var(--display);font-size:17px;color:#4D604F;margin:16px 0 6px;break-after:avoid} .bfpaper .nm .need{background:#F4EFD3;color:#3F2F28;padding:0 3px;border-radius:3px}
-.splocname{font-family:var(--display);font-size:20px;color:var(--sage);margin:18px 0 0;padding-top:10px;border-top:2px solid #CCCDB4} .splocname:first-of-type{border-top:0;margin-top:8px;padding-top:0} .spin{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:3px}
+.splocname{font-family:var(--display);font-size:20px;color:var(--sage);margin:18px 0 0;padding-top:10px;border-top:2px solid #CCCDB4} .splocname:first-of-type{border-top:0;margin-top:8px;padding-top:0} .spin{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:3px} .spone{display:flex;gap:4px;align-items:center;min-width:0} .spone input{min-width:0;flex:1} .spx{border:1px solid #cfd2c8;background:#fff;color:#7B887C;border-radius:8px;width:30px;height:34px;font-size:18px;line-height:1;cursor:pointer;flex:none} .spx:hover{color:#8a2d2d;border-color:#8a2d2d} .spadd{grid-column:1/-1;justify-self:start;padding:5px 10px;font-size:13px} .spzero{grid-column:1/-1} .bfpaper .nm.none{color:#7B887C;font-weight:400}
 .bfpaper .whoL{margin:0 0 4px;font-size:13px} .bfpaper .loc{color:#7B887C;font-size:12px} .bfpaper .sec{color:#3F2F28;font-weight:600}
 .bfpaper .stage{break-inside:avoid;margin:0 0 12px} .bfpaper .stage h3{color:#4D604F}
 #briefOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px} #briefOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:210mm;margin:0 auto 12px} #briefOv .bfpaper{width:210mm;max-width:100%;margin:0 auto}
@@ -1780,12 +1780,16 @@ const SP_LOCS = [
 ];
 S.sp = S.sp || { names:{}, timer:null };
 const spKey = (loc, role, i) => loc.key + "_" + role.id + "_" + i;
-const spSlots = (loc, role) => Array.from({ length:role.n }, (_, i) => String(S.sp.names[spKey(loc, role, i + 1)] || "").trim());
+/** How many places a role has: the number the team has set (kept as "n_<loc>_<role>" beside the names), else the usual number. 0 means the role is not staffed on the day. */
+const spN = (loc, role) => { const v = parseInt(S.sp.names["n_" + loc.key + "_" + role.id], 10); return Number.isFinite(v) && v >= 0 && v <= 20 ? v : role.n; };
+const spSlots = (loc, role) => Array.from({ length:spN(loc, role) }, (_, i) => String(S.sp.names[spKey(loc, role, i + 1)] || "").trim());
 const spJoin = l => l.length < 2 ? (l[0] || "") : l.slice(0, -1).join(", ") + " and " + l[l.length - 1];
-const spAll = () => SP_LOCS.flatMap(l => l.roles.flatMap(r => Array.from({ length:r.n }, (_, i) => ({ loc:l, role:r, i:i + 1 }))));
+const spAll = () => SP_LOCS.flatMap(l => l.roles.flatMap(r => Array.from({ length:spN(l, r) }, (_, i) => ({ loc:l, role:r, i:i + 1 }))));
+const SP_NONE = '<span class="nm none">not staffed</span>';
 /** The names in a role as they read in the briefing: filled names, a marker for each empty place, or one marker when nobody is named yet. */
 function spWho(loc, id){
   const role = loc.roles.find(r => r.id === id), s = spSlots(loc, role), have = s.filter(Boolean);
+  if (!s.length) return SP_NONE;
   if (!have.length) return '<span class="nm need">[' + esc(role.title) + ' needed]</span>';
   return '<span class="nm">' + spJoin(s.map(x => x ? esc(x) : '<span class="need">[name needed]</span>')) + '</span>';
 }
@@ -1796,18 +1800,20 @@ const SP_GENERAL = ["Please do what you can to clean as you go. The sooner we ar
 function spTok(title){
   const parts = SP_LOCS.map(loc => { const role = loc.roles.find(r => r.title.toLowerCase() === title.toLowerCase()); return role ? { loc, s:spSlots(loc, role) } : null; }).filter(Boolean);
   if (!parts.length) return '<span class="nm need">[' + esc(title) + ']</span>';
+  if (parts.every(p => !p.s.length)) return SP_NONE;
   if (!parts.some(p => p.s.some(Boolean))) return '<span class="nm need">[' + esc(title) + ' needed]</span>';
-  return parts.map(p => '<span class="nm">' + (p.s.some(Boolean) ? spJoin(p.s.map(x => x ? esc(x) : '<span class="need">[name needed]</span>')) : '<span class="need">[' + esc(title) + ' needed]</span>') + '</span>' + (parts.length > 1 ? ' <span class="loc">(' + esc(p.loc.name) + ')</span>' : "")).join(", ");
+  return parts.map(p => !p.s.length ? SP_NONE + ' <span class="loc">(' + esc(p.loc.name) + ')</span>' : '<span class="nm">' + (p.s.some(Boolean) ? spJoin(p.s.map(x => x ? esc(x) : '<span class="need">[name needed]</span>')) : '<span class="need">[' + esc(title) + ' needed]</span>') + '</span>' + (parts.length > 1 ? ' <span class="loc">(' + esc(p.loc.name) + ')</span>' : "")).join(", ");
 }
 const spText = t => esc(t).replace(/\{([^}]+)\}/g, (_, k) => spTok(k.replace(/&amp;/g, "&"))).replace(/([A-Z][A-Z ,']{12,}[A-Z])/g, "<b>$1</b>");
 /** Who is in the lead and team places of each section, for the Section leads and Service teams cards. */
 function spSections(kind){
   return SP_LOCS.flatMap(loc => loc.roles.filter(r => r.id.endsWith(kind)).map(r => {
     const s = spSlots(loc, r), label = r.title.replace(/ (lead|service team)$/i, "").replace(/^Team (\d)$/, "Marquee Team $1");
+    if (!s.length) return '<span class="sec">' + esc(label) + ':</span> ' + SP_NONE;
     return '<span class="sec">' + esc(label) + ':</span> <span class="nm">' + (s.some(Boolean) ? spJoin(s.map(x => x ? esc(x) : '<span class="need">[name needed]</span>')) : '<span class="need">[needed]</span>') + '</span>'; })).join("<br>");
 }
 function spBrief(){
-  const rowsFor = loc => '<table class="bfwho"><tbody>' + loc.roles.map(x => { const s = spSlots(loc, x); return '<tr><td class="g">' + esc(x.g) + '</td><td>' + esc(x.title) + '</td><td>' + (s.some(Boolean) ? '<span class="nm">' + spJoin(s.map(v => v ? esc(v) : '<span class="need">[name needed]</span>')) + '</span>' : '<span class="nm need">[' + esc(x.title) + ' needed]</span>') + '</td></tr>'; }).join("") + '</tbody></table>';
+  const rowsFor = loc => '<table class="bfwho"><tbody>' + loc.roles.map(x => { const s = spSlots(loc, x); return '<tr><td class="g">' + esc(x.g) + '</td><td>' + esc(x.title) + '</td><td>' + (!s.length ? SP_NONE : s.some(Boolean) ? '<span class="nm">' + spJoin(s.map(v => v ? esc(v) : '<span class="need">[name needed]</span>')) + '</span>' : '<span class="nm need">[' + esc(x.title) + ' needed]</span>') + '</td></tr>'; }).join("") + '</tbody></table>';
   const who = SP_LOCS.map(loc => '<h3 class="bfsub">' + esc(loc.name) + '</h3>' + rowsFor(loc)).join("");
   const whoLine = title => /^Section leads/i.test(title) ? '<p class="whoL">' + spSections("lead") + '</p>' : /^Service teams/i.test(title) ? '<p class="whoL">' + spSections("team") + '</p>' : '<p class="whoL">' + spTok(title) + '</p>';
   const duties = SP_DUTIES.map(([t, x]) => '<div class="role"><h3>' + esc(t) + '</h3>' + whoLine(t) + '<p>' + spText(x) + '</p></div>').join("");
@@ -1831,19 +1837,27 @@ function spRefresh(){
 function renderStaffing(){
   const ed = canEdit(), m = S.sp.meta || {};
   const locHtml = loc => { const groups = []; loc.roles.forEach(x => { let g = groups.find(y => y.g === x.g); if (!g) groups.push(g = { g:x.g, roles:[] }); g.roles.push(x); });
-    return `<h4 class="splocname">${esc(loc.name)}</h4>` + groups.map(g => `<div class="spg">${esc(g.g)}</div>` + g.roles.map(x => `<div class="sprole"><span class="spt">${esc(x.title)}</span><span class="small muted">${esc(x.hint)}</span><div class="spin">${Array.from({ length:x.n }, (_, i) => `<input type="text" data-sp="${spKey(loc, x, i + 1)}" maxlength="80" value="${esc(S.sp.names[spKey(loc, x, i + 1)] || "")}" placeholder="${x.n > 1 ? "Name " + (i + 1) : "Name"}"${ed ? "" : " disabled"}>`).join("")}</div></div>`).join("")).join(""); };
+    return `<h4 class="splocname">${esc(loc.name)}</h4>` + groups.map(g => `<div class="spg">${esc(g.g)}</div>` + g.roles.map(x => `<div class="sprole"><span class="spt">${esc(x.title)}</span><span class="small muted">${esc(x.hint)}</span><div class="spin">${Array.from({ length:spN(loc, x) }, (_, i) => `<div class="spone"><input type="text" data-sp="${spKey(loc, x, i + 1)}" maxlength="80" value="${esc(S.sp.names[spKey(loc, x, i + 1)] || "")}" placeholder="${spN(loc, x) > 1 ? "Name " + (i + 1) : "Name"}"${ed ? "" : " disabled"}>${ed ? `<button type="button" class="spx" data-spdel="${loc.key}|${x.id}|${i + 1}" title="Take this place away" aria-label="Take this place away">&times;</button>` : ""}</div>`).join("")}${spN(loc, x) ? "" : '<span class="small muted spzero">No one in this role on the day.</span>'}${ed && spN(loc, x) < 20 ? `<button type="button" class="btn ghost spadd" data-spadd="${loc.key}|${x.id}">+ Add a place</button>` : ""}</div></div>`).join("")).join(""); };
   $("#views").innerHTML = `<div class="pagehead"><h2>Xmas Day Staffing Plan</h2><span class="hint">Put a name in each place. The names appear straight away in the team briefing, which is given to the team before the day and run through on the day.</span><span class="spacer"></span><button class="btn" id="spPrint">Print or save the briefing</button></div>
     <div class="tiles"><div class="tile"><div class="v" id="spCount"></div><div class="l">places named</div><div class="s" id="spNeed"></div></div></div>
     <div class="spgrid"><div class="card"><h3>Who is doing what</h3><p class="small muted" style="margin:0 0 4px">${ed ? "Changes save by themselves." : "You can look but not change."}</p>${SP_LOCS.map(locHtml).join("")}
       <div class="small muted" id="spSave" style="margin-top:10px">${m.updated_at ? "Last saved " + esc(fmtDT(m.updated_at)) + (m.updated_by ? " by " + esc(m.updated_by) : "") : "Nothing saved yet."}</div></div>
       <div><div class="bfpaper" id="spDoc"></div></div></div>`;
   spRefresh();
-  $$("[data-sp]").forEach(i => i.oninput = () => {
-    S.sp.names[i.dataset.sp] = i.value; spRefresh(); $("#spSave").textContent = "Saving…";
+  const save = (wait) => { if ($("#spSave")) $("#spSave").textContent = "Saving…";
     clearTimeout(S.sp.timer); S.sp.timer = setTimeout(async () => {
       try { const r = await px("admin.staffing_set", { names:S.sp.names }); S.sp.meta = r; if ($("#spSave")) $("#spSave").textContent = "Saved " + fmtDT(r.updated_at) + (r.updated_by ? " by " + r.updated_by : ""); }
       catch(e){ if ($("#spSave")) $("#spSave").textContent = "Not saved: " + e.message; toast(e.message, true); }
-    }, 700);
+    }, wait); };
+  $$("[data-sp]").forEach(i => i.oninput = () => { S.sp.names[i.dataset.sp] = i.value; spRefresh(); save(700); });
+  const find = v => { const [lk, id, n] = v.split("|"), loc = SP_LOCS.find(l => l.key === lk); return { loc, role:loc.roles.find(r => r.id === id), n:parseInt(n, 10) }; };
+  /** Add a place at the end, or take one away (the names after it move up one), then redraw and save. */
+  $$("[data-spadd]").forEach(b => b.onclick = () => { const { loc, role } = find(b.dataset.spadd); S.sp.names["n_" + loc.key + "_" + role.id] = String(Math.min(20, spN(loc, role) + 1)); renderStaffing(); save(300); });
+  $$("[data-spdel]").forEach(b => b.onclick = () => {
+    const { loc, role, n } = find(b.dataset.spdel), total = spN(loc, role);
+    for (let j = n; j < total; j++) { const nx = S.sp.names[spKey(loc, role, j + 1)]; if (nx) S.sp.names[spKey(loc, role, j)] = nx; else delete S.sp.names[spKey(loc, role, j)]; }
+    delete S.sp.names[spKey(loc, role, total)]; S.sp.names["n_" + loc.key + "_" + role.id] = String(total - 1);
+    renderStaffing(); save(300);
   });
   $("#spPrint").onclick = () => {
     const old = $("#briefOv"); if (old) old.remove();
