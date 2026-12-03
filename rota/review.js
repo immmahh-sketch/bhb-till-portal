@@ -258,9 +258,10 @@ function rvDetail(d){
   const hasDraft = shown.some(p => p.people.some(x => x.draft));
   const off = (d.off || []).map(o => esc(o.name) + (o.job ? ` (${esc(o.job)})` : "")).join(", ");
   const shutDay = !!RV.shut.day;
+  const allDays = RV.data ? RV.data.days : [d], dayIx = allDays.findIndex(x => x.date === d.date);
   return `<section class="rv-day" id="rv_day"><h3 class="rv-fold" data-rvsec="day" role="button" tabindex="0" aria-expanded="${!shutDay}"><span class="chv${shutDay ? " shut" : ""}" aria-hidden="true"></span>${esc(fmt(d.date, { weekday:"long", day:"numeric", month:"long" }))}${d.finished ? ` <small class="muted" style="font-size:13px">finished: hours are what was worked</small>` : ""}</h3>
     ${shutDay ? "" : `<div class="rv-chips">${chips}${ev}</div>
-    <div class="rv-tool"><label for="rv_dept2">Show</label><select id="rv_dept2"><option value="all"${RV.dept === "all" ? " selected" : ""}>All departments (${on.reduce((t, p) => t + p.heads, 0)})</option>${d.departments.map(p => `<option value="${esc(p.name)}"${RV.dept === p.name ? " selected" : ""}>${esc(deptLabel(p.name))} (${p.heads})</option>`).join("")}</select></div>
+    <div class="rv-tool"><label for="rv_day2">Day</label><button type="button" class="rv-step" id="rv_prev" aria-label="Previous day"${dayIx <= 0 ? " disabled" : ""}>&#8249;</button><select id="rv_day2">${allDays.map(x => `<option value="${esc(x.date)}"${x.date === d.date ? " selected" : ""}>${esc(fmt(x.date, { weekday:"short", day:"numeric", month:"short" }))}${x.date === today() ? " (today)" : ""}</option>`).join("")}</select><button type="button" class="rv-step" id="rv_next" aria-label="Next day"${dayIx >= allDays.length - 1 ? " disabled" : ""}>&#8250;</button><label for="rv_dept2" style="margin-left:10px">Show</label><select id="rv_dept2"><option value="all"${RV.dept === "all" ? " selected" : ""}>All departments (${on.reduce((t, p) => t + p.heads, 0)})</option>${d.departments.map(p => `<option value="${esc(p.name)}"${RV.dept === p.name ? " selected" : ""}>${esc(deptLabel(p.name))} (${p.heads})</option>`).join("")}</select></div>
     ${shown.length ? rvTimeline(shown) : `<p class="muted">${RV.dept === "all" ? "Nobody is rostered this day." : "Nobody from " + esc(deptLabel(RV.dept)) + " is rostered this day."}</p>`}
     ${hasDraft ? `<p class="rv-note" style="margin:8px 0 0"><b>Dashed</b> shifts are not published in Planday yet.</p>` : ""}
     ${RV.dept === "all" && none.length && on.length ? `<p class="rv-note" style="margin:8px 0 0">Nobody on: ${none.map(esc).join(", ")}.</p>` : ""}
@@ -271,6 +272,12 @@ function wire(){
   const p = $("#rv_preset"); if (p) p.onchange = () => { RV.preset = p.value; try { localStorage.setItem("rota_review_preset", RV.preset); } catch(e){} RV.data = null; RV.sel = ""; viewReview(); };
   const dp = $("#rv_dept"); if (dp) dp.onchange = () => { RV.dept = dp.value; rvPaint(); const x = $("#rv_dept"); if (x) x.focus(); };
   const dp2 = $("#rv_dept2"); if (dp2) dp2.onchange = () => { RV.dept = dp2.value; rvPaint(); const x = $("#rv_dept2"); if (x) x.focus(); };
+  // change the day from the day card itself, staying where you are on the page
+  const pickDay = date => { if (!date || date === RV.sel) return; RV.sel = date; const y = window.scrollY; rvPaint(); window.scrollTo(0, y); };
+  const step = n => { const ds = RV.data ? RV.data.days.map(x => x.date) : [], i = ds.indexOf(RV.sel) + n; if (i >= 0 && i < ds.length) { pickDay(ds[i]); const b = $(n < 0 ? "#rv_prev" : "#rv_next"); if (b && !b.disabled) b.focus(); } };
+  const ds2 = $("#rv_day2"); if (ds2) ds2.onchange = () => { pickDay(ds2.value); const x = $("#rv_day2"); if (x) x.focus(); };
+  const pv = $("#rv_prev"); if (pv) pv.onclick = () => step(-1);
+  const nx = $("#rv_next"); if (nx) nx.onclick = () => step(1);
   const r = $("#rv_refresh"); if (r) r.onclick = () => viewReview(true);
   const fo = $("#rv_fold"); if (fo) fo.onclick = () => { const all = ["need", "usual", "rota", "cost", "check", "flags", "day"], allShut = all.every(k => RV.shut[k]); all.forEach(k => { RV.shut[k] = !allShut; }); rvPaint(); };
   $$("[data-rvsec]").forEach(el => { const go = () => { const k = el.dataset.rvsec; RV.shut[k] = !RV.shut[k]; const y = window.scrollY; rvPaint(); window.scrollTo(0, y); }; el.onclick = go; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
