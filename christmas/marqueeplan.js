@@ -163,7 +163,7 @@
     for (const b of sorted.slice().sort((x, y) => x.start - y.start)) {
       const r = pick(b, tables, byKey, inv);
       let t = r.table;
-      if (!t) { t = { id: "T" + nextId++, type: r.make.type, n: r.make.n, rot: 0, x: 0, y: 0, items: [] }; tables.push(t); }
+      if (!t) { t = { id: "M" + nextId++, type: r.make.type, n: r.make.n, rot: 0, x: 0, y: 0, items: [] }; tables.push(t); }
       t.items.push(b.key);
     }
     const occ = {}; tables.forEach((t) => { occ[t.id] = occupancy(t.items, byKey); });
@@ -277,7 +277,7 @@
       const r = pick(b, plan.tables, byKey, plan.inventory);
       let t = r.table;
       if (!t) {
-        t = { id: "T" + plan.nextId++, type: r.make.type, n: r.make.n, rot: 0, x: 0, y: 0, items: [] };
+        t = { id: "M" + plan.nextId++, type: r.make.type, n: r.make.n, rot: 0, x: 0, y: 0, items: [] };
         const p = freeSpot(plan, t, sectionOfLeast(plan, byKey)); if (p) { t.x = p.x; t.y = p.y; } else { t.x = ROOM.w / 2; t.y = USABLE.y1 - 0.5; t.unplaced = true; }
         plan.tables.push(t); made.push(t.id);
       }
