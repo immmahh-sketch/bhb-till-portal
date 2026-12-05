@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en-GB" data-brand="bhb">
 <head>
 <script src="/shared/auth.js"></script>
@@ -217,7 +217,7 @@ const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySel
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"]];
 const staffEmail = () => { try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } };
-const money = n => { n = Number(n) || 0; return "Â£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.abs(n % 1) > 0.004 ? 2 : 0, maximumFractionDigits: 2 }); };
+const money = n => { n = Number(n) || 0; return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.abs(n % 1) > 0.004 ? 2 : 0, maximumFractionDigits: 2 }); };
 const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
 const dayNum = iso => Math.round(new Date(iso + "T12:00:00Z").getTime() / 864e5);
 const daysTo = iso => dayNum(iso) - dayNum(londonToday());
@@ -252,7 +252,7 @@ function matchShow(e, dates){
   return (dates || []).filter(d => !d.cancelled && String(d.starts_at || "").slice(0, 10) === e.date && e.match.test(String(d.event_name || "")))[0] || null;
 }
 function showNumbers(d, e){
-  if (!S.ts) return `<p class="small muted">Reading ticket salesâ€¦</p>`;
+  if (!S.ts) return `<p class="small muted">Reading ticket sales…</p>`;
   if (S.ts.configured === false) return `<p class="small muted">Ticket numbers appear here once TicketSource is connected.</p>`;
   if (!d) return `<p class="small muted">Not found in the ticket sales yet (is the show on sale in TicketSource?).</p>`;
   const sold = Number(d.tickets_sold) || 0, cap = Number(d.capacity) || 0, pct = cap ? Math.min(100, Math.round(sold / cap * 100)) : 0;
@@ -275,7 +275,7 @@ function renderEvents(){
   const cards = XMAS.events.map(e => {
     const d = matchShow(e, dates); if (d) { used.add(d.date_id); sold += Number(d.tickets_sold) || 0; taken += Number(d.gross) || 0; }
     const past = daysTo(e.date) < 0;
-    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h3 style="margin:0">${esc(e.title)}</h3><div class="small"><b>${esc(fmtDay(e.date))}</b>, ${esc(e.time)} <span class="muted">Â· ${esc(inWords(e.date))}</span></div></div>${past ? `<span class="pill">Done</span>` : ""}</div>
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h3 style="margin:0">${esc(e.title)}</h3><div class="small"><b>${esc(fmtDay(e.date))}</b>, ${esc(e.time)} <span class="muted">· ${esc(inWords(e.date))}</span></div></div>${past ? `<span class="pill">Done</span>` : ""}</div>
       <p class="small" style="margin:8px 0">${esc(e.text)}</p>
       ${e.note ? `<p class="tiny muted" style="margin:0 0 8px">${esc(e.note)}</p>` : ""}
       ${showNumbers(d, e)}
@@ -283,16 +283,16 @@ function renderEvents(){
   }).join("");
   const other = dates.filter(d => !d.cancelled && !used.has(d.date_id) && /christmas|festive|wreath|party|nye|new year/i.test(String(d.event_name || "")) && !/christmas day/i.test(String(d.event_name || "")) && /^2026-1[12]/.test(String(d.starts_at || "").slice(0, 7)));
   const m = XMAS.market;
-  $("#views").innerHTML = `<div class="pagehead"><h2>Christmas events</h2><span class="hint">Tickets sold come from TicketSource${S.ts && S.ts.finishedAt ? ", counted " + esc(fmtDT(S.ts.finishedAt)) : ""}${S.ts && S.ts.working ? " (updatingâ€¦)" : ""}.</span><span class="spacer"></span><button class="btn ghost small" id="tsRefresh">Recount now</button></div>
+  $("#views").innerHTML = `<div class="pagehead"><h2>Christmas events</h2><span class="hint">Tickets sold come from TicketSource${S.ts && S.ts.finishedAt ? ", counted " + esc(fmtDT(S.ts.finishedAt)) : ""}${S.ts && S.ts.working ? " (updating…)" : ""}.</span><span class="spacer"></span><button class="btn ghost small" id="tsRefresh">Recount now</button></div>
     ${S.ts && S.ts.error ? `<div class="flags"><b>Ticket numbers</b>${esc(S.ts.error)}</div>` : ""}
     <div class="tiles"><div class="tile"><div class="v">${sold}</div><div class="l">tickets sold</div><div class="s">across the party nights and wreath making</div></div><div class="tile"><div class="v">${money(taken)}</div><div class="l">taken so far</div><div class="s">paid through TicketSource</div></div><div class="tile"><div class="v">${XMAS.events.length + 1}</div><div class="l">festive events</div><div class="s">plus Christmas Day dining</div></div></div>
-    <div class="grid" style="margin-bottom:14px">${keyDatesHtml(6)}<div class="card"><h3>${esc(m.title)}</h3><div class="small"><b>${esc(fmtDay(m.date))}</b>, ${esc(m.time)} <span class="muted">Â· ${esc(inWords(m.date))}</span></div><p class="small" style="margin:8px 0 4px"><b>${esc(m.entry)}.</b> ${esc(m.text)}</p><p class="small" style="margin:0 0 8px">${esc(m.stall)}</p><div class="row small">${siteLink(m.page, "Event page")}${siteLink(m.apply, "Stallholder application")}</div></div></div>
+    <div class="grid" style="margin-bottom:14px">${keyDatesHtml(6)}<div class="card"><h3>${esc(m.title)}</h3><div class="small"><b>${esc(fmtDay(m.date))}</b>, ${esc(m.time)} <span class="muted">· ${esc(inWords(m.date))}</span></div><p class="small" style="margin:8px 0 4px"><b>${esc(m.entry)}.</b> ${esc(m.text)}</p><p class="small" style="margin:0 0 8px">${esc(m.stall)}</p><div class="row small">${siteLink(m.page, "Event page")}${siteLink(m.apply, "Stallholder application")}</div></div></div>
     <div class="grid">${cards}</div>
-    ${other.length ? `<div class="card" style="margin-top:14px"><h3>Other festive shows in TicketSource</h3>${other.map(d => `<div class="kd"><span class="d">${esc(fmtDay(d.starts_at))}</span><span style="flex:1">${esc(d.event_name)}</span><span>${Number(d.tickets_sold) || 0} sold Â· ${money(d.gross)}</span></div>`).join("")}</div>` : ""}
+    ${other.length ? `<div class="card" style="margin-top:14px"><h3>Other festive shows in TicketSource</h3>${other.map(d => `<div class="kd"><span class="d">${esc(fmtDay(d.starts_at))}</span><span style="flex:1">${esc(d.event_name)}</span><span>${Number(d.tickets_sold) || 0} sold · ${money(d.gross)}</span></div>`).join("")}</div>` : ""}
     ${flagsHtml("events")}${sourceNote}`;
   $("#tsRefresh").onclick = async () => { $("#tsRefresh").disabled = true; try { S.ts = await tsApi("tickets.refresh"); toast("Recounting. The numbers fill in over the next minute or two."); renderEvents(); loadTs("events"); } catch(e){ toast(e.message, true); $("#tsRefresh").disabled = false; } };
 }
-function viewEvents(){ S.ts = null; $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`; renderEvents(); loadTs("events"); }
+function viewEvents(){ S.ts = null; $("#views").innerHTML = `<div class="empty">Loading…</div>`; renderEvents(); loadTs("events"); }
 
 /* ====================================================================== dining */
 function viewDining(){
@@ -308,7 +308,7 @@ function viewDining(){
 
 /* ====================================================================== Christmas Day */
 async function viewDay(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   tsApi("tickets.list").catch(() => {});      // nudges the ticket sync so the numbers are fresh next time
   try { S.day = await api("day.summary"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const D = XMAS.day, d = S.day;
@@ -318,9 +318,9 @@ async function viewDay(){
     const k = d.kinds, m = d.money, p = d.preorders, pc = (a, b) => b ? Math.min(100, Math.round(a / b * 100)) : 0;
     const types = Object.entries(d.byType).sort((a, b) => b[1] - a[1]);
     const dish = (title, list) => `<h4>${esc(title)}</h4>${list.length ? `<table class="t"><tbody>${list.map(x => `<tr><td>${esc(x.name)}</td><td class="n"><b>${x.n}</b></td></tr>`).join("")}</tbody></table>` : `<p class="tiny muted" style="margin:0">No choices yet.</p>`}`;
-    nums = `<div class="tiles"><div class="tile"><div class="v">${d.tickets}</div><div class="l">tickets</div><div class="s">${k.adult} adults Â· ${k.child} children Â· ${k.free} under 3</div></div>
+    nums = `<div class="tiles"><div class="tile"><div class="v">${d.tickets}</div><div class="l">tickets</div><div class="s">${k.adult} adults · ${k.child} children · ${k.free} under 3</div></div>
       <div class="tile"><div class="v">${d.bookings}</div><div class="l">bookings</div>${d.capacity ? `<div class="s">${Math.max(0, d.capacity - d.tickets)} places left of ${d.capacity}</div>` : `<div class="s">No capacity set in Ticket sales</div>`}</div>
-      <div class="tile"><div class="v">${money(m.value)}</div><div class="l">booked value</div><div class="s">${k.adult} Ã— ${money(d.price.adult)} + ${k.child} Ã— ${money(d.price.child)}</div></div>
+      <div class="tile"><div class="v">${money(m.value)}</div><div class="l">booked value</div><div class="s">${k.adult} × ${money(d.price.adult)} + ${k.child} × ${money(d.price.child)}</div></div>
       <div class="tile"><div class="v">${money(m.paid)}</div><div class="l">paid so far</div><div class="s">${m.extra_paid ? money(m.extra_paid) + " of it added by hand" : "through TicketSource"}</div></div>
       <div class="tile"><div class="v">${money(m.balance)}</div><div class="l">still to collect</div><div class="s">${m.balance ? "deposit bookings pay the rest later" : "all paid"}</div></div></div>
       ${m.other_unvalued ? `<div class="flags"><b>Check ticket types</b>${m.other_unvalued} ticket${m.other_unvalued === 1 ? " is" : "s are"} of a type this page does not recognise as adult, child or under 3, so they are not in the booked value.</div>` : ""}
@@ -329,7 +329,7 @@ async function viewDay(){
         <div class="small"><b>${p.invited}</b> of ${p.of_bookings} bookings invited</div><div class="bar"><i style="width:${pc(p.invited, p.of_bookings)}%"></i></div>
         <div class="small"><b>${p.submitted}</b> of ${p.of_bookings} sent back</div><div class="bar"><i style="width:${pc(p.submitted, p.of_bookings)}%"></i></div>
         <div class="small"><b>${p.guests_with_choices}</b> guests with a full set of choices (${p.guests_listed} listed)</div><div class="bar"><i style="width:${pc(p.guests_with_choices, k.adult + k.child)}%"></i></div>
-        <div class="tiny muted" style="margin-top:6px">${p.under3} under 3 Â· ${p.high_chairs} high chair${p.high_chairs === 1 ? "" : "s"} Â· ${p.dietary} guest${p.dietary === 1 ? "" : "s"} with dietary notes</div>
+        <div class="tiny muted" style="margin-top:6px">${p.under3} under 3 · ${p.high_chairs} high chair${p.high_chairs === 1 ? "" : "s"} · ${p.dietary} guest${p.dietary === 1 ? "" : "s"} with dietary notes</div>
         <p class="tiny muted" style="margin:8px 0 0">Invitations, the booking-by-booking list and the kitchen totals are on the Pre-orders tab, where each event is sent separately.</p></div></div>
       <div class="card" style="margin-top:14px"><h3>Kitchen totals so far</h3><p class="small muted" style="margin-top:0">Counted from the pre-orders sent back. Adults and children are included.</p><div class="grid" style="gap:10px">${[["Starters", p.starters], ["Mains", p.mains], ["Desserts", p.desserts]].map(([t, l]) => `<div>${dish(t, l)}</div>`).join("")}</div></div>`;
   }
@@ -344,12 +344,12 @@ async function viewDay(){
 /* ====================================================================== corporate */
 const CORP = { enquiry:["Enquiry",""], quoted:["Quoted","warn"], provisional:["Provisional","warn"], deposit_paid:["Deposit paid","ok"], confirmed:["Confirmed","ok"], lost:["Lost","bad"] };
 async function viewCorporate(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { S.corp = (await api("corporate.list")).rows; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const C = XMAS.corporate, rows = S.corp, live = rows.filter(r => r.status !== "lost");
   const conf = rows.filter(r => r.status === "confirmed" || r.status === "deposit_paid");
   const sum = (a, f) => a.reduce((t, r) => t + (Number(r[f]) || 0), 0);
-  const table = rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Company</th><th>Date</th><th class="n">Guests</th><th>Package</th><th class="n">Value</th><th class="n">Deposit</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.company)}</b><div class="tiny muted">${esc([r.contact_name, r.contact_email, r.contact_phone].filter(Boolean).join(" Â· "))}</div>${r.notes ? `<div class="tiny">${esc(r.notes)}</div>` : ""}</td><td>${r.event_date ? esc(fmtDay(r.event_date)) : '<span class="muted">TBC</span>'}</td><td class="n">${r.guests ?? ""}</td><td>${esc(r.package)}</td><td class="n">${r.value != null ? money(r.value) : ""}</td><td class="n">${r.deposit_paid != null ? money(r.deposit_paid) : ""}</td><td><span class="pill ${CORP[r.status][1]}">${CORP[r.status][0]}</span></td><td>${canEdit() ? `<button class="btn ghost small" data-corp="${r.id}">Edit</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No corporate Christmas enquiries recorded yet.${canEdit() ? " Add the first one." : ""}</p>`;
+  const table = rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Company</th><th>Date</th><th class="n">Guests</th><th>Package</th><th class="n">Value</th><th class="n">Deposit</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.company)}</b><div class="tiny muted">${esc([r.contact_name, r.contact_email, r.contact_phone].filter(Boolean).join(" · "))}</div>${r.notes ? `<div class="tiny">${esc(r.notes)}</div>` : ""}</td><td>${r.event_date ? esc(fmtDay(r.event_date)) : '<span class="muted">TBC</span>'}</td><td class="n">${r.guests ?? ""}</td><td>${esc(r.package)}</td><td class="n">${r.value != null ? money(r.value) : ""}</td><td class="n">${r.deposit_paid != null ? money(r.deposit_paid) : ""}</td><td><span class="pill ${CORP[r.status][1]}">${CORP[r.status][0]}</span></td><td>${canEdit() ? `<button class="btn ghost small" data-corp="${r.id}">Edit</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No corporate Christmas enquiries recorded yet.${canEdit() ? " Add the first one." : ""}</p>`;
   $("#views").innerHTML = `<div class="pagehead"><h2>Corporate events</h2><span class="hint">Christmas parties for teams of 10 to 300+.</span><span class="spacer"></span>${canEdit() ? `<button class="btn" id="corpAdd">Add an enquiry</button>` : ""}</div>
     <div class="tiles"><div class="tile"><div class="v">${live.length}</div><div class="l">live enquiries</div><div class="s">${rows.length - live.length} lost</div></div><div class="tile"><div class="v">${conf.length}</div><div class="l">confirmed</div><div class="s">${sum(conf, "guests")} guests</div></div><div class="tile"><div class="v">${money(sum(conf, "value"))}</div><div class="l">confirmed value</div><div class="s">${money(sum(live, "value"))} including quotes</div></div><div class="tile"><div class="v">${money(sum(rows, "deposit_paid"))}</div><div class="l">deposits paid</div></div></div>
     <div class="card"><h3>Pipeline</h3>${table}</div>
@@ -367,7 +367,7 @@ function corpForm(r){
     <div class="three"><div class="field"><label>Contact</label><input id="c_name" value="${esc(r.contact_name || "")}"></div><div class="field"><label>Email</label><input id="c_email" type="email" value="${esc(r.contact_email || "")}"></div><div class="field"><label>Phone</label><input id="c_phone" value="${esc(r.contact_phone || "")}"></div></div>
     <div class="three"><div class="field"><label>Event date</label><input id="c_date" type="date" value="${esc(r.event_date || "")}"></div><div class="field"><label>Guests</label><input id="c_guests" type="number" min="0" value="${r.guests ?? ""}"></div><div class="field"><label>Status</label><select id="c_status">${Object.entries(CORP).map(([k, v]) => `<option value="${k}"${r.status === k ? " selected" : ""}>${v[0]}</option>`).join("")}</select></div></div>
     <div class="field"><label>Package</label><input id="c_package" value="${esc(r.package || "")}" placeholder="e.g. Three courses, arrival drinks, DJ"></div>
-    <div class="two"><div class="field"><label>Value (Â£)</label><input id="c_value" type="number" min="0" step="0.01" value="${r.value ?? ""}"></div><div class="field"><label>Deposit paid (Â£)</label><input id="c_dep" type="number" min="0" step="0.01" value="${r.deposit_paid ?? ""}"></div></div>
+    <div class="two"><div class="field"><label>Value (£)</label><input id="c_value" type="number" min="0" step="0.01" value="${r.value ?? ""}"></div><div class="field"><label>Deposit paid (£)</label><input id="c_dep" type="number" min="0" step="0.01" value="${r.deposit_paid ?? ""}"></div></div>
     <div class="field"><label>Notes</label><textarea id="c_notes">${esc(r.notes || "")}</textarea></div>
     <div class="row"><button class="btn" id="c_save">Save</button><button class="btn ghost" data-close>Cancel</button>${r.id ? `<button class="btn danger" id="c_del" style="margin-left:auto">Remove</button>` : ""}</div><div id="c_msg" class="small" style="color:var(--alert);margin-top:8px"></div>`);
   $("#c_save").onclick = async () => {
@@ -382,7 +382,7 @@ const DEC_DONE = ["ordered","have","up","down"];
 const DEC = { idea:["Idea",""], to_buy:["To buy","warn"], ordered:["Ordered","warn"], have:["Have it","ok"], up:["Up","ok"], down:["Taken down",""] };
 const DEC_AREAS = ["Restaurant","Bar","Orchard Marquee","George Ridley Suite","Reception and entrance","Outside and courtyard","Rooms and cottages","Christmas trees","Table dressing","Christmas Market"];
 async function viewDecor(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { const d = await api("decor.list"); S.decor = d.rows; S.people = d.people; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   renderDecor();
 }
@@ -393,7 +393,7 @@ function renderDecor(){
   const nm = e => (S.people.find(p => p.email === e) || {}).name || e || "";
   const grouped = areas.filter(a => shown.some(r => r.area === a)).map(a => `<div class="card"><h3>${esc(a)}</h3><div class="tw"><table class="t"><thead><tr><th title="Tick when it has been ordered">Ordered</th><th>Item</th><th class="n">Qty</th><th>Status</th><th class="n">Cost</th><th>Who / when</th><th></th></tr></thead><tbody>${shown.filter(r => r.area === a).map(r => { const dn = DEC_DONE.includes(r.status), dc = dn ? " dtxt" : ""; return `<tr class="${dn ? "dec-done" : ""}"><td class="ordcell"><input type="checkbox" class="ordtick" data-ord="${r.id}" ${dn ? "checked" : ""} ${canEdit() ? "" : "disabled"} aria-label="Ordered: ${esc(r.item)}" title="${dn ? "Ordered" + (r.ordered_by ? " by " + esc(r.ordered_by) : "") + (r.ordered_at ? " on " + esc(fmtDay(r.ordered_at.slice(0, 10))) : "") + ". Untick to put it back." : "Tick when it has been ordered"}"></td><td class="${dc}"><b>${esc(r.item)}</b>${r.supplier ? `<div class="tiny muted">${esc(r.supplier)}</div>` : ""}${r.notes ? `<div class="tiny">${esc(r.notes)}</div>` : ""}${r.hod_email && !dn ? `<div class="tiny muted">On ${esc(nm(r.hod_email))}'s HOD list</div>` : !dn && !r.hod_email && canEdit() ? `<div class="tiny muted">Not on a HOD list yet: give it to someone who has one</div>` : ""}</td><td class="n${dc}">${r.qty ?? ""}</td><td><span class="pill ${DEC[r.status][1]}">${DEC[r.status][0]}</span>${dn && r.ordered_by ? `<div class="tiny muted">by ${esc(r.ordered_by)}${r.ordered_at ? ", " + esc(fmtDay(r.ordered_at.slice(0, 10))) : ""}</div>` : ""}</td><td class="n${dc}">${r.est_cost != null ? money(r.est_cost) : ""}</td><td class="small${dc}">${esc(nm(r.owner_email))}${r.due_date ? `<div class="due ${daysTo(r.due_date) < 0 && !["have","up","down"].includes(r.status) ? "over" : ""}">${esc(fmtDay(r.due_date))}</div>` : ""}</td><td>${canEdit() ? `<button class="btn ghost small" data-dec="${r.id}">Edit</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div><p class="tiny muted" style="margin:6px 0 0">${money(est(shown.filter(r => r.area === a)))} estimated for this area</p></div>`).join("");
   $("#views").innerHTML = `<div class="pagehead"><h2>To Order</h2><span class="hint">What needs ordering for Christmas, where it goes, who has it and what it costs.</span><span class="spacer"></span>${canEdit() ? `<button class="btn" id="decAdd">Add an item</button>` : ""}</div>
-    <div class="tiles"><div class="tile"><div class="v">${rows.length}</div><div class="l">items</div></div><div class="tile"><div class="v">${cnt("to_buy") + cnt("ordered")}</div><div class="l">still to get</div><div class="s">${cnt("to_buy")} to buy Â· ${cnt("ordered")} ordered</div></div><div class="tile"><div class="v">${cnt("have") + cnt("up")}</div><div class="l">ready or up</div></div><div class="tile"><div class="v">${money(est(rows))}</div><div class="l">estimated cost</div></div></div>
+    <div class="tiles"><div class="tile"><div class="v">${rows.length}</div><div class="l">items</div></div><div class="tile"><div class="v">${cnt("to_buy") + cnt("ordered")}</div><div class="l">still to get</div><div class="s">${cnt("to_buy")} to buy · ${cnt("ordered")} ordered</div></div><div class="tile"><div class="v">${cnt("have") + cnt("up")}</div><div class="l">ready or up</div></div><div class="tile"><div class="v">${money(est(rows))}</div><div class="l">estimated cost</div></div></div>
     ${areas.length ? `<div class="chips"><button class="chip" data-area="" aria-pressed="${!S.decorArea}">All areas</button>${areas.map(a => `<button class="chip" data-area="${esc(a)}" aria-pressed="${S.decorArea === a}">${esc(a)}</button>`).join("")}</div>` : ""}
     ${grouped || `<div class="card"><p class="muted" style="margin:0">Nothing listed yet. Add the items to order as they are decided, by area (restaurant, bar, Orchard Marquee, trees, tables, the market and so on).${canEdit() ? "" : " Ask for edit rights to add items."}</p></div>`}
     <p class="tiny muted">Key dates: everything up before the Christmas Fayre starts on 1 December; the Orchard Marquee dressed for Christmas Day; taken down in the new year. The matching tasks are on the Action plan.</p>`;
@@ -410,7 +410,7 @@ function decorForm(r){
   r = r || { status:"idea", area: S.decorArea || "" };
   openModal(`<h3>${r.id ? "Edit item" : "Add an item"}</h3>
     <div class="two"><div class="field"><label>Area</label><input id="d_area" list="d_areas" value="${esc(r.area || "")}" placeholder="e.g. Restaurant"><datalist id="d_areas">${DEC_AREAS.map(a => `<option value="${esc(a)}">`).join("")}</datalist></div><div class="field"><label>Item</label><input id="d_item" value="${esc(r.item || "")}" placeholder="e.g. 7ft tree with lights"></div></div>
-    <div class="three"><div class="field"><label>Quantity</label><input id="d_qty" type="number" min="0" value="${r.qty ?? ""}"></div><div class="field"><label>Status</label><select id="d_status">${Object.entries(DEC).map(([k, v]) => `<option value="${k}"${r.status === k ? " selected" : ""}>${v[0]}</option>`).join("")}</select></div><div class="field"><label>Estimated cost (Â£)</label><input id="d_cost" type="number" min="0" step="0.01" value="${r.est_cost ?? ""}"></div></div>
+    <div class="three"><div class="field"><label>Quantity</label><input id="d_qty" type="number" min="0" value="${r.qty ?? ""}"></div><div class="field"><label>Status</label><select id="d_status">${Object.entries(DEC).map(([k, v]) => `<option value="${k}"${r.status === k ? " selected" : ""}>${v[0]}</option>`).join("")}</select></div><div class="field"><label>Estimated cost (£)</label><input id="d_cost" type="number" min="0" step="0.01" value="${r.est_cost ?? ""}"></div></div>
     <div class="three"><div class="field"><label>Supplier</label><input id="d_sup" value="${esc(r.supplier || "")}"></div><div class="field"><label>Who</label><select id="d_owner"><option value="">Nobody yet</option>${S.people.map(p => `<option value="${esc(p.email)}"${r.owner_email === p.email ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div><div class="field"><label>Needed by</label><input id="d_due" type="date" value="${esc(r.due_date || "")}"></div></div>
     <div class="field"><label>Notes</label><textarea id="d_notes">${esc(r.notes || "")}</textarea></div>
     <div class="row"><button class="btn" id="d_save">Save</button><button class="btn ghost" data-close>Cancel</button>${r.id ? `<button class="btn danger" id="d_del" style="margin-left:auto">Remove</button>` : ""}</div><div id="d_msg" class="small" style="color:var(--alert);margin-top:8px"></div>`);
@@ -433,7 +433,7 @@ function actBadge(actions){
 }
 const pname = e => (S.people.find(p => p.email === e) || {}).name || e;
 async function viewActions(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { S.plan = await api("plan.list"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   actBadge(S.plan.actions); renderActions();
 }
@@ -443,7 +443,7 @@ function actionHtml(a){
   const due = a.due_date ? (isOpen(a) && daysTo(a.due_date) < 0 ? `<span class="due over">Overdue: was due ${esc(fmtDay(a.due_date))}</span>` : isOpen(a) && daysTo(a.due_date) <= 7 ? `<span class="due soon">Due ${esc(fmtDay(a.due_date))}</span>` : `<span class="due">Due ${esc(fmtDay(a.due_date))}</span>`) : "";
   return `<div class="act${a.status === "completed" ? " done" : ""}"><div><div class="tt">${esc(a.title)}</div><div class="meta"><span class="pill ${ST[a.status][1]}">${ST[a.status][0]}</span>${due}<span>${(a.assignees || []).length ? "With " + esc(a.assignees.map(pname).join(", ")) : "Nobody yet"}</span>${a.linked && a.linked.marketing ? `<span class="pill ok" title="Updates made here or in the Marketing plan show in both">Also in the Marketing plan</span>` : ""}${a.linked && a.linked.hod && a.linked.hod.length ? `<span class="pill ok" title="Updates made here or in HOD Actions show in both">Also on ${esc(a.linked.hod.map(pname).join(", "))}'s HOD list</span>` : ""}${mkAsk(a).length && canEdit() ? `<button class="chip" data-mkask="${a.id}" title="${esc(mkAsk(a).map(pname).join(", "))} is on the Marketing plan">Add to the Marketing plan?</button>` : ""}</div></div>
     <div class="btns">${canEdit() ? `<button class="btn small" data-respond="${a.id}">Update</button><button class="btn ghost small" data-edit="${a.id}">Edit</button>` : ""}<button class="btn ghost small" data-hist="${a.id}">History</button></div>
-    ${a.latest_update ? `<div class="upd">${esc(a.latest_update)}<div class="tiny muted">${esc(a.latest_update_by || "")}${a.latest_update_at ? " Â· " + esc(fmtDT(a.latest_update_at)) : ""}</div></div>` : ""}</div>`;
+    ${a.latest_update ? `<div class="upd">${esc(a.latest_update)}<div class="tiny muted">${esc(a.latest_update_by || "")}${a.latest_update_at ? " · " + esc(fmtDT(a.latest_update_at)) : ""}</div></div>` : ""}</div>`;
 }
 function renderActions(){
   const { objectives, actions } = S.plan, f = S.planFilter, me = S.me.email;
@@ -498,7 +498,7 @@ function actForm(a, objectiveId){
 }
 /* The daily Christmas actions email: who gets it at 9am, on or off, and a test to yourself. */
 async function digestForm(){
-  openModal(`<h3>Daily email</h3><div id="dg_body" class="muted">Loadingâ€¦</div>`);
+  openModal(`<h3>Daily email</h3><div id="dg_body" class="muted">Loading…</div>`);
   let d; try { d = await api("digest.get"); } catch(e){ $("#dg_body").textContent = e.message; return; }
   const on = new Set(d.settings.recipients.map(r => r.email));
   $("#dg_body").innerHTML = `<p class="small" style="margin-top:0">Every morning at <b>9am</b> this emails what is overdue, what is due this week and every update since the last email, with the days to Christmas Day. Updates to an action that is also on the Marketing plan or a HOD list show here too. ${d.settings.last_run_date ? "The last one went out on " + esc(fmtDayY(d.settings.last_run_date)) + "." : "None has gone out yet."}</p>
@@ -524,10 +524,10 @@ function respondForm(a){
   $("#r_save").onclick = async () => { try { const r = await api("action.respond", { id: a.id, status: $("#r_status").value, latest_update: $("#r_text").value }); closeModal(); toast(r.also_updated ? `Updated here and in ${r.also_updated} other plan${r.also_updated === 1 ? "" : "s"}.` : "Updated."); viewActions(); } catch(e){ $("#r_msg").textContent = e.message; } };
 }
 async function histForm(a){
-  openModal(`<h3>History</h3><p class="small" style="margin-top:0"><b>${esc(a.title)}</b></p><div id="h_body" class="muted">Loadingâ€¦</div><div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Close</button></div>`);
+  openModal(`<h3>History</h3><p class="small" style="margin-top:0"><b>${esc(a.title)}</b></p><div id="h_body" class="muted">Loading…</div><div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Close</button></div>`);
   try {
     const d = await api("action.get", { id: a.id });
-    $("#h_body").innerHTML = d.events.map(e => `<div class="kd" style="display:block"><div class="tiny muted">${esc(fmtDT(e.at))} Â· ${esc(e.by_name)}</div><div class="small">${e.kind === "status" ? `Moved from ${esc((ST[e.from_status] || [e.from_status])[0])} to <b>${esc((ST[e.to_status] || [e.to_status])[0])}</b>` : esc({ created:"Added", update:"Update", edited:"Edited", assigned:"People changed", removed:"Removed" }[e.kind] || e.kind)}${e.body ? ": " + esc(e.body) : ""}</div></div>`).join("") || "Nothing recorded.";
+    $("#h_body").innerHTML = d.events.map(e => `<div class="kd" style="display:block"><div class="tiny muted">${esc(fmtDT(e.at))} · ${esc(e.by_name)}</div><div class="small">${e.kind === "status" ? `Moved from ${esc((ST[e.from_status] || [e.from_status])[0])} to <b>${esc((ST[e.to_status] || [e.to_status])[0])}</b>` : esc({ created:"Added", update:"Update", edited:"Edited", assigned:"People changed", removed:"Removed" }[e.kind] || e.kind)}${e.body ? ": " + esc(e.body) : ""}</div></div>`).join("") || "Nothing recorded.";
   } catch(e){ $("#h_body").textContent = e.message; }
 }
 document.addEventListener("click", e => {
@@ -541,7 +541,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { if (S.mq &
 const px = (action, p) => post("xmas-api", { action, staff_email: staffEmail(), ...(p || {}) });
 const PRE_STATUS = { "submitted": ["Sent back", "ok"], "started": ["Started", "warn"], "not started": ["Not started", ""] };
 async function viewPreorders(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { S.pre.events = (await px("admin.events")).events || []; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const evs = S.pre.events;
   if (!evs.length) { $("#views").innerHTML = `<div class="pagehead"><h2>Pre-orders</h2></div><div class="card"><p class="muted" style="margin:0">No upcoming event has a pre-order yet.</p></div>`; return; }
@@ -558,7 +558,7 @@ function preEventCards(){
   return `<div class="grid" style="margin-bottom:14px">${S.pre.events.map(e => {
     const on = e.date_id === S.pre.id;
     return `<div class="card" style="${on ? "border:2px solid var(--berry);" : ""}"><h3 style="margin:0 0 2px">${esc(e.name)}</h3><div class="small"><b>${esc(e.when)}</b></div>
-      <div class="small muted" style="margin:4px 0 6px">${e.tickets} ticket${e.tickets === 1 ? "" : "s"} Â· ${e.bookings} booking${e.bookings === 1 ? "" : "s"} Â· choices ${e.closed ? "closed" : "close"} ${esc(e.deadline)}</div>
+      <div class="small muted" style="margin:4px 0 6px">${e.tickets} ticket${e.tickets === 1 ? "" : "s"} · ${e.bookings} booking${e.bookings === 1 ? "" : "s"} · choices ${e.closed ? "closed" : "close"} ${esc(e.deadline)}</div>
       <div class="row small"><span class="pill ${e.invited ? "ok" : ""}">${e.invited} invited</span><span class="pill ${e.submitted ? "ok" : ""}">${e.submitted} sent back</span></div>
       <div style="margin-top:10px"><button class="btn small${on ? "" : " ghost"}" data-preev="${esc(e.date_id)}">${on ? "Showing" : "Open"}</button></div></div>`;
   }).join("")}</div>`;
@@ -646,12 +646,12 @@ document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== "
 function renderPre(loading){
   const ev = S.pre.events.find(e => e.date_id === S.pre.id), d = S.pre.data;
   let body = "";
-  if (loading || !d) body = S.pre.err ? `<div class="flags"><b>Could not load</b>${esc(S.pre.err)}</div>` : `<div class="empty">Loading ${esc(ev ? ev.name : "")}â€¦</div>`;
+  if (loading || !d) body = S.pre.err ? `<div class="flags"><b>Could not load</b>${esc(S.pre.err)}</div>` : `<div class="empty">Loading ${esc(ev ? ev.name : "")}…</div>`;
   else {
     const t = d.totals, e = d.event;
     body = `<div class="pagehead" style="margin-top:6px"><h2>${esc(e.title)}</h2><span class="hint">${esc(e.when)}. Choices ${d.deadline.closed ? "closed" : "close"} ${esc(d.deadline.text)}.</span><span class="spacer"></span>${e.key === "day" ? `<button class="btn small" data-act="confirm">Final confirmation emails</button> ` : ""}<button class="btn small ghost" data-act="emails">Emails</button> <button class="btn small ghost" data-act="auto">Automatic reminders</button> <button class="btn small ghost" data-act="drinkspdf">Drinks report (PDF)</button> <button class="btn small ghost" data-act="csv">Export (CSV)</button>${e.key === "party" ? ` <button class="btn small" data-act="expo">Expedite sheet</button> <button class="btn small" data-act="cards">Place cards</button> <button class="btn small" data-act="join">Join parties</button>` : ""}</div>
       ${S.pre.note ? `<div class="flags" style="background:var(--good-bg);border-color:#cfe0cf;color:var(--good)">${esc(S.pre.note)}</div>` : ""}
-      <div class="tiles"><div class="tile"><div class="v">${t.bookings}</div><div class="l">bookings</div><div class="s">${t.tickets} ticket${t.tickets === 1 ? "" : "s"}</div></div>${(() => { const ad = d.rows.reduce((n, r) => n + (Number(r.adults) || 0), 0), ch = d.rows.reduce((n, r) => n + (Number(r.children) || 0), 0), u3 = e.show_under3 ? (Number(t.under3) || 0) : 0; return `<div class="tile"><div class="v">${ad + ch + u3}</div><div class="l">guests</div><div class="s">${ad} adult${ad === 1 ? "" : "s"} Â· ${ch} child${ch === 1 ? "" : "ren"}${e.show_under3 ? ` Â· ${u3} under 3${u3 === 1 ? "" : "s"}` : ""}</div></div>`; })()}<div class="tile"><div class="v">${t.invited}</div><div class="l">invited</div><div class="s">of ${t.bookings}</div></div><div class="tile"><div class="v">${t.submitted}</div><div class="l">sent back</div><div class="s">${t.started} started Â· ${t.not_started} not started</div></div>${e.show_under3 ? `<div class="tile"><div class="v">${t.under3}</div><div class="l">under 3s</div><div class="s">${t.high_chairs} high chair${t.high_chairs === 1 ? "" : "s"}</div></div>` : ""}<div class="tile"><div class="v">${money(t.drinks_total)}</div><div class="l">drinks pre-ordered</div><div class="s">${t.drinks_orders} paid order${t.drinks_orders === 1 ? "" : "s"}</div></div>${t.balance_total !== undefined && d.rows.some(r => r.pay) ? `<div class="tile"><div class="v">${money(t.balance_total)}</div><div class="l">still to collect</div><div class="s">${t.paid_in_full} of ${t.bookings} paid in full</div></div>` : ""}<div class="tile"><div class="v">${t.tabled}</div><div class="l">given a table</div><div class="s">of ${t.bookings} bookings</div></div></div>
+      <div class="tiles"><div class="tile"><div class="v">${t.bookings}</div><div class="l">bookings</div><div class="s">${t.tickets} ticket${t.tickets === 1 ? "" : "s"}</div></div>${(() => { const ad = d.rows.reduce((n, r) => n + (Number(r.adults) || 0), 0), ch = d.rows.reduce((n, r) => n + (Number(r.children) || 0), 0), u3 = e.show_under3 ? (Number(t.under3) || 0) : 0; return `<div class="tile"><div class="v">${ad + ch + u3}</div><div class="l">guests</div><div class="s">${ad} adult${ad === 1 ? "" : "s"} · ${ch} child${ch === 1 ? "" : "ren"}${e.show_under3 ? ` · ${u3} under 3${u3 === 1 ? "" : "s"}` : ""}</div></div>`; })()}<div class="tile"><div class="v">${t.invited}</div><div class="l">invited</div><div class="s">of ${t.bookings}</div></div><div class="tile"><div class="v">${t.submitted}</div><div class="l">sent back</div><div class="s">${t.started} started · ${t.not_started} not started</div></div>${e.show_under3 ? `<div class="tile"><div class="v">${t.under3}</div><div class="l">under 3s</div><div class="s">${t.high_chairs} high chair${t.high_chairs === 1 ? "" : "s"}</div></div>` : ""}<div class="tile"><div class="v">${money(t.drinks_total)}</div><div class="l">drinks pre-ordered</div><div class="s">${t.drinks_orders} paid order${t.drinks_orders === 1 ? "" : "s"}</div></div>${t.balance_total !== undefined && d.rows.some(r => r.pay) ? `<div class="tile"><div class="v">${money(t.balance_total)}</div><div class="l">still to collect</div><div class="s">${t.paid_in_full} of ${t.bookings} paid in full</div></div>` : ""}<div class="tile"><div class="v">${t.tabled}</div><div class="l">given a table</div><div class="s">of ${t.bookings} bookings</div></div></div>
       ${preFunnel(d)}
       ${preSendBlock(d)}
       ${cancelledCard(d)}<div class="card"><h3>Bookings</h3><div style="overflow-x:auto"><table class="t"><thead><tr>${sth("ref", "Ref")}${sth("name", "Booked by")}${sth("email", "Email")}${sth("guests", "Guests", "n")}${sth("status", "Status")}${sth("invited", "Invited")}${sth("opened", "Opened")}${e.show_times ? sth("gtime", "Guest's time") : ""}${sth("dining", "Dining")}${sth("where", "Where")}${sth("table", "Table")}${d.rows.some(r => r.pay) ? sth("balance", "Balance", "n") : ""}${sth("drinks", "Drinks", "n")}<th></th></tr></thead><tbody>${preSorted(d.rows.filter(r => !S.pre.filter || r.stage === S.pre.filter)).map(r => {
@@ -740,14 +740,14 @@ async function preDrinksPdf(btn){
 /* ---- the final confirmation email (Christmas Day): what we hold for each booking, sent once to each */
 async function preConfirm(){
   const ed = canEdit(), id = S.pre.id;
-  openModal(`<h3 style="margin:0 0 4px">Final confirmation emails</h3><div id="cfBody" class="small muted">Loadingâ€¦</div>`);
+  openModal(`<h3 style="margin:0 0 4px">Final confirmation emails</h3><div id="cfBody" class="small muted">Loading…</div>`);
   const load = async () => {
     let r; try { r = await px("admin.confirm", { date_id:id, plan:true }); } catch(e){ $("#cfBody").textContent = e.message; return; }
     const row = x => `<tr><td class="n">${esc(x.time || "")}</td><td><b>${esc(x.name)}</b> <span class="muted">${esc(x.ref)}</span>${x.sat_with.length ? `<div class="tiny muted">with ${esc(x.sat_with.join(", "))}</div>` : ""}</td><td class="small">${esc(x.where || "not placed")}</td><td class="n">${x.guests}</td><td class="n">${x.balance >= 1 ? money(x.balance) : ""}</td><td class="small">${x.sent_at ? `<span class="pill ok">Sent</span>` : x.email ? "" : `<span class="pill">No email</span>`}${x.off > 15 ? ` <span class="pill" title="Asked for ${esc(x.asked)}">Apology</span>` : ""}</td><td><button class="btn small ghost" data-cfp="${esc(x.booking_id)}">Preview</button> ${ed ? `<button class="btn small ghost" data-cft="${esc(x.booking_id)}">Test to me</button>` : ""}</td></tr>`;
     $("#cfBody").className = "";
     $("#cfBody").innerHTML = `<p class="small muted" style="margin:0 0 10px">One email per booking: the arrival time and where the table is, who they are sitting with, each guest's pre-order, the drinks already paid for, and any balance still to pay. Each booking is emailed once. ${r.sent} sent so far, ${r.waiting} waiting.${r.unplaced.length ? ` <b>Not placed in the diary (will be skipped):</b> ${esc(r.unplaced.join(", "))}.` : ""}${r.no_email.length ? ` <b>No email address (skipped):</b> ${esc(r.no_email.join(", "))}.` : ""}</p>
       <div style="max-height:46vh;overflow:auto;margin:0 0 10px"><table class="t"><thead><tr><th>Arrive</th><th>Booking</th><th>Where</th><th>Guests</th><th>To pay</th><th></th><th></th></tr></thead><tbody>${r.rows.map(row).join("")}</tbody></table></div>
-      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;align-items:center"><span class="tiny muted">Test emails go to ${esc(staffEmail())} only.</span><span style="display:flex;gap:8px">${ed && r.waiting ? `<button class="btn" id="cfAll">Send to the ${r.waiting} waitingâ€¦</button>` : ""}<button class="btn ghost" onclick="closeModal()">Close</button></span></div><div id="cfMsg" class="small" style="margin-top:8px"></div>`;
+      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;align-items:center"><span class="tiny muted">Test emails go to ${esc(staffEmail())} only.</span><span style="display:flex;gap:8px">${ed && r.waiting ? `<button class="btn" id="cfAll">Send to the ${r.waiting} waiting…</button>` : ""}<button class="btn ghost" onclick="closeModal()">Close</button></span></div><div id="cfMsg" class="small" style="margin-top:8px"></div>`;
     $$("[data-cfp]").forEach(b => b.onclick = async () => {
       b.disabled = true;
       try {
@@ -771,7 +771,7 @@ async function preConfirm(){
           for (let i = 0; i < 12; i++) {
             const m = await px("admin.confirm", { date_id:id });
             for (const x of m.results) { if (x.ok) ok++; else bad.push(x.ref + " (" + x.error + ")"); }
-            $("#cfMsg").textContent = `Sent ${ok}â€¦`;
+            $("#cfMsg").textContent = `Sent ${ok}…`;
             if (!m.left) break;
           }
         } catch(e){ bad.push(e.message); }
@@ -812,7 +812,7 @@ async function preSend(ids, reminder, btn){
     for (let i = 0; i < ids.length; i += 10) {
       const r = await px("admin.send", { date_id: S.pre.id, booking_ids: ids.slice(i, i + 10), reminder });
       for (const x of r.results || []) { if (x.ok) sent++; else bad.push(x.ref + ": " + x.error); }
-      if (ids.length > 10) toast("Sent " + sent + " of " + ids.length + "â€¦");
+      if (ids.length > 10) toast("Sent " + sent + " of " + ids.length + "…");
     }
   } catch(e){ bad.push(e.message); }
   S.pre.note = sent ? `Sent ${sent} ${reminder ? "reminder" : "invitation"}${sent === 1 ? "" : "s"}.` + (bad.length ? ` ${bad.length} did not go: ${bad.slice(0, 5).join("; ")}.` : "") : "";
@@ -936,7 +936,7 @@ function expoSheet(){
 
 /* ====================================================================== place cards (party nights)
    One A4 landscape page per card: fold it across the middle and it stands as a tent. The top half is printed upside down so both faces read the right way up. One card per booker per table, in the expedite sheet's table order. */
-const cardCase = n => { n = String(n || "").trim(); return n && (n === n.toLowerCase() || n === n.toUpperCase()) ? n.toLowerCase().replace(/(^|[\s'â€™-])([a-zÃ -Ã¿])/g, (m, a, b) => a + b.toUpperCase()) : n; };
+const cardCase = n => { n = String(n || "").trim(); return n && (n === n.toLowerCase() || n === n.toUpperCase()) ? n.toLowerCase().replace(/(^|[\s'’-])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase()) : n; };
 async function preCards(btn){
   btn.disabled = true;
   let x; try { x = await px("admin.export", { date_id:S.pre.id }); } catch(e){ toast(e.message, true); btn.disabled = false; return; }
@@ -1018,7 +1018,7 @@ function payHtml(f){
     <tr><td class="small" style="padding:3px 12px 3px 0"><b>Remaining</b></td><td class="small">${bal == null ? `<span class="muted">-</span>` : bal > 0.004 ? `<b>${money(bal)}</b>` : bal < -0.004 ? `Overpaid by ${money(-bal)}` : `<span style="color:var(--good)">Paid in full</span>`}</td></tr></table>
     <p class="small" style="margin:10px 0 4px"><b>Additional payments and discounts</b></p>
     ${(f.pay_history || []).length ? `<div style="overflow-x:auto"><table class="t"><thead><tr><th>Added</th><th>By</th><th>Note</th><th class="n">Amount</th><th></th></tr></thead><tbody>${f.pay_history.map(x => `<tr${x.voided_at ? ` style="opacity:.5;text-decoration:line-through"` : ""}><td class="small">${esc(fmtDT(x.created_at))}</td><td class="small">${esc(x.by_name || "")}</td><td class="small">${esc(x.note || "")}${x.receipt_sent_at && !x.voided_at ? `<div class="tiny muted" style="text-decoration:none">Receipt emailed to ${esc(x.receipt_to || "")}, ${esc(fmtDT(x.receipt_sent_at))}</div>` : ""}</td><td class="n small">${isDisc(x) ? `<span class="muted">discount </span>` : ""}${money(x.amount)}</td><td class="small">${x.voided_at ? `<span class="muted" style="text-decoration:none">removed</span>` : edit ? `${isDisc(x) ? "" : `<a href="#" data-prec="${esc(x.id)}" title="Email the guest a receipt for this payment">${x.receipt_sent_at ? "Resend receipt" : "Email receipt"}</a> &middot; `}<a href="#" data-pvoid="${esc(x.id)}">Remove</a>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="small muted" style="margin:0">None yet.</p>`}
-    ${edit ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label style="flex:0 0 130px"><span class="muted tiny">Amount (Â£)</span><input id="bpAmt" type="number" min="0" step="0.01" placeholder="${bal != null && bal > 0.004 ? bal.toFixed(2) : "0.00"}"></label><label style="flex:1 1 180px"><span class="muted tiny">Note (optional)</span><input id="bpNote" type="text" maxlength="300" placeholder="e.g. balance by bank transfer"></label><button class="btn small" id="bpAdd" title="Record a payment that has already been taken (cash, bank transfer, card machine)">Payment already taken</button><button class="btn small ghost" id="bpNow" title="Open a SumUp payment page for this amount">Take payment now</button></div><div id="bpOut"></div>` : `<p class="tiny muted" style="margin:6px 0 0">You can look but not change: ask for edit rights on Christmas to add a payment.</p>`}`;
+    ${edit ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px"><label style="flex:0 0 130px"><span class="muted tiny">Amount (£)</span><input id="bpAmt" type="number" min="0" step="0.01" placeholder="${bal != null && bal > 0.004 ? bal.toFixed(2) : "0.00"}"></label><label style="flex:1 1 180px"><span class="muted tiny">Note (optional)</span><input id="bpNote" type="text" maxlength="300" placeholder="e.g. balance by bank transfer"></label><button class="btn small" id="bpAdd" title="Record a payment that has already been taken (cash, bank transfer, card machine)">Payment already taken</button><button class="btn small ghost" id="bpNow" title="Open a SumUp payment page for this amount">Take payment now</button></div><div id="bpOut"></div>` : `<p class="tiny muted" style="margin:6px 0 0">You can look but not change: ask for edit rights on Christmas to add a payment.</p>`}`;
 }
 /* ---- add additional people: choose how many and how much, then pay on a SumUp page; they join the booking once the payment is confirmed ---- */
 function addPeopleHtml(f){
@@ -1180,7 +1180,7 @@ async function showFull(id, ctx){
   const cadd = $("#bcAdd"); if (cadd) cadd.onclick = async () => { const t = $("#bcText").value.trim(); if (!t) { toast("Write a comment first.", true); return; } cadd.disabled = true; try { await px("admin.comment_add", { booking_id:id, comment:t }); await again("Comment added."); } catch(e){ toast(e.message, true); cadd.disabled = false; } };
   const rs = $("#fbResend"); if (rs) rs.onclick = async () => {
     if (!confirm((a.invite_sent_at ? "Send the pre-order form again to " : "Send the pre-order form to ") + b.email + "?")) return;
-    rs.disabled = true; rs.textContent = "Sendingâ€¦";
+    rs.disabled = true; rs.textContent = "Sending…";
     try {
       const r = await px("admin.send", { date_id: b.date_id, booking_ids: [id], reminder: !!a.invite_sent_at }), x = (r.results || [])[0];
       if (x && x.ok) { await again((a.invite_sent_at ? "Pre-order form resent to " : "Pre-order form sent to ") + x.to + "."); }
@@ -1248,7 +1248,7 @@ async function dgDayId(){
   const e = S.pre.events.find(x => x.event.key === "day"); if (!e) throw new Error("Christmas Day is not set up for pre-orders."); return e.date_id;
 }
 async function viewDiary(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { S.dgId = await dgDayId(); await pulseSnap("diary", S.dgId); S.dg = await px("admin.diary", { date_id:S.dgId }); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   renderDiary();
 }
@@ -1389,7 +1389,7 @@ function dgFree(side, table, seats, time){
     d.placed.filter(o => o.gid !== g.gid && o.side === side && parts(o.table).includes(table) && dgMin(o.time) < end && dgMin(o.end) > start).forEach(o => warn.push(`clashes with ${o.lead} (${o.time} to ${o.end})`));
     return warn;
   };
-  const row = g => { const w = list(g); return `<tr data-q="${esc((g.names + " " + g.refs.join(" ")).toLowerCase())}"><td><b>${esc(g.names)}</b><div class="tiny muted">${esc(g.refs.join(", "))}${g.asked ? " Â· asked " + esc(g.asked) : ""}${g.area_pref ? " Â· " + esc(g.area_pref) : ""}</div>${w.length ? `<div class="tiny" style="color:var(--attn)">${esc(w.join("; "))}</div>` : ""}</td><td class="n">${g.size}</td><td class="small"><span class="pill ${g.submitted ? "ok" : "warn"}">${g.submitted ? "Pre-order in" : "No pre-order"}</span><div class="tiny muted">${g.time ? "now " + esc(g.time) + (g.table ? ", table " + esc(g.table) : "") : "not placed"}</div></td><td><button class="btn small" data-put="${esc(g.gid)}">Put here</button></td></tr>`; };
+  const row = g => { const w = list(g); return `<tr data-q="${esc((g.names + " " + g.refs.join(" ")).toLowerCase())}"><td><b>${esc(g.names)}</b><div class="tiny muted">${esc(g.refs.join(", "))}${g.asked ? " · asked " + esc(g.asked) : ""}${g.area_pref ? " · " + esc(g.area_pref) : ""}</div>${w.length ? `<div class="tiny" style="color:var(--attn)">${esc(w.join("; "))}</div>` : ""}</td><td class="n">${g.size}</td><td class="small"><span class="pill ${g.submitted ? "ok" : "warn"}">${g.submitted ? "Pre-order in" : "No pre-order"}</span><div class="tiny muted">${g.time ? "now " + esc(g.time) + (g.table ? ", table " + esc(g.table) : "") : "not placed"}</div></td><td><button class="btn small" data-put="${esc(g.gid)}">Put here</button></td></tr>`; };
   openModal(`<h3 style="margin:0 0 2px">Table ${esc(table)} at ${esc(time)}</h3><p class="small muted" style="margin:0 0 8px">${esc(sideName)}, seats ${seats}. Choose a booking to put here. It will be placed by hand, so the diary will not move it.</p>
     <input id="dgfQ" placeholder="Search by name or booking reference" style="width:100%;margin:0 0 8px">
     <div style="max-height:52vh;overflow:auto"><table class="t"><thead><tr><th>Booking</th><th class="n">Guests</th><th>Now</th><th></th></tr></thead><tbody id="dgfList">${all.slice().sort((a, b) => (!!a.time - !!b.time) || (b.submitted - a.submitted) || a.lead.localeCompare(b.lead)).map(row).join("") || `<tr><td colspan="4" class="muted">No bookings.</td></tr>`}</tbody></table></div>
@@ -1436,10 +1436,10 @@ function dgPrint(){
     const gs = pl.filter(g => g.side === side).slice().sort((a, b) => dgMin(a.time) - dgMin(b.time) || a.names.localeCompare(b.names)), tot = sideTotals(side);
     const rows = gs.map(g => '<tr><td class="tm">' + esc(g.time) + '</td><td class="nm"><b>' + esc(g.names) + '</b>' + (g.manual ? '<span class="tag rd">ResDiary</span>' : '') + (g.access ? '<span class="tag acc">Access</span>' : '') + (g.access && g.access_note ? '<div style="font-size:7.3pt;color:#8A1C2B">' + esc(g.access_note) + '</div>' : '') + '</td><td class="gs">' + guestsCell(g) + '</td><td class="tb"><b>' + (g.table ? esc(g.table) : "?") + '</b></td><td class="wh">' + esc(noteOf(g)) + '</td><td class="dt">' + esc(g.diet || (g.dietary ? "see booking" : "")) + '</td><td class="ar"><span class="box"></span></td></tr>').join("");
     const label = side === "marquee" ? "Marquee" : "Restaurant, Orangery and George Ridley Room";
-    return '<section class="pg">' + hdr("Arrivals: " + (side === "marquee" ? "Marquee" : "Restaurant"), label + " Â· " + fmtDay, tot) + '<table class="lt"><thead><tr><th style="width:15mm">Time</th><th>Name</th><th style="width:34mm">Guests</th><th style="width:17mm">Table</th><th style="width:52mm">Where the table is</th><th style="width:70mm">Dietary notes</th><th style="width:15mm;text-align:center">Arrived</th></tr></thead><tbody>' + rows + '</tbody></table></section>';
+    return '<section class="pg">' + hdr("Arrivals: " + (side === "marquee" ? "Marquee" : "Restaurant"), label + " · " + fmtDay, tot) + '<table class="lt"><thead><tr><th style="width:15mm">Time</th><th>Name</th><th style="width:34mm">Guests</th><th style="width:17mm">Table</th><th style="width:52mm">Where the table is</th><th style="width:70mm">Dietary notes</th><th style="width:15mm;text-align:center">Arrived</th></tr></thead><tbody>' + rows + '</tbody></table></section>';
   };
   const rt = sideTotals("restaurant"), mt = sideTotals("marquee");
-  const html = '<section class="pg">' + hdr("Christmas Day table plan: Restaurant", "Main Restaurant, Orangery and George Ridley Room Â· " + fmtDay, rt) + grid("restaurant") + legend + '</section>' +
+  const html = '<section class="pg">' + hdr("Christmas Day table plan: Restaurant", "Main Restaurant, Orangery and George Ridley Room · " + fmtDay, rt) + grid("restaurant") + legend + '</section>' +
     '<section class="pg">' + hdr("Christmas Day table plan: Marquee", fmtDay, mt) + grid("marquee") + legend + '</section>' + sheet("restaurant") + sheet("marquee");
   const old = $("#planOv"); if (old) old.remove();
   const ov = document.createElement("div"); ov.id = "planOv";
@@ -1484,7 +1484,7 @@ async function dgKitchenPrint(){
     sync();
   };
   document.querySelectorAll('[name="kpWhich"]').forEach(i => i.onchange = () => { some = i.value === "some" && i.checked; draw(); sync(); });
-  $("#kpGo").onclick = async () => { const b = $("#kpGo"); b.disabled = true; b.textContent = "Sendingâ€¦"; try { const out = await px("admin.print_preorders", { date_id:S.dgId, dry:false, ...(some ? { only:[...chosen] } : {}) }); closeModal(); toast(out.tickets + " tickets sent to the kitchen printer."); } catch(e){ toast(e.message, true); b.disabled = false; sync(); } };
+  $("#kpGo").onclick = async () => { const b = $("#kpGo"); b.disabled = true; b.textContent = "Sending…"; try { const out = await px("admin.print_preorders", { date_id:S.dgId, dry:false, ...(some ? { only:[...chosen] } : {}) }); closeModal(); toast(out.tickets + " tickets sent to the kitchen printer."); } catch(e){ toast(e.message, true); b.disabled = false; sync(); } };
 }
 /* a test of the kitchen printer: the first 3 arrivals in the Restaurant and the first 3 in the Marquee, all three copies, as if they were the only bookings (marked TEST on the ticket) */
 async function dgKitchenTest(){
@@ -1493,7 +1493,7 @@ async function dgKitchenTest(){
     <p class="small" style="margin:0 0 8px">This sends <b>${r.tickets} test tickets</b>: the first ${r.restaurant} arrivals in the Restaurant and the first ${r.marquee} in the Marquee, with all three copies of each (Kitchen, The Pass, Host), in the same order as the real print. Nothing else is sent.</p>
     <p class="small muted" style="margin:0 0 10px">The tickets carry the real booking details but are marked <b>TEST - DO NOT MAKE</b> at the top and bottom.</p>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="ktGo">Print ${r.tickets} test tickets</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
-  $("#ktGo").onclick = async () => { $("#ktGo").disabled = true; $("#ktGo").textContent = "Sendingâ€¦"; try { const out = await px("admin.print_preorders", { date_id:S.dgId, dry:false, test:true }); closeModal(); toast(out.tickets + " test tickets sent to the kitchen printer."); } catch(e){ toast(e.message, true); $("#ktGo").disabled = false; $("#ktGo").textContent = "Print " + r.tickets + " test tickets"; } };
+  $("#ktGo").onclick = async () => { $("#ktGo").disabled = true; $("#ktGo").textContent = "Sending…"; try { const out = await px("admin.print_preorders", { date_id:S.dgId, dry:false, test:true }); closeModal(); toast(out.tickets + " test tickets sent to the kitchen printer."); } catch(e){ toast(e.message, true); $("#ktGo").disabled = false; $("#ktGo").textContent = "Print " + r.tickets + " test tickets"; } };
 }
 const loadExcelJS = () => new Promise((res, rej) => { if (window.ExcelJS) return res(window.ExcelJS); const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"; s.onload = () => window.ExcelJS ? res(window.ExcelJS) : rej(new Error("no")); s.onerror = () => rej(new Error("no")); document.head.appendChild(s); });
 async function dgAct(a, btn){
@@ -1515,7 +1515,7 @@ async function dgAct(a, btn){
         const buf = await wb.xlsx.writeBuffer();
         const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); el.download = r.xlsx_name; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 1500);
       } else {
-        const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob(["ï»¿" + r.csv], { type:"text/csv" })); el.download = r.filename; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 1500);
+        const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob(["﻿" + r.csv], { type:"text/csv" })); el.download = r.filename; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 1500);
       }
       toast("Booking report downloaded: " + r.bookings + " bookings.");
     } catch(e){ toast(e.message, true); }
@@ -1632,7 +1632,7 @@ async function preAuto(){
     try { await px("admin.settings_set", { chase_on:$("#arC").checked, chase_days:Number($("#arCd").value), pay_on:$("#arP").checked, pay_due:$("#arPd").value, digest_on:$("#arD").checked, digest_from:$("#arDd").value, digest_to:$("#arDt").value }); closeModal(); toast("Saved."); } catch(e){ toast(e.message, true); }
   };
   $("#arShow").onclick = async () => {
-    const box = $("#arPlan"); box.textContent = "Lookingâ€¦";
+    const box = $("#arPlan"); box.textContent = "Looking…";
     try {
       const r = await px("admin.rem_plan", { as_of:$("#arDay").value });
       const names = l => l.slice(0, 40).map(x => `${esc(x.name)} <span class="muted">${esc(x.ref)}</span>`).join(", ") + (l.length > 40 ? `, and ${l.length - 40} more` : "");
@@ -1663,7 +1663,7 @@ const wlWhen = iso => iso ? new Intl.DateTimeFormat("en-GB", { timeZone:"Europe/
 const wlLeft = iso => { const ms = new Date(iso) - Date.now(); if (ms <= 0) return "expired"; const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000); return h + "h " + String(m).padStart(2, "0") + "m left"; };
 const wlParty = r => [r.adults ? r.adults + " adult" + (r.adults === 1 ? "" : "s") : "", r.children ? r.children + " child" + (r.children === 1 ? "" : "ren") : "", r.under3 ? r.under3 + " under 3" : ""].filter(Boolean).join(", ");
 async function viewWaiting(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { S.wl.data = await px("admin.wait_list"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.view === "waiting") renderWaiting();
 }
@@ -1720,7 +1720,7 @@ async function wlOffer(id){
       <label class="small">Under 3s eating (${esc(money(p.infant))})<br><input type="number" id="wo_i" min="0" max="10" value="${n(r.offer_infants, 0)}" style="width:80px"></label></div>
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px"><label class="small">Arrival<br><select id="wo_t">${times.map(t => `<option value="${t}"${t === startTime ? " selected" : ""}>${esc(wlTime(t))}</option>`).join("")}</select></label>
       <label class="small">Where<br><select id="wo_w"><option value="restaurant"${startArea === "restaurant" ? " selected" : ""}>Restaurant</option><option value="marquee"${startArea === "marquee" ? " selected" : ""}>Marquee</option></select></label></div>
-    <div id="wo_fit" class="small" style="margin:10px 0;padding:9px 11px;background:var(--attn-bg,#F4EFD3);border-radius:8px">Checking the diaryâ€¦</div>
+    <div id="wo_fit" class="small" style="margin:10px 0;padding:9px 11px;background:var(--attn-bg,#F4EFD3);border-radius:8px">Checking the diary…</div>
     <label class="small">A line for the email (optional)<br><textarea id="wo_m" rows="2" maxlength="400" style="width:100%" placeholder="e.g. We have moved you to the Marquee so your whole party can sit together."></textarea></label>
     <p style="margin:10px 0 4px;font-size:17px"><b>Total to pay: <span id="wo_tot"></span></b></p>
     <label class="small" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="wo_s" checked> Email the guest now, with the payment link (good for ${d.hours} hours)</label>
@@ -1730,7 +1730,7 @@ async function wlOffer(id){
   const total = () => { const a = n($("#wo_a").value, 0), c = n($("#wo_c").value, 0), i = n($("#wo_i").value, 0); return a * p.adult + c * p.child + i * p.infant; };
   const fit = () => {
     $("#wo_tot").textContent = money(total());
-    const el = $("#wo_fit"); if (!probe) { el.textContent = "Checking the diaryâ€¦"; return; }
+    const el = $("#wo_fit"); if (!probe) { el.textContent = "Checking the diary…"; return; }
     const t = $("#wo_t").value, w = $("#wo_w").value, row = probe.rows.find(x => x.time === t && x.side === w);
     const alt = probe.rows.filter(x => x.pacing_ok && (x.table3h || x.table2h)).slice(0, 40);
     if (row && row.pacing_ok && (row.table3h || row.table2h)) el.innerHTML = `<b>Room in the diary:</b> ${esc(wlTime(t))} in the ${esc(wlArea(w))}${row.table3h ? ", table " + esc(row.table3h) : ""}.`;
@@ -1744,7 +1744,7 @@ async function wlOffer(id){
   $("#woGo").onclick = async () => {
     const send = $("#wo_s").checked, tot = total();
     if (!confirm((send ? "Email " + r.name + " now" : "Make the payment link for " + r.name + " (no email)") + " for " + money(tot) + "? They will have " + d.hours + " hours to pay.")) return;
-    $("#woGo").disabled = true; $("#woGo").textContent = "Sendingâ€¦";
+    $("#woGo").disabled = true; $("#woGo").textContent = "Sending…";
     try {
       const out = await px("admin.wait_offer", { id:r.id, adults:n($("#wo_a").value, 0), children:n($("#wo_c").value, 0), infants:n($("#wo_i").value, 0), time:$("#wo_t").value, area:$("#wo_w").value, message:$("#wo_m").value, send });
       closeModal();
@@ -1762,7 +1762,7 @@ async function wlOffer(id){
 S.web = S.web || { data:null, filter:"paid" };
 const WEB_STATE = { open:["ok", "Open"], closed:["warn", "Closed"], soldout:["bad", "Sold out"], over:["", "Ended"] };
 async function viewWeb(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { S.web.data = await px("admin.web_list"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.view === "website") renderWeb();
 }
@@ -1814,7 +1814,7 @@ function mqBookings(diary){
   return diary.placed.filter(g => g.side === "marquee").map(g => ({ key: g.manual ? "m:" + g.id : g.booking_ids[0], name: g.names, size: g.size, start: mqMin(g.time), end: mqMin(g.end), refs: (g.refs || []).join(" "), access: !!g.access, manual: !!g.manual, locked: !!g.locked }));
 }
 async function viewMarquee(){
-  $("#views").innerHTML = `<div class="empty">Loading the Marqueeâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading the Marquee…</div>`;
   const m = S.mq; m.full = false;
   try {
     m.dateId = await dgDayId();
@@ -1832,7 +1832,7 @@ function renderMarquee(){
   const plan = m.plan, rec = MQ.reconcile(plan, m.bookings), st = MQ.stats(plan, m.bookings), probs = MQ.problems(plan), bad = new Set(); probs.forEach(p => { bad.add(p.a); if (p.b) bad.add(p.b); });
   const si = mqSlot(m.at);
   const guestsIn = s => { let n = 0; plan.tables.forEach(t => { if (MQ.sectionOf(t.x) === s) { const b = MQ.sittingAt(t, rec.byKey, m.at == null ? -1 : m.at); if (b) n += b.size; } }); return n; };
-  const secText = [0, 1].map(s => m.at == null ? `busiest: ${st.peak[s]} tables` : `${st.counts[s][si]} tables in use Â· ${guestsIn(s)} guests`);
+  const secText = [0, 1].map(s => m.at == null ? `busiest: ${st.peak[s]} tables` : `${st.counts[s][si]} tables in use · ${guestsIn(s)} guests`);
   const timeOpts = `<option value="">Whole day</option>` + Array.from({ length: (MQ.T1 - MQ.T0) / MQ.STEP }, (_, i) => MQ.T0 + i * MQ.STEP).map(t => `<option value="${t}"${m.at === t ? " selected" : ""}>${MQ.hm(t)}</option>`).join("");
   const rows = []; for (let t = MQ.T0; t < 19 * 60 + 1; t += 30) { const i = (t - MQ.T0) / MQ.STEP, c = [st.counts[0][i], st.counts[1][i]], gap = Math.max(...c) - Math.min(...c); rows.push(`<tr><th class="${m.at === t ? "cur" : ""}">${MQ.hm(t)}</th>${c.map(v => `<td class="${gap >= 3 ? "bad" : ""}${m.at === t ? " cur" : ""}">${v}</td>`).join("")}</tr>`); }
   const inv = plan.inventory || MQ.DEFAULT_INVENTORY, used = st.used;
@@ -1842,8 +1842,8 @@ function renderMarquee(){
       <button class="btn small" data-mq="print">Print the plan</button> <button class="btn small ghost" data-mq="full">Full screen</button> ${edit ? `<button class="btn small ghost" data-mq="add">Add a table</button> <button class="btn small ghost" data-mq="furn">Furniture we have</button> <button class="btn small ghost" data-mq="rebuild">Rebuild automatically</button>` : ""}</div>
     ${oldPlan ? `<div class="flags"><b>This plan was laid out for three sections</b>The room now has two teams. The tables are still where they were, but they were not arranged to keep the two teams evenly busy.${edit ? ` <button class="btn small" data-mq="rebuild2" style="margin-left:8px">Rebuild for two teams</button>` : ""}</div>` : ""}
     <div class="mqbar"><button class="btn small ghost" data-mq="prev" aria-label="Earlier">&lsaquo;</button><select id="mqAt" aria-label="Time of day">${timeOpts}</select><button class="btn small ghost" data-mq="next" aria-label="Later">&rsaquo;</button>
-      <span class="small muted">${m.at == null ? "Showing the whole day: each table shows its first booking." : "Showing who is at each table at " + MQ.hm(m.at) + "; faded tables are free."}</span><span class="spacer"></span><span class="small muted" id="mqSaved">${esc(m.err || (m.dirty ? "Savingâ€¦" : m.saved))}</span></div>
-    <div class="mqgrid"><div class="card mqplan${m.full ? " mqfull" : ""}" style="padding:6px">${m.full ? `<div class="mqfbar"><button class="btn small" data-mq="unfull">Exit full screen</button><button class="btn small ghost" data-mq="prev" aria-label="Earlier">&lsaquo;</button><select id="mqAt2" aria-label="Time of day">${timeOpts}</select><button class="btn small ghost" data-mq="next" aria-label="Later">&rsaquo;</button><span class="small muted">${m.at == null ? "Whole day: each table shows its first booking." : "Who is at each table at " + MQ.hm(m.at) + "."}</span><span class="spacer"></span><span class="small muted">${esc(m.err || (m.dirty ? "Savingâ€¦" : m.saved))}</span></div><div class="mqfit">` : ""}${MQ.svg(plan, m.bookings, { at:m.at, edit:edit, bad, sections:secText })}${m.full ? "</div>" : ""}</div>
+      <span class="small muted">${m.at == null ? "Showing the whole day: each table shows its first booking." : "Showing who is at each table at " + MQ.hm(m.at) + "; faded tables are free."}</span><span class="spacer"></span><span class="small muted" id="mqSaved">${esc(m.err || (m.dirty ? "Saving…" : m.saved))}</span></div>
+    <div class="mqgrid"><div class="card mqplan${m.full ? " mqfull" : ""}" style="padding:6px">${m.full ? `<div class="mqfbar"><button class="btn small" data-mq="unfull">Exit full screen</button><button class="btn small ghost" data-mq="prev" aria-label="Earlier">&lsaquo;</button><select id="mqAt2" aria-label="Time of day">${timeOpts}</select><button class="btn small ghost" data-mq="next" aria-label="Later">&rsaquo;</button><span class="small muted">${m.at == null ? "Whole day: each table shows its first booking." : "Who is at each table at " + MQ.hm(m.at) + "."}</span><span class="spacer"></span><span class="small muted">${esc(m.err || (m.dirty ? "Saving…" : m.saved))}</span></div><div class="mqfit">` : ""}${MQ.svg(plan, m.bookings, { at:m.at, edit:edit, bad, sections:secText })}${m.full ? "</div>" : ""}</div>
     <div class="mqside">
       <div class="card"><h3>Balance between the two teams</h3><p class="small muted" style="margin:0 0 6px">Tables in use at each time. Amber means one team has 3 or more tables more than the other.</p>
         <table class="mqbal"><thead><tr><th></th><th>Team 1</th><th>Team 2</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>
@@ -1867,7 +1867,7 @@ function mqAct(a){
   if (a === "place") { const made = MQ.placeNew(m.plan, m.bookings); mqChanged(); toast(made.length ? "Put on tables, with " + made.length + " new table" + (made.length === 1 ? "" : "s") + "." : "Put on tables."); return renderMarquee(); }
 }
 /* saving: shortly after any change */
-function mqChanged(){ const m = S.mq; m.dirty = true; clearTimeout(m.timer); m.timer = setTimeout(mqSaveNow, 900); const el = $("#mqSaved"); if (el) el.textContent = "Savingâ€¦"; }
+function mqChanged(){ const m = S.mq; m.dirty = true; clearTimeout(m.timer); m.timer = setTimeout(mqSaveNow, 900); const el = $("#mqSaved"); if (el) el.textContent = "Saving…"; }
 async function mqSaveNow(){
   const m = S.mq; if (!m.plan || !canEdit()) return;
   try { const out = await px("admin.mq_save", { date_id:m.dateId, plan:m.plan }); m.dirty = false; m.err = ""; m.saved = "Saved " + fmtDT(out.saved_at); }
@@ -1904,9 +1904,9 @@ function mqTableModal(id){
   const sec = MQ.sectionOf(t.x), seats = MQ.seatsOf(t);
   const typeOpts = Object.keys(MQ.TYPES).map(k => `<option value="${k}"${t.type === k ? " selected" : ""}>${MQ.TYPES[k].label}</option>`).join("");
   openModal(`<h3 style="margin:0 0 2px">${esc(t.id)}: ${esc(T.label)}${t.type === "trestle" && (t.n || 1) > 1 ? ", " + t.n + " joined" : ""}</h3>
-    <p class="small muted" style="margin:0 0 8px">Seats ${seats} Â· Team ${sec + 1}</p>
-    <div id="mqSits">${sits.length ? sits.map((b, i) => `<div class="mqsit"><span class="small">${MQ.hm(b.start)}-${MQ.hm(b.end)}</span>${edit ? `<select data-swap="${esc(b.key)}">${sorted.map(o => `<option value="${esc(o.key)}"${o.key === b.key ? " selected" : ""}>${esc(label(o))}</option>`).join("")}</select><button class="btn small ghost" data-rm="${esc(b.key)}">Remove</button>` : `<span><b>${esc(b.name)}</b> (${b.size})${b.refs ? " Â· " + esc(b.refs) : ""}</span><span></span>`}</div>`).join("") : `<div class="small muted">Nobody is booked at this table.</div>`}</div>
-    ${edit ? `<div class="mqsit"><span class="small">Add</span><select id="mqAddB"><option value="">Choose a bookingâ€¦</option>${sorted.filter(b => !where[b.key] || where[b.key] !== t.id).map(b => `<option value="${esc(b.key)}">${esc(label(b))}</option>`).join("")}</select><button class="btn small" id="mqAddGo">Add</button></div>` : ""}
+    <p class="small muted" style="margin:0 0 8px">Seats ${seats} · Team ${sec + 1}</p>
+    <div id="mqSits">${sits.length ? sits.map((b, i) => `<div class="mqsit"><span class="small">${MQ.hm(b.start)}-${MQ.hm(b.end)}</span>${edit ? `<select data-swap="${esc(b.key)}">${sorted.map(o => `<option value="${esc(o.key)}"${o.key === b.key ? " selected" : ""}>${esc(label(o))}</option>`).join("")}</select><button class="btn small ghost" data-rm="${esc(b.key)}">Remove</button>` : `<span><b>${esc(b.name)}</b> (${b.size})${b.refs ? " · " + esc(b.refs) : ""}</span><span></span>`}</div>`).join("") : `<div class="small muted">Nobody is booked at this table.</div>`}</div>
+    ${edit ? `<div class="mqsit"><span class="small">Add</span><select id="mqAddB"><option value="">Choose a booking…</option>${sorted.filter(b => !where[b.key] || where[b.key] !== t.id).map(b => `<option value="${esc(b.key)}">${esc(label(b))}</option>`).join("")}</select><button class="btn small" id="mqAddGo">Add</button></div>` : ""}
     ${issues.length ? `<div style="margin:8px 0">${issues.map(i => `<div class="mqwarn">${esc(i)}</div>`).join("")}</div>` : ""}
     ${edit ? `<div class="row" style="gap:10px;margin:12px 0 4px;flex-wrap:wrap"><label class="small">Table<br><select id="mqType">${typeOpts}</select></label>
       <label class="small" id="mqNwrap" style="${t.type === "trestle" ? "" : "display:none"}">Joined<br><select id="mqN">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}"${(t.n || 1) === n ? " selected" : ""}>${n} (seats ${6 * n + 2})</option>`).join("")}</select></label>
@@ -1949,7 +1949,7 @@ function mqPrint(){
   const rec = MQ.reconcile(plan, m.bookings), st = MQ.stats(plan, m.bookings);
   const day = m.diary ? new Intl.DateTimeFormat("en-GB", { weekday:"long", day:"numeric", month:"long", year:"numeric", timeZone:"Europe/London" }).format(new Date(m.diary.show.starts_at)) : "Christmas Day";
   const now = new Intl.DateTimeFormat("en-GB", { day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", timeZone:"Europe/London" }).format(new Date());
-  const hdr = (t, sub) => `<div class="ph"><img src="../app/logo-dark.png" alt=""><div class="tt"><h1>${esc(t)}</h1><div class="sub">${esc(sub)}</div></div><div class="tot"><b>${m.bookings.reduce((a, b) => a + b.size, 0)} guests</b>${m.bookings.length} bookings Â· printed ${esc(now)}</div></div>`;
+  const hdr = (t, sub) => `<div class="ph"><img src="../app/logo-dark.png" alt=""><div class="tt"><h1>${esc(t)}</h1><div class="sub">${esc(sub)}</div></div><div class="tot"><b>${m.bookings.reduce((a, b) => a + b.size, 0)} guests</b>${m.bookings.length} bookings · printed ${esc(now)}</div></div>`;
   const secText = [0, 1].map(s => `busiest: ${st.peak[s]} tables`);
   const furnLine = Object.keys(st.used).map(k => `${st.used[k]} ${MQ.TYPES[k].label.toLowerCase()}${st.used[k] === 1 ? "" : "s"}`).join(", ");
   const ts = plan.tables.slice().sort((a, b) => a.id.localeCompare(b.id, "en", { numeric:true }));
@@ -2057,7 +2057,7 @@ const spDef = key => SP_WORDS.find(w => w.key === key).def;
 const spW = key => String(S.sp.names[key] || "").trim() || spDef(key);
 const spLines = key => spW(key).split("\n").map(x => x.trim()).filter(Boolean);
 async function viewStaffing(){
-  $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   try { const r = await px("admin.staffing_get"); S.sp.names = r.names || {}; S.sp.meta = r; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.view === "staffing") renderStaffing();
 }
@@ -2078,7 +2078,7 @@ function renderStaffing(){
       </div>
       <div>${ed ? `<p class="small muted" style="margin:0 0 8px">The wording of the briefing can be typed over: click any paragraph or list below and change it. It saves by itself. Put a role in curly brackets, like {Bar runner}, and the names typed on the left appear in its place. In a list, one line is one point.</p>` : ""}<div class="bfpaper" id="spDoc"></div></div></div>`;
   spRefresh();
-  const save = (wait) => { if ($("#spSave")) $("#spSave").textContent = "Savingâ€¦";
+  const save = (wait) => { if ($("#spSave")) $("#spSave").textContent = "Saving…";
     clearTimeout(S.sp.timer); S.sp.timer = setTimeout(async () => {
       try { const r = await px("admin.staffing_set", { names:S.sp.names }); S.sp.meta = r; if ($("#spSave")) $("#spSave").textContent = "Saved " + fmtDT(r.updated_at) + (r.updated_by ? " by " + r.updated_by : ""); }
       catch(e){ if ($("#spSave")) $("#spSave").textContent = "Not saved: " + e.message; toast(e.message, true); }
@@ -2143,7 +2143,7 @@ function goView(v){
   window.scrollTo(0, 0); (VIEWS[v] || viewEvents)();
 }
 async function boot(){
-  $("#app").hidden = false; $("#views").innerHTML = `<div class="empty">Loadingâ€¦</div>`;
+  $("#app").hidden = false; $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   let d; try { d = await api("bootstrap"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}<br><br><span class="muted">Open this from the Staff Portal so it knows who you are.</span></div>`; return; }
   S.me = d.me; S.people = d.people; $("#whoname").textContent = S.me.name;
   const mine = TABS.filter(t => S.me.isAdmin || S.me.tabs.includes(t[0]));
