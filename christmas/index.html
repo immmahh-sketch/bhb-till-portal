@@ -154,13 +154,13 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 #cardOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px} #cardOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:297mm;margin:0 auto 12px}
 .cdpg{width:297mm;height:210mm;margin:0 auto 12px;background:#fff;box-shadow:var(--shadow);display:flex;flex-direction:column;position:relative;overflow:hidden;box-sizing:border-box}
 .cdhalf{position:relative;flex:1 1 50%;height:105mm;box-sizing:border-box} .cdhalf.up{transform:rotate(180deg)}
-.cdb1{position:absolute;inset:7mm;border:.7mm solid #C1A51D} .cdb2{position:absolute;inset:9.6mm;border:.25mm solid #C1A51D}
+.cdb1{position:absolute;inset:7mm;border:.7mm solid #C1A51D} .cdb2{position:absolute;inset:9.6mm;border:.45mm solid #A31C2F}
 .cdh{position:absolute;width:30mm;height:30mm} .cdh.tl{left:10mm;top:10mm} .cdh.tr{right:10mm;top:10mm;transform:scaleX(-1)} .cdh.bl{left:10mm;bottom:10mm;transform:scaleY(-1)} .cdh.br{right:10mm;bottom:10mm;transform:scale(-1,-1)}
 .cdin{position:absolute;inset:12mm 44mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center}
 .cdin img{height:15mm;width:auto}
-.cdnm{font-family:var(--display);font-weight:600;color:#4D604F;line-height:1.05;text-wrap:balance;max-width:100%;outline:0;font-style:normal;cursor:text} .cdnm:hover{outline:1px dashed #C1A51D}
+.cdnm{white-space:pre-line;font-family:var(--display);font-weight:600;color:#4D604F;line-height:1.08;text-wrap:balance;max-width:100%;outline:0;font-style:normal;cursor:text} .cdnm:hover{outline:1px dashed #C1A51D}
 .cdrule{display:flex;align-items:center;gap:3mm;width:70mm} .cdrule i{flex:1;height:0;border-top:.3mm solid #C1A51D} .cdrule svg{width:5mm;height:5mm}
-.cdmc{font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-size:9pt;letter-spacing:.34em;text-transform:uppercase;color:#3F2F28;margin-top:-4mm}
+.cdmc{font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-size:9pt;letter-spacing:.34em;text-transform:uppercase;color:#A31C2F;font-weight:700;margin-top:-4mm}
 .cdfold{position:absolute;top:50%;width:6mm;border-top:.3mm solid #999} .cdfold.l{left:0} .cdfold.r{right:0}
 #expOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px} #expOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:297mm;margin:0 auto 12px}
 .exppaper{width:297mm;max-width:100%;margin:0 auto;background:#fff;color:#262626;font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-size:10pt;line-height:1.3;padding:10mm;box-sizing:border-box;box-shadow:var(--shadow)}
@@ -941,23 +941,24 @@ async function preCards(btn){
   btn.disabled = true;
   let x; try { x = await px("admin.export", { date_id:S.pre.id }); } catch(e){ toast(e.message, true); btn.disabled = false; return; }
   btn.disabled = false;
-  const pairs = new Map();
-  for (const r of x.rows || []) { const t = String(r.table_number || "").trim(), b = cardCase(r.booked_by); if (!b) continue; const k = t + "\u0000" + b; if (!pairs.has(k)) pairs.set(k, { t, b }); }
-  if (!pairs.size) { toast("There are no bookings to make cards for yet.", true); return; }
+  const byTable = new Map(), alone = new Set();
+  for (const r of x.rows || []) { const t = String(r.table_number || "").trim(), b = cardCase(r.booked_by); if (!b) continue; if (!t) { alone.add(b); continue; } if (!byTable.has(t)) byTable.set(t, []); if (!byTable.get(t).includes(b)) byTable.get(t).push(b); }
+  const pairs = [...byTable.entries()].map(([t, names]) => ({ t, names })).concat([...alone].map(b => ({ t:"", names:[b] })));
+  if (!pairs.length) { toast("There are no bookings to make cards for yet.", true); return; }
   let saved = []; try { saved = JSON.parse(localStorage.getItem(expoKey(S.pre.id)) || "[]"); } catch(_e){}
   const rank = t => !t ? 1e9 : saved.indexOf(t) >= 0 ? saved.indexOf(t) : 1e6;
-  const list = [...pairs.values()].sort((a, b) => rank(a.t) - rank(b.t) || a.t.localeCompare(b.t, "en", { numeric:true }) || a.b.localeCompare(b.b));
-  const holly = `<symbol id="cdHolly" viewBox="0 0 60 60"><g fill="#4D604F"><path d="M6 54 C10 30 24 16 44 10 C42 28 30 44 6 54Z"/><path d="M12 58 C24 46 44 44 58 46 C48 58 30 62 12 58Z"/></g><g stroke="#F8F8F8" stroke-width="1" fill="none"><path d="M9 51 C20 36 30 26 41 14"/><path d="M16 56 C30 51 44 49 55 47"/></g><g fill="#C1A51D"><circle cx="14" cy="40" r="3.4"/><circle cx="21" cy="45" r="3.4"/><circle cx="18" cy="35" r="3.4"/></g></symbol>
-    <symbol id="cdStar" viewBox="-10 -10 20 20"><path d="M0-9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z" fill="#C1A51D"/></symbol>`;
-  const half = (b, i, up) => { const fs = b.length <= 12 ? 70 : b.length <= 18 ? 56 : b.length <= 26 ? 42 : 32;
+  const list = pairs.sort((a, b) => rank(a.t) - rank(b.t) || a.t.localeCompare(b.t, "en", { numeric:true }) || a.names[0].localeCompare(b.names[0]));
+  const holly = `<symbol id="cdHolly" viewBox="0 0 60 60"><g fill="#4D604F"><path d="M6 54 C10 30 24 16 44 10 C42 28 30 44 6 54Z"/><path d="M12 58 C24 46 44 44 58 46 C48 58 30 62 12 58Z"/></g><g stroke="#F8F8F8" stroke-width="1" fill="none"><path d="M9 51 C20 36 30 26 41 14"/><path d="M16 56 C30 51 44 49 55 47"/></g><g fill="#A31C2F"><circle cx="14" cy="40" r="3.4"/><circle cx="21" cy="45" r="3.4"/><circle cx="18" cy="35" r="3.4"/></g></symbol>
+    <symbol id="cdStar" viewBox="-10 -10 20 20"><path d="M0-9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z" fill="#A31C2F"/></symbol>`;
+  const half = (names, i, up) => { const longest = Math.max(...names.map(n => n.length)), k = names.length, one = longest <= 12 ? 70 : longest <= 18 ? 56 : longest <= 26 ? 42 : 32, fs = Math.max(20, Math.round(one * (k === 1 ? 1 : k === 2 ? .78 : k === 3 ? .6 : k === 4 ? .46 : .36)));
     return `<div class="cdhalf${up ? " up" : ""}"><div class="cdb1"></div><div class="cdb2"></div>
       <svg class="cdh tl"><use href="#cdHolly"/></svg><svg class="cdh tr"><use href="#cdHolly"/></svg><svg class="cdh bl"><use href="#cdHolly"/></svg><svg class="cdh br"><use href="#cdHolly"/></svg>
-      <div class="cdin"><img src="../app/logo-dark.png" alt="Black Horse Beamish"><div class="cdnm" data-cn="${i}" contenteditable="plaintext-only" spellcheck="false" style="font-size:${fs}pt">${esc(b)}</div>
+      <div class="cdin"><img src="../app/logo-dark.png" alt="Black Horse Beamish"><div class="cdnm" data-cn="${i}" contenteditable="plaintext-only" spellcheck="false" style="font-size:${fs}pt">${names.map(esc).join("\n")}</div>
       <div class="cdrule"><i></i><svg><use href="#cdStar"/></svg><i></i></div><div class="cdmc">Merry Christmas</div></div></div>`; };
-  const pages = list.map((c, i) => `<div class="cdpg">${half(c.b, i, true)}${half(c.b, i, false)}<span class="cdfold l"></span><span class="cdfold r"></span></div>`).join("");
+  const pages = list.map((c, i) => `<div class="cdpg">${half(c.names, i, true)}${half(c.names, i, false)}<span class="cdfold l"></span><span class="cdfold r"></span></div>`).join("");
   const old = $("#cardOv"); if (old) old.remove();
   const ov = document.createElement("div"); ov.id = "cardOv";
-  ov.innerHTML = `<svg width="0" height="0" style="position:absolute">${holly}</svg><div class="planbar"><button type="button" class="btn" id="cdPrint">Print</button><button type="button" class="btn ghost" id="cdX">Close</button><span class="small muted">${list.length} card${list.length === 1 ? "" : "s"}, one A4 landscape page each, in table order. Print on card, margins None, fold across the middle. Click a name to correct it.</span></div>${pages}`;
+  ov.innerHTML = `<svg width="0" height="0" style="position:absolute">${holly}</svg><div class="planbar"><button type="button" class="btn" id="cdPrint">Print</button><button type="button" class="btn ghost" id="cdX">Close</button><span class="small muted">${list.length} card${list.length === 1 ? "" : "s"}, one per table (every name at the table is on it), one A4 landscape page each, in table order. Print on card, margins None, fold across the middle. Click a name to correct it.</span></div>${pages}`;
   document.body.appendChild(ov);
   ov.addEventListener("input", e => { const t = e.target.closest && e.target.closest("[data-cn]"); if (!t) return; ov.querySelectorAll(`[data-cn="${t.dataset.cn}"]`).forEach(o => { if (o !== t) o.textContent = t.textContent; }); });
   $("#cdPrint").onclick = () => window.print(); $("#cdX").onclick = () => ov.remove();
