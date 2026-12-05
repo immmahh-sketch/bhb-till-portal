@@ -162,7 +162,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 .exppaper table.expt td{border:1px solid #B9B6A8;padding:4px 6px;vertical-align:middle} .exppaper table.expt td.tb b{font-family:var(--display);font-size:15pt;color:#3F2F28} .exppaper table.expt td.n{text-align:center;font-size:15pt;font-weight:800;color:#262626} .exppaper table.expt td.z{color:#B9B6A8;font-weight:400}
 .exppaper table.expt tr.tot td{background:#E9E3D0;border-top:2px solid #3F2F28}
 .exppaper .expgp{break-before:page;margin-top:14px} .exppaper .expcols{column-count:2;column-gap:9mm}
-.exppaper .exptab{break-inside:avoid;margin:0 0 5mm} .exppaper .exptab h3{font-family:var(--display);font-size:17px;color:#3F2F28;margin:0 0 3px;display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #C1A51D} .exppaper .exptab h3 span{font-family:Raleway,Arial,sans-serif;font-size:9pt;color:#6B5B5B;font-weight:400}
+.exppaper .exptab{break-inside:avoid;margin:0 0 5mm} .exppaper .exptab h3{font-family:var(--display);font-size:17px;color:#3F2F28;margin:0 0 3px;display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #C1A51D} .exppaper .exptab h3 small{font-family:Raleway,Arial,sans-serif;font-size:10pt;color:#4D604F;font-weight:600;margin-left:6px;flex:1} .exppaper .exptab h3 span{font-family:Raleway,Arial,sans-serif;font-size:9pt;color:#6B5B5B;font-weight:400}
 .exppaper table.expg2{width:100%;border-collapse:collapse;font-size:9pt} .exppaper table.expg2 th{background:#F4EFD3;color:#3F2F28;text-align:left;font-size:7.5pt;letter-spacing:.08em;text-transform:uppercase;padding:2px 5px;border-bottom:1px solid #C1A51D} .exppaper table.expg2 td{padding:3px 5px;border-bottom:1px solid #D9D6CB;vertical-align:top} .exppaper table.expg2 td.std{background:#F8F8F8}
 .exppaper .al{color:#8A1C2B;font-size:8pt;font-weight:700}
 @page brief{size:A4 portrait;margin:14mm}
@@ -808,10 +808,34 @@ async function preCsv(d, btn){
    Built from the same one-row-per-guest export as the CSV, so a guest who has not chosen shows the standard meal (marked *). */
 const expoKey = id => "bhb.xmas.expoOrder." + id;
 const expoName = l => !l ? "No table yet" : /^\d+[A-Za-z]?$/.test(l) ? "Table " + l : l;
+/* Bookings with no table number get one automatically: one table per booking, bookings linked together share one. Numbers carry on from the highest already in use; nobody who already has a number is changed. */
+async function expoNumber(){
+  const d = S.pre.data, rows = d.rows, byRef = new Map(rows.map(r => [r.ref, r]));
+  const todo = rows.filter(r => !String(r.table_number || "").trim()); if (!todo.length) return 0;
+  if (!canEdit()) throw new Error("Some bookings have no table number. Ask the GM for edit rights on Christmas to number them automatically.");
+  const seen = new Set(), groups = [];
+  for (const r of todo) {
+    if (seen.has(r.ref)) continue;
+    const g = [r]; seen.add(r.ref);
+    for (const ref of r.linked_with || []) { const m = byRef.get(ref); if (m && !seen.has(ref) && !String(m.table_number || "").trim()) { g.push(m); seen.add(ref); } }
+    groups.push(g);
+  }
+  groups.sort((a, b) => String(a[0].name || "").localeCompare(String(b[0].name || ""), "en", { sensitivity:"base" }) || String(a[0].ref).localeCompare(String(b[0].ref)));
+  let next = Math.max(0, ...rows.map(r => /^\d+$/.test(String(r.table_number || "").trim()) ? Number(r.table_number) : 0)) + 1;
+  const jobs = []; for (const g of groups) { const n = String(next++); for (const r of g) jobs.push({ booking_id:r.booking_id, table_number:n }); }
+  for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => px("admin.booking_set", j)));
+  return groups.length;
+}
 async function preExpo(btn){
   btn.disabled = true;
-  let x; try { x = await px("admin.export", { date_id:S.pre.id }); } catch(e){ toast(e.message, true); btn.disabled = false; return; }
+  let x, made = 0;
+  try {
+    made = await expoNumber();
+    if (made) { S.pre.data = await px("admin.overview", { date_id:S.pre.id }); if (S.view === "preorders") renderPre(); }
+    x = await px("admin.export", { date_id:S.pre.id });
+  } catch(e){ toast(e.message, true); btn.disabled = false; return; }
   btn.disabled = false;
+  if (made) toast(`${made} booking${made === 1 ? " was" : "s were"} given a table number automatically.`);
   const rows = x.rows || []; if (!rows.length) { toast("There are no bookings to put on a sheet yet.", true); return; }
   const tabs = new Map();
   for (const r of rows) { const k = String(r.table_number || "").trim(); if (!tabs.has(k)) tabs.set(k, []); tabs.get(k).push(r); }
@@ -845,13 +869,14 @@ function expoSheet(){
   }
   const cnt = (rs, col) => rs.filter(r => r[col.c] === col.name).length;
   const dietOf = rs => { const out = [], seen = new Set(); for (const r of rs) { if (r.guest_dietary) out.push((r.name || "Guest " + r.guest) + ": " + r.guest_dietary); if (r.booking_dietary && !seen.has(r.ref)) { seen.add(r.ref); out.push(r.booked_by + " (booking): " + r.booking_dietary); } } return out; };
+  const bookers = rs => [...new Set(rs.map(r => r.booked_by).filter(Boolean))].join(" + ");
   const timeOf = rs => [...new Set(rs.map(r => r.dining_time).filter(Boolean))].join(", ");
   const groupHead = courses.map(c => { const k = cols.filter(x => x.c === c).length; return k ? `<th colspan="${k}" style="text-align:center">${CL[c]}s</th>` : ""; }).join("");
   const matrix = labels.map(l => { const rs = E.tabs.get(l) || [], tm = timeOf(rs), di = dietOf(rs);
-    return `<tr><td class="tb"><b>${esc(expoName(l))}</b>${tm ? `<div class="sm">${esc(tm)}</div>` : ""}</td><td class="n">${rs.length}</td>${cols.map(col => { const k = cnt(rs, col); return `<td class="n${k ? "" : " z"}">${k || "&middot;"}</td>`; }).join("")}<td class="sm">${di.length ? di.map(esc).join("<br>") : ""}</td></tr>`; }).join("");
+    return `<tr><td class="tb"><b>${esc(expoName(l))}</b>${bookers(rs) ? `<div class="sm">${esc(bookers(rs))}</div>` : ""}${tm ? `<div class="sm">${esc(tm)}</div>` : ""}</td><td class="n">${rs.length}</td>${cols.map(col => { const k = cnt(rs, col); return `<td class="n${k ? "" : " z"}">${k || "&middot;"}</td>`; }).join("")}<td class="sm">${di.length ? di.map(esc).join("<br>") : ""}</td></tr>`; }).join("");
   const totals = `<tr class="tot"><td class="tb"><b>Total</b></td><td class="n">${all.length}</td>${cols.map(col => `<td class="n">${cnt(all, col)}</td>`).join("")}<td></td></tr>`;
   const guests = labels.map(l => { const rs = E.tabs.get(l) || [], tm = timeOf(rs);
-    return `<div class="exptab"><h3>${esc(expoName(l))}<span>${rs.length} guest${rs.length === 1 ? "" : "s"}${tm ? " &middot; " + esc(tm) : ""}</span></h3><table class="expg2"><thead><tr><th>Guest</th>${courses.map(c => `<th>${CL[c]}</th>`).join("")}</tr></thead><tbody>${rs.map(r => {
+    return `<div class="exptab"><h3>${esc(expoName(l))}${bookers(rs) ? ` <small>${esc(bookers(rs))}</small>` : ""}<span>${rs.length} guest${rs.length === 1 ? "" : "s"}${tm ? " &middot; " + esc(tm) : ""}</span></h3><table class="expg2" data-nosearch><thead><tr><th>Guest</th>${courses.map(c => `<th>${CL[c]}</th>`).join("")}</tr></thead><tbody>${rs.map(r => {
       const std = String(r.pre_ordered || "").startsWith("No"), nm = r.name ? esc(r.name) : `Guest ${esc(r.guest)}<div class="sm">booked by ${esc(r.booked_by)}</div>`;
       return `<tr><td><b>${nm}</b>${r.kind === "child" ? ` <span class="sm">(child)</span>` : ""}${r.guest_dietary ? `<div class="al">${esc(r.guest_dietary)}</div>` : ""}</td>${courses.map(c => `<td${std ? ` class="std"` : ""}>${esc(r[c] || "")}${std && r[c] ? " *" : ""}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>`; }).join("");
   const old = $("#expOv"); if (old) old.remove();
@@ -859,7 +884,7 @@ function expoSheet(){
   const head = (t, s) => `<div class="bf-head"><img src="../app/logo-dark.png" alt="Black Horse Beamish"><div><h1>${t}</h1><div class="sub">${s}</div></div></div>`;
   ov.innerHTML = `<div class="planbar"><button type="button" class="btn" id="exPrint">Print</button><button type="button" class="btn ghost" id="exX">Close</button><span class="small muted">A4 landscape. To keep it as a file, choose Save as PDF in the print window.</span></div>
     <div class="exppaper">${head(esc(ev.title) + ": expedite sheet", esc(ev.when) + " &middot; " + all.length + " guests &middot; " + labels.length + " table" + (labels.length === 1 ? "" : "s"))}
-      <table class="expt"><thead><tr><th rowspan="2">Table</th><th rowspan="2" style="text-align:center">Guests</th>${groupHead}<th rowspan="2">Allergies and dietary</th></tr><tr>${cols.map(col => `<th class="dn">${esc(col.name)}</th>`).join("")}</tr></thead><tbody>${matrix}${totals}</tbody></table>
+      <table class="expt" data-nosearch><thead><tr><th rowspan="2">Table</th><th rowspan="2" style="text-align:center">Guests</th>${groupHead}<th rowspan="2">Allergies and dietary</th></tr><tr>${cols.map(col => `<th class="dn">${esc(col.name)}</th>`).join("")}</tr></thead><tbody>${matrix}${totals}</tbody></table>
       <p class="sm" style="margin:6px 0 0">Guests who have not sent their choices back are counted with the standard meal.</p>
       <div class="expgp">${head(esc(ev.title) + ": who has what", "Tables in the same order as the sheet &middot; * = has not chosen, standard meal")}<div class="expcols">${guests}</div></div></div>`;
   document.body.appendChild(ov); $("#exPrint").onclick = () => window.print(); $("#exX").onclick = () => ov.remove();
