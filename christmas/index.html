@@ -649,7 +649,7 @@ function renderPre(loading){
   if (loading || !d) body = S.pre.err ? `<div class="flags"><b>Could not load</b>${esc(S.pre.err)}</div>` : `<div class="empty">Loading ${esc(ev ? ev.name : "")}â€¦</div>`;
   else {
     const t = d.totals, e = d.event;
-    body = `<div class="pagehead" style="margin-top:6px"><h2>${esc(e.title)}</h2><span class="hint">${esc(e.when)}. Choices ${d.deadline.closed ? "closed" : "close"} ${esc(d.deadline.text)}.</span><span class="spacer"></span>${e.key === "day" ? `<button class="btn small" data-act="confirm">Final confirmation emails</button> ` : ""}<button class="btn small ghost" data-act="emails">Emails</button> <button class="btn small ghost" data-act="auto">Automatic reminders</button> <button class="btn small ghost" data-act="drinkspdf">Drinks report (PDF)</button> <button class="btn small ghost" data-act="csv">Export (CSV)</button>${e.key === "party" ? ` <button class="btn small" data-act="expo">Expedite sheet</button> <button class="btn small" data-act="cards">Place cards</button>` : ""}</div>
+    body = `<div class="pagehead" style="margin-top:6px"><h2>${esc(e.title)}</h2><span class="hint">${esc(e.when)}. Choices ${d.deadline.closed ? "closed" : "close"} ${esc(d.deadline.text)}.</span><span class="spacer"></span>${e.key === "day" ? `<button class="btn small" data-act="confirm">Final confirmation emails</button> ` : ""}<button class="btn small ghost" data-act="emails">Emails</button> <button class="btn small ghost" data-act="auto">Automatic reminders</button> <button class="btn small ghost" data-act="drinkspdf">Drinks report (PDF)</button> <button class="btn small ghost" data-act="csv">Export (CSV)</button>${e.key === "party" ? ` <button class="btn small" data-act="expo">Expedite sheet</button> <button class="btn small" data-act="cards">Place cards</button> <button class="btn small" data-act="join">Join parties</button>` : ""}</div>
       ${S.pre.note ? `<div class="flags" style="background:var(--good-bg);border-color:#cfe0cf;color:var(--good)">${esc(S.pre.note)}</div>` : ""}
       <div class="tiles"><div class="tile"><div class="v">${t.bookings}</div><div class="l">bookings</div><div class="s">${t.tickets} ticket${t.tickets === 1 ? "" : "s"}</div></div>${(() => { const ad = d.rows.reduce((n, r) => n + (Number(r.adults) || 0), 0), ch = d.rows.reduce((n, r) => n + (Number(r.children) || 0), 0), u3 = e.show_under3 ? (Number(t.under3) || 0) : 0; return `<div class="tile"><div class="v">${ad + ch + u3}</div><div class="l">guests</div><div class="s">${ad} adult${ad === 1 ? "" : "s"} Â· ${ch} child${ch === 1 ? "" : "ren"}${e.show_under3 ? ` Â· ${u3} under 3${u3 === 1 ? "" : "s"}` : ""}</div></div>`; })()}<div class="tile"><div class="v">${t.invited}</div><div class="l">invited</div><div class="s">of ${t.bookings}</div></div><div class="tile"><div class="v">${t.submitted}</div><div class="l">sent back</div><div class="s">${t.started} started Â· ${t.not_started} not started</div></div>${e.show_under3 ? `<div class="tile"><div class="v">${t.under3}</div><div class="l">under 3s</div><div class="s">${t.high_chairs} high chair${t.high_chairs === 1 ? "" : "s"}</div></div>` : ""}<div class="tile"><div class="v">${money(t.drinks_total)}</div><div class="l">drinks pre-ordered</div><div class="s">${t.drinks_orders} paid order${t.drinks_orders === 1 ? "" : "s"}</div></div>${t.balance_total !== undefined && d.rows.some(r => r.pay) ? `<div class="tile"><div class="v">${money(t.balance_total)}</div><div class="l">still to collect</div><div class="s">${t.paid_in_full} of ${t.bookings} paid in full</div></div>` : ""}<div class="tile"><div class="v">${t.tabled}</div><div class="l">given a table</div><div class="s">of ${t.bookings} bookings</div></div></div>
       ${preFunnel(d)}
@@ -788,6 +788,7 @@ async function preAct(act, btn){
   if (act === "csv") return preCsv(d, btn);
   if (act === "expo") return preExpo(btn);
   if (act === "cards") return preCards(btn);
+  if (act === "join") return preJoin();
   if (act === "drinkspdf") return preDrinksPdf(btn);
   if (act === "confirm") return preConfirm();
   if (act === "emails") return preEmails();
@@ -960,6 +961,37 @@ async function preCards(btn){
   document.body.appendChild(ov);
   ov.addEventListener("input", e => { const t = e.target.closest && e.target.closest("[data-cn]"); if (!t) return; ov.querySelectorAll(`[data-cn="${t.dataset.cn}"]`).forEach(o => { if (o !== t) o.textContent = t.textContent; }); });
   $("#cdPrint").onclick = () => window.print(); $("#cdX").onclick = () => ov.remove();
+}
+
+/* ====================================================================== join parties onto one table (party nights)
+   Tick two or more bookings and they all get the same table number: the table one of them already has (the one with most guests), else the next free number. */
+function preJoin(){
+  const d = S.pre.data, rows = d.rows.slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity:"base" }));
+  if (!canEdit()) { toast("Ask the GM for edit rights on Christmas to change tables.", true); return; }
+  const tabsOf = r => r.guest_tables && Object.keys(r.guest_tables).length ? [...new Set(Object.values(r.guest_tables))] : (String(r.table_number || "").trim() ? [String(r.table_number).trim()] : []);
+  const nextFree = () => Math.max(0, ...d.rows.flatMap(r => tabsOf(r).map(t => /^\d+$/.test(t) ? Number(t) : 0))) + 1;
+  openModal(`<h3 style="margin:0 0 4px">Join parties on one table</h3>
+    <p class="small muted" style="margin:0 0 8px">Tick the bookings that will sit together. They all move to one table number.</p>
+    <input type="search" id="joinQ" placeholder="Find a booking by name or reference" style="width:100%;margin-bottom:8px">
+    <div id="joinList" style="max-height:44vh;overflow:auto;border:1px solid var(--mist);border-radius:8px;padding:2px 10px">${rows.map(r => { const t = tabsOf(r), g = r.adults + r.children; return `<label data-jr="${esc((r.name + " " + r.ref).toLowerCase())}" style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--mist);cursor:pointer"><input type="checkbox" data-jb="${esc(r.booking_id)}"><span style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="small muted">${esc(r.ref)} &middot; ${g} guest${g === 1 ? "" : "s"}</span></span><span class="small" style="white-space:nowrap">${t.length ? "Table " + esc(t.join(", ")) : `<span class="muted">no table</span>`}</span></label>`; }).join("")}</div>
+    <div id="joinInfo" class="small" style="margin:10px 0;min-height:20px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="joinGo" disabled>Seat them together</button></div>`);
+  const picked = () => rows.filter(r => { const c = document.querySelector(`[data-jb="${CSS.escape(r.booking_id)}"]`); return c && c.checked; });
+  const target = ps => { const by = new Map(); for (const r of ps) { const t = tabsOf(r); if (t.length === 1) by.set(t[0], (by.get(t[0]) || 0) + r.adults + r.children); } const best = [...by.entries()].sort((a, b) => b[1] - a[1])[0]; return best ? best[0] : String(nextFree()); };
+  const upd = () => {
+    const ps = picked(), ok = ps.length >= 2, t = ok ? target(ps) : "", g = ps.reduce((n, r) => n + r.adults + r.children, 0), sp = ps.filter(r => r.guest_tables && Object.keys(r.guest_tables).length).length;
+    $("#joinGo").disabled = !ok;
+    $("#joinInfo").innerHTML = ok ? `${ps.length} bookings, ${g} guests, will sit at <b>Table ${esc(t)}</b>.${sp ? ` <span style="color:var(--attn)">${sp} split booking${sp === 1 ? " is" : "s are"} put back on one table.</span>` : ""}` : `<span class="muted">Tick at least two bookings.</span>`;
+  };
+  $$("[data-jb]").forEach(c => c.onchange = upd); upd();
+  $("#joinQ").oninput = e => { const q = e.target.value.trim().toLowerCase(); $$("[data-jr]").forEach(l => { l.style.display = !q || l.dataset.jr.includes(q) ? "flex" : "none"; }); };
+  $("#joinGo").onclick = async () => {
+    const ps = picked(); if (ps.length < 2) return; const t = target(ps); $("#joinGo").disabled = true;
+    try {
+      for (let i = 0; i < ps.length; i += 6) await Promise.all(ps.slice(i, i + 6).map(r => px("admin.booking_set", { booking_id:r.booking_id, table_number:t, guest_tables:{} })));
+      closeModal(); toast(`${ps.length} bookings are now on Table ${t}.`); S.pre.note = ""; await loadPre();
+    } catch(e){ toast(e.message, true); $("#joinGo").disabled = false; }
+  };
 }
 
 /* ====================================================================== full booking (used by the Pre-orders list and the Diary) */
