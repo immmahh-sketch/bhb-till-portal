@@ -937,6 +937,49 @@ function expoSheet(){
 /* ====================================================================== place cards (party nights)
    One A4 landscape page per card: fold it across the middle and it stands as a tent. The top half is printed upside down so both faces read the right way up. One card per booker per table, in the expedite sheet's table order. */
 const cardCase = n => { n = String(n || "").trim(); return n && (n === n.toLowerCase() || n === n.toUpperCase()) ? n.toLowerCase().replace(/(^|[\s'’-])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase()) : n; };
+/* ---- a place card as a picture of the whole A4 sheet (portrait, 300 dpi: the card turned on its side), for the office printer. Same layout as the preview, drawn in mm. */
+const CARD_FONT = '"Orpheus Pro","Cormorant Garamond",Georgia,serif';
+let _cardLogo = null;
+async function cardLogo(){ if (_cardLogo) return _cardLogo; _cardLogo = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("The logo did not load.")); i.src = "../app/logo-dark.png"; }); return _cardLogo; }
+function cardHolly(x, left, top, fx, fy){
+  x.save(); x.translate(left + (fx ? 30 : 0), top + (fy ? 30 : 0)); x.scale(fx ? -.5 : .5, fy ? -.5 : .5);
+  x.fillStyle = "#4D604F"; x.fill(new Path2D("M6 54 C10 30 24 16 44 10 C42 28 30 44 6 54Z")); x.fill(new Path2D("M12 58 C24 46 44 44 58 46 C48 58 30 62 12 58Z"));
+  x.strokeStyle = "#F8F8F8"; x.lineWidth = 1; x.stroke(new Path2D("M9 51 C20 36 30 26 41 14")); x.stroke(new Path2D("M16 56 C30 51 44 49 55 47"));
+  x.fillStyle = "#A31C2F"; [[14,40],[21,45],[18,35]].forEach(([cx, cy]) => { x.beginPath(); x.arc(cx, cy, 3.4, 0, Math.PI * 2); x.fill(); });
+  x.restore();
+}
+function cardWrap(x, text, maxW){ const out = []; String(text).split("\n").forEach(par => { const words = par.trim().split(/\s+/).filter(Boolean); let line = ""; for (const w of words) { const t = line ? line + " " + w : w; if (line && x.measureText(t).width > maxW) { out.push(line); line = w; } else line = t; } if (line) out.push(line); }); return out; }
+function cardHalf(x, names, fsPt, up, logo){
+  const MM_PT = 25.4 / 72, W = 297, H = 105;
+  x.save(); if (up) { x.translate(W, H); x.rotate(Math.PI); }
+  x.lineJoin = "miter"; x.strokeStyle = "#C1A51D"; x.lineWidth = .7; x.strokeRect(7.35, 7.35, W - 14.7, H - 14.7);
+  x.strokeStyle = "#A31C2F"; x.lineWidth = .45; x.strokeRect(9.825, 9.825, W - 19.65, H - 19.65);
+  cardHolly(x, 10, 10, false, false); cardHolly(x, W - 40, 10, true, false); cardHolly(x, 10, H - 40, false, true); cardHolly(x, W - 40, H - 40, true, true);
+  const fs = fsPt * MM_PT, lh = fs * 1.08, boxW = W - 88;
+  x.textBaseline = "alphabetic"; x.textAlign = "center"; x.font = "600 " + fs + "px " + CARD_FONT;
+  const lines = cardWrap(x, names.join("\n"), boxW), nameH = lines.length * lh, mcH = 3.73;
+  const gap = Math.max(0, (81 - (15 + nameH + 5 + (mcH - 4))) / 3);
+  const logoTop = 12, nameTop = logoTop + 15 + gap, ruleTop = nameTop + nameH + gap, mcTop = ruleTop + 5 + gap - 4;
+  const lw = logo.width / logo.height * 15; x.drawImage(logo, W / 2 - lw / 2, logoTop, lw, 15);
+  x.fillStyle = "#4D604F"; x.font = "600 " + fs + "px " + CARD_FONT; lines.forEach((l, i) => x.fillText(l, W / 2, nameTop + i * lh + fs * .86));
+  x.strokeStyle = "#C1A51D"; x.lineWidth = .3; const ry = ruleTop + 2.5; x.beginPath(); x.moveTo(W / 2 - 35, ry); x.lineTo(W / 2 - 35 + 29.5, ry); x.moveTo(W / 2 + 35 - 29.5, ry); x.lineTo(W / 2 + 35, ry); x.stroke();
+  x.save(); x.translate(W / 2, ry); x.scale(.25, .25); x.fillStyle = "#A31C2F"; x.fill(new Path2D("M0-9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z")); x.restore();
+  x.fillStyle = "#A31C2F"; x.font = "700 3.175px Raleway,'Helvetica Neue',Arial,sans-serif"; x.textAlign = "left";
+  const mc = "MERRY CHRISTMAS", sp = 3.175 * .34, widths = [...mc].map(c => x.measureText(c).width), total = widths.reduce((a, b) => a + b, 0) + sp * (mc.length - 1); let cx = W / 2 - total / 2;
+  [...mc].forEach((c, i) => { x.fillText(c, cx, mcTop + 2.98); cx += widths[i] + sp; });
+  x.restore();
+}
+async function cardSheetJpeg(names, fsPt){
+  const logo = await cardLogo();
+  try { await Promise.all([document.fonts.load("600 40px " + CARD_FONT), document.fonts.load("700 20px Raleway")]); } catch(_e){}
+  const S = 300 / 25.4, cv = document.createElement("canvas"); cv.width = 2480; cv.height = 3508;
+  const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height);
+  x.translate(cv.width, 0); x.rotate(Math.PI / 2); x.scale(S, S);                 // the landscape card, turned on its side on a portrait sheet
+  x.save(); cardHalf(x, names, fsPt, true, logo); x.restore();
+  x.save(); x.translate(0, 105); cardHalf(x, names, fsPt, false, logo); x.restore();
+  x.strokeStyle = "#999"; x.lineWidth = .3; x.beginPath(); x.moveTo(0, 105); x.lineTo(6, 105); x.moveTo(291, 105); x.lineTo(297, 105); x.stroke();     // fold marks
+  return cv.toDataURL("image/jpeg", .92).split(",")[1];
+}
 async function preCards(btn){
   btn.disabled = true;
   let x; try { x = await px("admin.export", { date_id:S.pre.id }); } catch(e){ toast(e.message, true); btn.disabled = false; return; }
@@ -958,10 +1001,35 @@ async function preCards(btn){
   const pages = list.map((c, i) => `<div class="cdpg">${half(c.names, i, true)}${half(c.names, i, false)}<span class="cdfold l"></span><span class="cdfold r"></span></div>`).join("");
   const old = $("#cardOv"); if (old) old.remove();
   const ov = document.createElement("div"); ov.id = "cardOv";
-  ov.innerHTML = `<svg width="0" height="0" style="position:absolute">${holly}</svg><div class="planbar"><button type="button" class="btn" id="cdPrint">Print</button><button type="button" class="btn ghost" id="cdX">Close</button><span class="small muted">${list.length} card${list.length === 1 ? "" : "s"}, one per table (every name at the table is on it), one A4 landscape page each, in table order. Print on card, margins None, fold across the middle. Click a name to correct it.</span></div>${pages}`;
+  ov.innerHTML = `<svg width="0" height="0" style="position:absolute">${holly}</svg><div class="planbar"><button type="button" class="btn" id="cdBridge">Print on Office Printer</button><button type="button" class="btn ghost" id="cdPrint">Print from this browser</button><button type="button" class="btn ghost" id="cdX">Close</button><span class="small" id="cdStat" role="status"></span><span class="small muted">${list.length} card${list.length === 1 ? "" : "s"}, one per table (every name at the table is on it), one A4 landscape page each, in table order. Print on card, margins None, fold across the middle. Click a name to correct it.</span></div>${pages}`;
   document.body.appendChild(ov);
   ov.addEventListener("input", e => { const t = e.target.closest && e.target.closest("[data-cn]"); if (!t) return; ov.querySelectorAll(`[data-cn="${t.dataset.cn}"]`).forEach(o => { if (o !== t) o.textContent = t.textContent; }); });
   $("#cdPrint").onclick = () => window.print(); $("#cdX").onclick = () => ov.remove();
+  /* the office printer: every card is queued as one A4 job (the label print agent prints them in table order, on card, edge to edge) */
+  const stat = t => { const e = $("#cdStat"); if (e) e.textContent = t || ""; }; let sentIds = [];
+  $("#cdBridge").onclick = async () => {
+    const b = $("#cdBridge"); if (b.dataset.stop) { try { await px("admin.print_cancel", { ids:sentIds }); } catch(_e){} stat("Stopped: the cards still waiting have been cancelled."); delete b.dataset.stop; b.textContent = "Print on Office Printer"; return; }
+    b.disabled = true; sentIds = [];
+    try {
+      const pages = list.map((c, i) => { const el = ov.querySelector(`[data-cn="${i}"]`), names = String(el ? el.textContent : c.names.join("\n")).split("\n").map(t => t.trim()).filter(Boolean); return { names, fs:el ? parseFloat(el.style.fontSize) || 40 : 40, label:(c.t ? "Table " + c.t + ": " : "") + names.join(", ") }; });
+      const info = await px("admin.print_status", { ids:[] });
+      if (!info.agent_online && !confirm("The print computer is not connected just now (the label print agent is not running). The cards will wait in the queue and print when it comes back. Send them anyway?")) { b.disabled = false; return; }
+      for (let k = 0; k < pages.length; k += 3) {
+        stat("Sending card " + (k + 1) + " of " + pages.length + "…");
+        const part = []; for (const p of pages.slice(k, k + 3)) part.push({ label:p.label, page:await cardSheetJpeg(p.names, p.fs) });
+        const r = await px("admin.print_cards", { pages:part }); sentIds.push(...r.ids);
+      }
+      b.disabled = false; b.dataset.stop = "1"; b.textContent = "Stop printing";
+      for (let n = 0; n < 200 && ov.isConnected; n++) {
+        const r = await px("admin.print_status", { ids:sentIds }), by = {}; r.jobs.forEach(j => { by[j.status] = (by[j.status] || 0) + 1; });
+        const done = by.printed || 0, bad = (by.failed || 0) + (by.error || 0), gone = by.cancelled || 0, left = sentIds.length - done - bad - gone;
+        const err = (r.jobs.find(j => j.error) || {}).error;
+        stat(done + " of " + sentIds.length + " printed on " + r.printer + (bad ? ", " + bad + " failed" + (err ? " (" + err + ")" : "") : "") + (left && !r.agent_online ? ". The print computer is not connected: they will print when it is." : left ? "…" : "."));
+        if (!left) break; await new Promise(ok => setTimeout(ok, 3000));
+      }
+      if (b.dataset.stop) { delete b.dataset.stop; b.textContent = "Print on Office Printer"; }
+    } catch(e){ stat(""); toast(e.message || "Could not send the cards.", true); b.disabled = false; delete b.dataset.stop; b.textContent = "Print on Office Printer"; }
+  };
 }
 
 /* ====================================================================== join parties onto one table (party nights)
