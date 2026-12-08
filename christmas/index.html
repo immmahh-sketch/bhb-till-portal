@@ -164,6 +164,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 .cdmc{font-family:var(--display);font-weight:600;font-size:20pt;line-height:8mm;height:8mm;color:#A31C2F;font-style:normal;white-space:nowrap}
 .cdmsg{margin-top:1mm;height:9.2mm;font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-weight:400;font-size:9pt;line-height:4.6mm;color:#3F2F28;white-space:pre-line;font-style:normal;outline:0;cursor:text} .cdmsg:hover{outline:1px dashed #C1A51D}
 .cdsign{margin-top:2mm;height:4mm;font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-weight:600;font-size:8pt;line-height:4mm;letter-spacing:.14em;text-transform:uppercase;color:#4D604F;font-style:normal;white-space:nowrap}
+.cdpg.cdbk{display:block} .cdbk img{width:100%;height:100%;display:block;background:#fff}
 .cdfold{position:absolute;top:50%;width:6mm;border-top:.3mm solid #999} .cdfold.l{left:0} .cdfold.r{right:0}
 #expOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px} #expOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:297mm;margin:0 auto 12px}
 .exppaper{width:297mm;max-width:100%;margin:0 auto;background:#fff;color:#262626;font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-size:10pt;line-height:1.3;padding:10mm;box-sizing:border-box;box-shadow:var(--shadow)}
@@ -944,8 +945,8 @@ const cardCase = n => { n = String(n || "").trim(); return n && (n === n.toLower
 const CARD_FONT = '"Orpheus Pro","Cormorant Garamond",Georgia,serif';
 let _cardLogo = null;
 async function cardLogo(){ if (_cardLogo) return _cardLogo; _cardLogo = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("The logo did not load.")); i.src = "../app/logo-dark.png"; }); return _cardLogo; }
-function cardHolly(x, left, top, fx, fy){
-  x.save(); x.translate(left + (fx ? 30 : 0), top + (fy ? 30 : 0)); x.scale(fx ? -.5 : .5, fy ? -.5 : .5);
+function cardHolly(x, left, top, fx, fy, sz){
+  sz = sz || 30; x.save(); x.translate(left + (fx ? sz : 0), top + (fy ? sz : 0)); x.scale((fx ? -1 : 1) * sz / 60, (fy ? -1 : 1) * sz / 60);
   x.fillStyle = "#4D604F"; x.fill(new Path2D("M6 54 C10 30 24 16 44 10 C42 28 30 44 6 54Z")); x.fill(new Path2D("M12 58 C24 46 44 44 58 46 C48 58 30 62 12 58Z"));
   x.strokeStyle = "#F8F8F8"; x.lineWidth = 1; x.stroke(new Path2D("M9 51 C20 36 30 26 41 14")); x.stroke(new Path2D("M16 56 C30 51 44 49 55 47"));
   x.fillStyle = "#A31C2F"; [[14,40],[21,45],[18,35]].forEach(([cx, cy]) => { x.beginPath(); x.arc(cx, cy, 3.4, 0, Math.PI * 2); x.fill(); });
@@ -996,20 +997,109 @@ async function cardSheetJpeg(names, fsPt, msg){
   x.strokeStyle = "#999"; x.lineWidth = .3; x.beginPath(); x.moveTo(0, 105); x.lineTo(6, 105); x.moveTo(291, 105); x.lineTo(297, 105); x.stroke();     // fold marks
   return cv.toDataURL("image/jpeg", .92).split(",")[1];
 }
+/* ---- the back of the card: a pre-order sheet for the booking(s) on it, every guest with what they chose (a booking split across tables lists all of its guests, each marked with their own table).
+   Drawn in mm on a 297 x 210 landscape page. The card folds across the middle (105 mm), so no row of guests crosses the fold: they fill the top part, then carry on below it. */
+function cardBackData(rows, refs){
+  return [...(refs || [])].map(ref => { const rs = rows.filter(r => r.ref === ref), f = rs[0] || {};
+    return { ref, by:cardCase(f.booked_by), time:String(f.dining_time || ""), diet:String(f.booking_dietary || "").trim(),
+      guests:rs.map(r => ({ n:r.guest, kind:String(r.kind || ""), name:String(r.name || "").trim(), table:String(r.table_number || "").trim(), starter:r.starter || "", main:r.main || "", dessert:r.dessert || "", diet:String(r.guest_dietary || "").trim(), done:r.pre_ordered === "Yes" })) }; });
+}
+const CB = { green:"#4D604F", gold:"#C1A51D", red:"#A31C2F", brown:"#3F2F28", olive:"#CCCDB4", grey:"#7B887C" }, CB_RAL = "Raleway,'Helvetica Neue',Arial,sans-serif";
+function cardBackBlock(x, g, cardTable, bw, s){
+  const p = 2.6 * s, labW = 15 * s, dw = bw - 2 * p - labW, tag = cardTable && g.table && g.table !== cardTable ? "TABLE " + g.table : "";
+  const nm = (g.name || ("Guest " + g.n)) + (/child/.test(g.kind) ? " (child)" : /under 3/.test(g.kind) ? " (under 3)" : "");
+  x.font = "600 " + 4.7 * s + "px " + CARD_FONT; const nameLines = cardWrap(x, nm, bw - 2 * p - (tag ? 19 * s : 0)).slice(0, 2);
+  x.font = "400 " + 3.1 * s + "px " + CB_RAL;
+  const dishes = [["STARTER", g.starter], ["MAIN", g.main], ["DESSERT", g.dessert]].filter(d => d[1]).map(d => ({ lab:d[0], lines:cardWrap(x, d[1], dw) }));
+  const notes = []; if (!g.done) notes.push("Not chosen yet: the standard meal"); if (g.diet) notes.push("Dietary: " + g.diet);
+  x.font = "600 " + 2.9 * s + "px " + CB_RAL; const noteLines = notes.flatMap(n => cardWrap(x, n, bw - 2 * p));
+  const nameH = nameLines.length * 5.2 * s, dishH = dishes.reduce((t, d) => t + d.lines.length * 3.9 * s + .9 * s, 0), noteH = noteLines.length ? noteLines.length * 3.6 * s + .8 * s : 0;
+  const h = p + nameH + 1.6 * s + (dishes.length ? dishH : 4 * s) + noteH + p * .8;
+  return { h, draw(x0, y0){
+    x.save(); x.strokeStyle = CB.olive; x.lineWidth = .35; x.beginPath(); x.roundRect(x0, y0, bw, h, 1.6); x.stroke();
+    x.textBaseline = "alphabetic"; x.textAlign = "left"; x.fillStyle = CB.green; x.font = "600 " + 4.7 * s + "px " + CARD_FONT;
+    nameLines.forEach((l, i) => x.fillText(l, x0 + p, y0 + p + i * 5.2 * s + 3.9 * s));
+    if (tag) { x.font = "700 " + 2.1 * s + "px " + CB_RAL; const tw = x.measureText(tag).width + 3 * s; x.strokeStyle = CB.red; x.lineWidth = .3; x.beginPath(); x.roundRect(x0 + bw - p - tw, y0 + p + .6 * s, tw, 4 * s, 1); x.stroke(); x.fillStyle = CB.red; x.fillText(tag, x0 + bw - p - tw + 1.5 * s, y0 + p + 3.4 * s); }
+    let y = y0 + p + nameH + .2 * s; x.strokeStyle = CB.gold; x.lineWidth = .28; x.beginPath(); x.moveTo(x0 + p, y); x.lineTo(x0 + bw - p, y); x.stroke(); y += 1.4 * s;
+    if (!dishes.length) { x.fillStyle = CB.grey; x.font = "400 " + 3.1 * s + "px " + CB_RAL; x.fillText("No choices yet", x0 + p, y + 3 * s); }
+    dishes.forEach(d => { x.fillStyle = CB.grey; x.font = "700 " + 2 * s + "px " + CB_RAL; x.fillText(d.lab, x0 + p, y + 3 * s); x.fillStyle = CB.brown; x.font = "400 " + 3.1 * s + "px " + CB_RAL; d.lines.forEach((l, i) => x.fillText(l, x0 + p + labW, y + 3 * s + i * 3.9 * s)); y += d.lines.length * 3.9 * s + .9 * s; });
+    if (noteLines.length) { y += .5 * s; x.fillStyle = CB.red; x.font = "600 " + 2.9 * s + "px " + CB_RAL; noteLines.forEach((l, i) => x.fillText(l, x0 + p, y + 2.7 * s + i * 3.6 * s)); }
+    x.restore(); } };
+}
+function cardBackLayout(x, card, s, c){
+  const W = 297, mx = 36, gap = 4 * s, bw = (W - 2 * mx - (c - 1) * gap) / c, multi = card.bk.length > 1, rows = [];
+  card.bk.forEach(b => {
+    let head = null;
+    if (multi || b.diet) { x.font = "600 " + 2.9 * s + "px " + CB_RAL; const dl = b.diet ? cardWrap(x, "Dietary notes for the booking: " + b.diet, W - 2 * mx) : []; head = { b, dl, h:(multi ? 7.4 * s : 0) + (dl.length ? dl.length * 3.6 * s + 1 * s : 0) }; }
+    if (head) rows.push({ kind:"head", ...head });
+    for (let i = 0; i < b.guests.length; i += c) { const blks = b.guests.slice(i, i + c).map(g => cardBackBlock(x, g, card.t, bw, s)); rows.push({ kind:"row", blks, h:Math.max(...blks.map(k => k.h)) }); }
+  });
+  const zones = [[48, 99], [111, 194.5]], rg = 3.2 * s; let zi = 0, y = zones[0][0];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i], need = r.h + (r.kind === "head" && rows[i + 1] ? rg + rows[i + 1].h : 0);
+    if (y + need > zones[zi][1]) { if (zi === 0) { zi = 1; y = zones[1][0]; } if (y + need > zones[zi][1]) return null; }
+    r.y = y; y += r.h + rg;
+  }
+  return { rows, bw, gap };
+}
+function cardBackDraw(x, card, ev, logo, day){
+  const W = 297, H = 210;
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  x.lineJoin = "miter"; x.strokeStyle = CB.gold; x.lineWidth = .7; x.strokeRect(7.35, 7.35, W - 14.7, H - 14.7);
+  x.strokeStyle = CB.red; x.lineWidth = .45; x.strokeRect(9.825, 9.825, W - 19.65, H - 19.65);
+  cardHolly(x, 11, 11, false, false, 20); cardHolly(x, W - 31, 11, true, false, 20); cardHolly(x, 11, H - 31, false, true, 20); cardHolly(x, W - 31, H - 31, true, true, 20);
+  const lh = 11, lw = logo.width / logo.height * lh; x.drawImage(logo, W / 2 - lw / 2, 12, lw, lh);
+  x.textBaseline = "alphabetic"; x.textAlign = "center"; x.fillStyle = CB.green; x.font = "600 " + 8 + "px " + CARD_FONT; x.fillText("Pre-orders", W / 2, 33);
+  const ry = 37; x.strokeStyle = CB.gold; x.lineWidth = .3; x.beginPath(); x.moveTo(W / 2 - 30, ry); x.lineTo(W / 2 - 5, ry); x.moveTo(W / 2 + 5, ry); x.lineTo(W / 2 + 30, ry); x.stroke();
+  x.save(); x.translate(W / 2, ry); x.scale(.2, .2); x.fillStyle = CB.red; x.fill(new Path2D("M0-9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z")); x.restore();
+  const single = card.bk.length === 1 ? card.bk[0] : null;
+  const sub = [ev.title, card.t && ("Table " + card.t), day && card.time && ("Sitting " + card.time), single && single.by && ("Booked by " + single.by), card.bk.length > 1 && (card.bk.length + " bookings")].filter(Boolean).join("   \u00b7   ").toUpperCase();
+  let fp = 2.7; x.font = "600 " + fp + "px " + CB_RAL; while (fp > 1.9 && [...sub].reduce((t, ch) => t + x.measureText(ch).width + fp * .1, 0) > 215) { fp -= .1; x.font = "600 " + fp + "px " + CB_RAL; }
+  x.fillStyle = CB.brown; cardSpaced(x, sub, W / 2, 43, .1);
+  // the guests: the biggest size and the fewest columns that fit above and below the fold
+  let lay = null, s = 1; const scales = [1.3, 1.2, 1.1, 1, .93, .86, .8, .74, .68, .62, .56, .5];
+  outer: for (const sc of scales) for (const c of [3, 4, 2, 5, 6]) { lay = cardBackLayout(x, card, sc, c); if (lay) { s = sc; break outer; } }
+  if (!lay) { s = .5; const old = card.bk; lay = cardBackLayout(x, { ...card, bk:old.map(b => ({ ...b, guests:b.guests.slice(0, 30) })) }, s, 6) || { rows:[], bw:0, gap:0 }; }
+  lay.rows.forEach(r => {
+    if (r.kind === "head") {
+      let y = r.y; if (r.h && r.b) { if (card.bk.length > 1) { x.textAlign = "left"; x.fillStyle = CB.green; x.font = "600 " + 5 * s + "px " + CARD_FONT; x.fillText(r.b.by || r.b.ref, 36, y + 4.6 * s); x.textAlign = "right"; x.fillStyle = CB.grey; x.font = "600 " + 2.6 * s + "px " + CB_RAL; x.fillText(r.b.ref + "   \u00b7   " + r.b.guests.length + " guest" + (r.b.guests.length === 1 ? "" : "s") + (day && r.b.time ? "   \u00b7   sitting " + r.b.time : ""), W - 36, y + 4.4 * s); x.strokeStyle = CB.gold; x.lineWidth = .25; x.beginPath(); x.moveTo(36, y + 6.2 * s); x.lineTo(W - 36, y + 6.2 * s); x.stroke(); y += 7.4 * s; }
+        const mid = card.bk.length < 2; x.textAlign = mid ? "center" : "left"; x.fillStyle = CB.red; x.font = "600 " + 2.9 * s + "px " + CB_RAL; r.dl.forEach((l, i) => x.fillText(l, mid ? W / 2 : 36, y + 2.7 * s + i * 3.6 * s)); }
+    } else { const rw = r.blks.length * lay.bw + (r.blks.length - 1) * lay.gap; r.blks.forEach((b, i) => b.draw((W - rw) / 2 + i * (lay.bw + lay.gap), r.y)); }
+  });
+  x.strokeStyle = "#999"; x.lineWidth = .3; x.beginPath(); x.moveTo(0, 105); x.lineTo(6, 105); x.moveTo(291, 105); x.lineTo(297, 105); x.stroke();      // fold marks
+}
+async function cardFonts(){ try { await Promise.all([document.fonts.load("600 40px " + CARD_FONT), document.fonts.load("400 20px Raleway"), document.fonts.load("600 20px Raleway"), document.fonts.load("700 20px Raleway")]); } catch(_e){} }
+/** The back as a picture of the whole portrait A4 sheet, turned the way the printer's two-sided setting needs so it sits behind the front (and read the right way up after turning the card over like a book page). */
+async function cardBackJpeg(card, ev, day, o){
+  const logo = await cardLogo(); await cardFonts();
+  const S = 300 / 25.4, cv = document.createElement("canvas"); cv.width = 2480; cv.height = 3508;
+  const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height);
+  x.translate((o.dx || 0) * S, (o.dy || 0) * S);                                   // the small shift that lines the back up with the front
+  if (o.flip === "short") { x.translate(cv.width, 0); x.rotate(Math.PI / 2); } else { x.translate(0, cv.height); x.rotate(-Math.PI / 2); }
+  x.scale(S, S); cardBackDraw(x, card, ev, logo, day);
+  return cv.toDataURL("image/jpeg", .92).split(",")[1];
+}
+async function cardBackPreview(card, ev, day){
+  const logo = await cardLogo(); await cardFonts();
+  const cv = document.createElement("canvas"); cv.width = 1188; cv.height = 840; const x = cv.getContext("2d"); x.scale(4, 4); cardBackDraw(x, card, ev, logo, day);
+  return cv.toDataURL("image/jpeg", .85);
+}
 async function preCards(btn){
   btn.disabled = true;
   let x; try { x = await px("admin.export", { date_id:S.pre.id }); } catch(e){ toast(e.message, true); btn.disabled = false; return; }
   btn.disabled = false;
   const day = ((S.pre.data || {}).event || {}).key === "day", MSG = day ? CARD_MSG.day : CARD_MSG.party;
-  const byTable = new Map(), alone = new Set();
+  const byTable = new Map(), alone = new Map();
   const perBooking = new Map();      // Christmas Day: one card per booking (a second booking on the same table later in the day gets its own card)
-  if (day) for (const r of x.rows || []) { const b = cardCase(r.booked_by); if (!b || perBooking.has(r.ref)) continue; perBooking.set(r.ref, { t:String(r.table_number || "").trim(), area:r.area || "", time:String(r.dining_time || ""), names:[b] }); }
-  if (!day) for (const r of x.rows || []) { const t = String(r.table_number || "").trim(), b = cardCase(r.booked_by); if (!b) continue; if (!t) { alone.add(b); continue; } const key = day ? (r.area || "") + "|" + t : t; if (!byTable.has(key)) byTable.set(key, { t, area:day ? (r.area || "") : "", names:[] }); const o = byTable.get(key); if (!o.names.includes(b)) o.names.push(b); }
-  const pairs = day ? [...perBooking.values()] : [...byTable.values()].concat([...alone].map(b => ({ t:"", area:"", names:[b] })));
+  if (day) for (const r of x.rows || []) { const b = cardCase(r.booked_by); if (!b || perBooking.has(r.ref)) continue; perBooking.set(r.ref, { t:String(r.table_number || "").trim(), area:r.area || "", time:String(r.dining_time || ""), names:[b], refs:new Set([r.ref]) }); }
+  if (!day) for (const r of x.rows || []) { const t = String(r.table_number || "").trim(), b = cardCase(r.booked_by); if (!b) continue; if (!t) { (alone.get(b) || alone.set(b, new Set()).get(b)).add(r.ref); continue; } const key = day ? (r.area || "") + "|" + t : t; if (!byTable.has(key)) byTable.set(key, { t, area:day ? (r.area || "") : "", names:[], refs:new Set() }); const o = byTable.get(key); o.refs.add(r.ref); if (!o.names.includes(b)) o.names.push(b); }
+  const pairs = day ? [...perBooking.values()] : [...byTable.values()].concat([...alone].map(([b, rs]) => ({ t:"", area:"", names:[b], refs:rs })));
   if (!pairs.length) { toast("There are no bookings to make cards for yet.", true); return; }
   let saved = []; if (!day) { try { saved = JSON.parse(localStorage.getItem(expoKey(S.pre.id)) || "[]"); } catch(_e){} }
   const rank = t => !t ? 1e9 : saved.indexOf(t) >= 0 ? saved.indexOf(t) : 1e6, arank = c => !c.t ? 2 : c.area === "marquee" ? 1 : 0;
   const list = pairs.sort((a, b) => (day ? arank(a) - arank(b) : rank(a.t) - rank(b.t)) || a.t.localeCompare(b.t, "en", { numeric:true }) || String(a.time || "").localeCompare(String(b.time || "")) || a.names[0].localeCompare(b.names[0]));      // Christmas Day: all the Restaurant, then all the Marquee, each in table order, earlier sitting first
+  list.forEach(c => { c.bk = cardBackData(x.rows || [], c.refs); });
+  const evi = (S.pre.data || {}).event || {}, ev = { title:String(evi.title || ""), when:String(evi.when || "") };
   const holly = `<symbol id="cdHolly" viewBox="0 0 60 60"><g fill="#4D604F"><path d="M6 54 C10 30 24 16 44 10 C42 28 30 44 6 54Z"/><path d="M12 58 C24 46 44 44 58 46 C48 58 30 62 12 58Z"/></g><g stroke="#F8F8F8" stroke-width="1" fill="none"><path d="M9 51 C20 36 30 26 41 14"/><path d="M16 56 C30 51 44 49 55 47"/></g><g fill="#A31C2F"><circle cx="14" cy="40" r="3.4"/><circle cx="21" cy="45" r="3.4"/><circle cx="18" cy="35" r="3.4"/></g></symbol>
     <symbol id="cdStar" viewBox="-10 -10 20 20"><path d="M0-9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z" fill="#A31C2F"/></symbol>`;
   const half = (names, i, up) => { const g = cardGeom(names.length), fs = cardFs(names);
@@ -1018,14 +1108,15 @@ async function preCards(btn){
       <img class="cdlogo" src="../app/logo-dark.png" alt="Black Horse Beamish">
       <div class="cdnz" style="top:${g.zoneTop}mm;height:${g.zoneH}mm"><div class="cdnm" data-cn="${i}" contenteditable="plaintext-only" spellcheck="false" style="font-size:${fs}pt">${names.map(esc).join("\n")}</div></div>
       <div class="cdbot" style="top:${g.botTop}mm"><div class="cdrule"><i></i><svg><use href="#cdStar"/></svg><i></i></div><div class="cdmc">Merry Christmas</div>${g.tight ? "" : `<div class="cdmsg" data-cm contenteditable="plaintext-only" spellcheck="false">${esc(MSG.join("\n"))}</div>`}<div class="cdsign">${esc(CARD_SIGN)}</div></div></div>`; };
-  const pages = list.map((c, i) => `<div class="cdpg">${half(c.names, i, true)}${half(c.names, i, false)}<span class="cdfold l"></span><span class="cdfold r"></span></div>`).join("");
+  const pages = list.map((c, i) => `<div class="cdpg">${half(c.names, i, true)}${half(c.names, i, false)}<span class="cdfold l"></span><span class="cdfold r"></span></div><div class="cdpg cdbk" data-bk="${i}"><img alt="The back of the card: the pre-orders"></div>`).join("");
   const old = $("#cardOv"); if (old) old.remove();
   const ov = document.createElement("div"); ov.id = "cardOv";
   const nRest = list.filter(c => c.t && c.area !== "marquee").length, nMq = list.filter(c => c.t && c.area === "marquee").length;
-  ov.innerHTML = `<svg width="0" height="0" style="position:absolute">${holly}</svg><div class="planbar"><button type="button" class="btn" id="cdBridge">Print on Office Printer</button><button type="button" class="btn ghost" id="cdPrint">Print from this browser</button><button type="button" class="btn ghost" id="cdX">Close</button><span class="small" id="cdStat" role="status"></span><span class="small muted">${list.length} card${list.length === 1 ? "" : "s"}, ${day ? "one per booking (a later booking on the same table gets its own card)" : "one per table (every name at the table is on it)"}, one A4 landscape page each${day ? ": " + nRest + " Restaurant, then " + nMq + " Marquee, in table then time order" : ", in table order"}. Print on card, margins None, fold across the middle. Click a name or the message to change it; a change to the message applies to every card.</span></div>${pages}`;
+  ov.innerHTML = `<svg width="0" height="0" style="position:absolute">${holly}</svg><div class="planbar"><button type="button" class="btn" id="cdBridge">Print on Office Printer</button><button type="button" class="btn ghost" id="cdPrint">Print from this browser</button><button type="button" class="btn ghost" id="cdX">Close</button><span class="small" id="cdStat" role="status"></span><span class="small muted">${list.length} card${list.length === 1 ? "" : "s"}, ${day ? "one per booking (a later booking on the same table gets its own card)" : "one per table (every name at the table is on it)"}, one A4 landscape page each${day ? ": " + nRest + " Restaurant, then " + nMq + " Marquee, in table then time order" : ", in table order"}. Each card has a pre-order sheet on the back (shown under it). Print on card, margins None, fold across the middle. Click a name or the message to change it; a change to the message applies to every card. To print both sides from this browser, choose two-sided, flip on the short edge.</span></div>${pages}`;
   document.body.appendChild(ov);
   ov.addEventListener("input", e => { const t = e.target.closest && e.target.closest("[data-cn],[data-cm]"); if (!t) return; const sel = t.hasAttribute("data-cm") ? "[data-cm]" : `[data-cn="${t.dataset.cn}"]`; ov.querySelectorAll(sel).forEach(o => { if (o !== t) o.textContent = t.textContent; }); });
   $("#cdPrint").onclick = () => window.print(); $("#cdX").onclick = () => ov.remove();
+  (async () => { try { await cardFonts(); for (let i = 0; i < list.length && ov.isConnected; i++) { const im = ov.querySelector(`[data-bk="${i}"] img`); if (im) im.src = await cardBackPreview(list[i], ev, day); } } catch(_e){} })();
 
   /* the office printer: every card is queued as one A4 job (the label print agent prints them in table order, on card, edge to edge) */
   const stat = t => { const e = $("#cdStat"); if (e) e.textContent = t || ""; }; let sentIds = [];
@@ -1037,10 +1128,12 @@ async function preCards(btn){
       const mEl = ov.querySelector("[data-cm]"), msgLines = String(mEl ? mEl.textContent : MSG.join("\n")).split("\n").map(t => t.trim()).filter(Boolean).slice(0, 2);
       const info = await px("admin.print_status", { ids:[] });
       if (!info.agent_online && !confirm("The print computer is not connected just now (the label print agent is not running). The cards will wait in the queue and print when it comes back. Send them anyway?")) { b.disabled = false; return; }
-      for (let k = 0; k < pages.length; k += 3) {
+      let two = true;
+      if (!info.duplex_ready) { if (!confirm("The print computer cannot print on both sides yet: it needs the updated print agent (run Install Label Print Agent again from the new folder on the office PC). Print the fronts only, without the pre-order sheets?")) { b.disabled = false; return; } two = false; }
+      for (let k = 0; k < pages.length; k += 2) {
         stat("Sending card " + (k + 1) + " of " + pages.length + "…");
-        const part = []; for (const p of pages.slice(k, k + 3)) part.push({ label:p.label, page:await cardSheetJpeg(p.names, p.fs, msgLines) });
-        const r = await px("admin.print_cards", { pages:part }); sentIds.push(...r.ids);
+        const part = []; for (let j = k; j < Math.min(pages.length, k + 2); j++) { const p = pages[j]; part.push({ label:p.label, page:await cardSheetJpeg(p.names, p.fs, msgLines), ...(two ? { page2:await cardBackJpeg(list[j], ev, day, info) } : {}) }); }
+        const r = await px("admin.print_cards", { pages:part, ...(two ? { duplex:info.flip } : {}) }); sentIds.push(...r.ids);
       }
       b.disabled = false; b.dataset.stop = "1"; b.textContent = "Stop printing";
       for (let n = 0; n < 200 && ov.isConnected; n++) {
