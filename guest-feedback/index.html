@@ -125,7 +125,11 @@ const S = { editBase:null, scores:null, me:null, view:"dashboard", data:null, fo
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = Viz.esc;
 const KIND_NAME = { mystery:"Mystery guest", showround:"Wedding showround", guest:"Guest feedback", noshow:"Showround no-show", stay:"Hotel stay" };
-const SRC = [["all","Everything"],["mystery","Mystery guests"],["showround","Wedding showrounds"],["guest","Guest feedback"],["stay","Hotel stays"],["noshow","No-shows"],["reviews","All reviews"],["tripadvisor","TripAdvisor"],["google","Google"]];
+const SRC = [["all","Everything"],["mystery","Mystery guests"],["showround","Wedding showrounds"],["guest","Guest feedback"],["stay","Hotel stays"],["noshow","No-shows"],["reviews","All reviews"],["tripadvisor","TripAdvisor restaurant"],["tripadvisor_rooms","TripAdvisor rooms"],["google","Google"]];
+/* TripAdvisor has two listings with their own scores: the restaurant ("tripadvisor") and the rooms ("tripadvisor_rooms") */
+const PLAT = { tripadvisor:"TripAdvisor restaurant", tripadvisor_rooms:"TripAdvisor rooms", google:"Google" };
+const PLATS = ["tripadvisor","tripadvisor_rooms","google"];
+const platName = p => PLAT[p] || "TripAdvisor";
 const fmtDT = iso => { try { return new Date(iso).toLocaleString("en-GB",{ timeZone:"Europe/London", day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }).replace(",",""); } catch(e){ return String(iso||"").slice(0,16); } };
 const fmtD = d => { if(!d) return "Undated"; try { return new Date(String(d).slice(0,10)+"T12:00:00Z").toLocaleDateString("en-GB",{ timeZone:"UTC", day:"numeric", month:"short", year:"numeric" }); } catch(e){ return d; } };
 const monthKey = iso => String(iso).slice(0,7);
@@ -153,7 +157,7 @@ function paintDashboard(){
   const d = S.data, from = rangeFrom(), v = $("#views");
   const resp = d.responses.filter(r => (S.src === "all" ? r.kind !== "noshow" : r.kind === S.src) && (!from || String(r.submitted_at).slice(0,10) >= from));
   const revs = d.reviews.filter(r => (S.src === "all" || S.src === "reviews" || r.platform === S.src) && (!from || (r.reviewed_on && r.reviewed_on >= from) || (!r.reviewed_on && S.range === "all")));
-  const showForms = S.src === "all" || isFormSrc(S.src), showRevs = S.src === "all" || S.src === "reviews" || S.src === "tripadvisor" || S.src === "google";
+  const showForms = S.src === "all" || isFormSrc(S.src), showRevs = S.src === "all" || S.src === "reviews" || PLATS.includes(S.src);
   let h = `<div class="pagehead"><h2>Dashboard</h2><span class="hint">What guests tell us, and what they say about us online.</span></div>
   <div class="chips">${SRC.map(([k,l]) => `<button class="chip" data-src="${k}" aria-pressed="${S.src===k}">${l}</button>`).join("")}</div>
   <div class="filters"><label class="muted" for="rng">Period</label><select id="rng">${[["30","Last 30 days"],["90","Last 90 days"],["365","Last 12 months"],["all","All time"]].map(([k,l]) => `<option value="${k}" ${S.range===k?"selected":""}>${l}</option>`).join("")}</select></div>`;
@@ -285,14 +289,14 @@ function noshowBlock(resp, d){
   return h;
 }
 function reviewsBlock(revs){
-  const name = S.src === "tripadvisor" ? "TripAdvisor reviews" : S.src === "google" ? "Google reviews" : "TripAdvisor and Google reviews";
+  const name = PLATS.includes(S.src) ? platName(S.src) + " reviews" : "TripAdvisor and Google reviews";
   let h = `<div class="sechead">${name} <small>${revs.length} review${revs.length===1?"":"s"}</small></div>`;
   if (!revs.length) return h + `<div class="card"><div class="empty">No reviews in this period.${can("reviews") ? " Add some in the Reviews tab and they are analysed here." : ""}</div></div>`;
   const stars = revs.map(r => r.rating), dist = [1,2,3,4,5].map(n => stars.filter(x => x === n).length);
   h += `<div class="kpis"><div class="kpi"><div class="l">Reviews</div><div class="v">${revs.length}</div></div><div class="kpi"><div class="l">Average rating</div><div class="v">${Viz.f1(Viz.avg(stars))}<span style="font-size:16px"> / 5</span></div></div>
     <div class="kpi"><div class="l">5 star</div><div class="v">${Math.round(dist[4]/revs.length*100)}%</div></div><div class="kpi"><div class="l">3 star or less</div><div class="v">${Math.round((dist[0]+dist[1]+dist[2])/revs.length*100)}%</div></div></div>`;
   h += `<div class="grid2"><div class="card"><h3>Stars</h3>${Viz.hist(dist)}</div>`;
-  const plats = ["tripadvisor","google"].map(p => ({ label:p === "google" ? "Google" : "TripAdvisor", rows:revs.filter(r => r.platform === p) })).filter(x => x.rows.length);
+  const plats = PLATS.map(p => ({ label:platName(p), rows:revs.filter(r => r.platform === p) })).filter(x => x.rows.length);
   h += `<div class="card"><h3>By site</h3>${Viz.bars(plats.map(p => ({ label:p.label, value:Viz.avg(p.rows.map(r => r.rating)), note:p.rows.length + " reviews" })), { max:5, lo:3.5, hi:4.3 })}</div></div>`;
   const byM = {}; revs.filter(r => r.reviewed_on).forEach(r => { (byM[monthKey(r.reviewed_on)] ||= []).push(r.rating); });
   const months = Object.keys(byM).sort();
@@ -301,7 +305,7 @@ function reviewsBlock(revs){
   h += `<div class="card" style="margin-top:14px"><h3>What reviewers write about</h3>${Viz.cloud(texts, { max:60 })}</div>`;
   if (bad.length) { const tw = Viz.topWords(bad, 10); h += `<div class="card"><h3>What the 1 to 3 star reviews mention</h3>${tw.length ? `<div class="chips">${tw.map(x => `<span class="tag bad">${esc(x.w)} · ${x.n}</span>`).join("")}</div>` : `<p class="muted">Too few to pick out themes.</p>`}</div>`; }
   if (good.length) { const tw = Viz.topWords(good, 10); h += `<div class="card"><h3>What the 4 and 5 star reviews mention</h3>${tw.length ? `<div class="chips">${tw.map(x => `<span class="tag good">${esc(x.w)} · ${x.n}</span>`).join("")}</div>` : `<p class="muted">Too few to pick out themes.</p>`}</div>`; }
-  h += `<div class="card"><h3>Latest reviews</h3>${revs.slice(0, 8).map(r => `<div class="quote"><b>${"★".repeat(r.rating)}${"☆".repeat(5-r.rating)}</b> ${r.title ? `<b>${esc(r.title)}</b>` : ""}<br>${esc(r.body)}<small>${r.platform === "google" ? "Google" : "TripAdvisor"} · ${fmtD(r.reviewed_on)}${r.author ? " · " + esc(r.author) : ""}</small></div>`).join("")}</div>`;
+  h += `<div class="card"><h3>Latest reviews</h3>${revs.slice(0, 8).map(r => `<div class="quote"><b>${"★".repeat(r.rating)}${"☆".repeat(5-r.rating)}</b> ${r.title ? `<b>${esc(r.title)}</b>` : ""}<br>${esc(r.body)}<small>${platName(r.platform)} · ${fmtD(r.reviewed_on)}${r.author ? " · " + esc(r.author) : ""}</small></div>`).join("")}</div>`;
   return h;
 }
 
@@ -398,7 +402,7 @@ function readReviews(text, platform){
     const get = (i, fallback) => String((hasHead ? (i >= 0 ? r[i] : "") : r[fallback]) ?? "").trim();
     const rating = parseInt(String(get(iR, 0)).replace(/[^0-9.]/g, ""), 10);
     const body = hasHead ? get(iB, 3) : (r.slice(3).join(", ").trim());
-    const p = hasHead && iP >= 0 ? (/google/i.test(r[iP]) ? "google" : /trip/i.test(r[iP]) ? "tripadvisor" : platform) : platform;
+    const p = hasHead && iP >= 0 ? (/google/i.test(r[iP]) ? "google" : /room|hotel|lodg/i.test(r[iP]) && /trip/i.test(r[iP]) ? "tripadvisor_rooms" : /trip/i.test(r[iP]) ? "tripadvisor" : platform) : platform;
     return { platform:p, rating, title:get(iT, 2), body, reviewed_on:parseDate(get(iD, 1)), author:get(iA, -1) };
   }).filter(x => x.rating >= 1 && x.rating <= 5 && x.body);
 }
@@ -418,13 +422,13 @@ const shownFmt = (x, step) => step >= 0.5 ? x.toFixed(1) : x.toFixed(1);
 function trackerForm(platform, base){
   const num = (id, label, v) => `<div class="field"><label>${label}</label><input type="number" min="0" id="${id}" value="${v ?? ""}"></div>`;
   const c = (base && base.star_counts) || {};
-  return platform === "tripadvisor"
-    ? `<p class="muted" style="font-size:13px">From your TripAdvisor page: the number of reviews at each level.</p><div class="row2">${num("t_c5", "Excellent (5)", c[5])}${num("t_c4", "Very good (4)", c[4])}${num("t_c3", "Average (3)", c[3])}${num("t_c2", "Poor (2)", c[2])}${num("t_c1", "Terrible (1)", c[1])}
-        <div class="field"><label>Score TripAdvisor shows (bubbles, for example 4.5)</label><input type="number" step="0.5" min="1" max="5" id="t_shown" value="${base && base.shown_score != null ? base.shown_score : ""}"></div></div>`
+  return platform !== "google"
+    ? `<p class="muted" style="font-size:13px">From your ${platName(platform)} page: the number of reviews at each level.</p><div class="row2">${num("t_c5", "Excellent (5)", c[5])}${num("t_c4", "Very good (4)", c[4])}${num("t_c3", "Average (3)", c[3])}${num("t_c2", "Poor (2)", c[2])}${num("t_c1", "Terrible (1)", c[1])}
+        <div class="field"><label>Score ${platName(platform)} shows (bubbles, for example 4.5)</label><input type="number" step="0.5" min="1" max="5" id="t_shown" value="${base && base.shown_score != null ? base.shown_score : ""}"></div></div>`
     : `<p class="muted" style="font-size:13px">From your Google listing: the total number of reviews and the score it shows.</p><div class="row2">${num("g_total", "Number of Google reviews", base && base.total)}<div class="field"><label>Score Google shows (for example 4.6)</label><input type="number" step="0.1" min="1" max="5" id="g_avg" value="${base ? base.avg : ""}"></div></div>`;
 }
 function trackerCard(platform){
-  const sc = S.scores, base = sc && sc.baselines.find(b => b.platform === platform), name = platform === "google" ? "Google" : "TripAdvisor";
+  const sc = S.scores, base = sc && sc.baselines.find(b => b.platform === platform), name = platName(platform);
   let h = `<div class="card"><h3>${name} score</h3>`;
   if (!base || S.editBase === platform) {
     h += `${base ? "" : `<p>Enter ${name}'s numbers as they are today. From then on, every review that arrives by email is added, and this page works out how many 5 star reviews it takes to lift the score.</p>`}${trackerForm(platform, base)}<button class="btn" data-savebase="${platform}">Save as today's numbers</button>${base ? ` <button class="btn ghost" data-cancelbase="1">Cancel</button>` : ""}</div>`;
@@ -454,7 +458,7 @@ function bindTracker(){
   if ($("#showkey")) $("#showkey").onclick = async () => { const b = $("#showkey"); b.disabled = true; try { const r = await call("inbox.key"); $("#keybox").innerHTML = `<div class="linkbox"><span>${esc(r.key)}</span><button class="btn small" id="copykey">Copy</button></div>`; $("#copykey").onclick = () => copy(r.key, "Key copied."); } catch(e){ toast(e.message, true); b.disabled = false; } };
   $$("[data-savebase]").forEach(b => b.onclick = async () => {
     const pl = b.dataset.savebase, n = id => $(id) ? $(id).value : "";
-    const payload = pl === "tripadvisor" ? { platform:pl, counts:{ 1:n("#t_c1"), 2:n("#t_c2"), 3:n("#t_c3"), 4:n("#t_c4"), 5:n("#t_c5") }, shown_score:n("#t_shown") } : { platform:pl, total:n("#g_total"), avg:n("#g_avg"), shown_score:n("#g_avg") };
+    const payload = pl !== "google" ? { platform:pl, counts:{ 1:n("#t_c1"), 2:n("#t_c2"), 3:n("#t_c3"), 4:n("#t_c4"), 5:n("#t_c5") }, shown_score:n("#t_shown") } : { platform:pl, total:n("#g_total"), avg:n("#g_avg"), shown_score:n("#g_avg") };
     b.disabled = true;
     try { await call("scores.save", payload); S.editBase = null; toast("Saved."); viewReviews(); } catch(e){ toast(e.message, true); b.disabled = false; }
   });
@@ -470,15 +474,15 @@ async function viewReviews(){
 function paintReviews(){
   const revs = S.data.reviews;
   let h = `<div class="pagehead"><h2>Reviews</h2><span class="hint">TripAdvisor and Google reviews, analysed on the Dashboard the same way as the forms.</span></div>
-  ${trackerCard("tripadvisor")}${trackerCard("google")}${inboxCard()}
+  ${trackerCard("tripadvisor")}${trackerCard("tripadvisor_rooms")}${trackerCard("google")}${inboxCard()}
   <div class="note">TripAdvisor and Google do not let us pull your reviews in automatically (both need a paid or approved partner connection). Reviews reach us two ways: TripAdvisor's alert emails, forwarded to the review inbox (stars and title only, no text), and reviews you copy in below, with their full text. The same review is never added twice.</div>
   <div class="card"><h3>Add reviews</h3>
-    <div class="row2"><div class="field"><label>Where are they from?</label><select id="r_plat"><option value="tripadvisor">TripAdvisor</option><option value="google">Google</option></select></div>
+    <div class="row2"><div class="field"><label>Where are they from?</label><select id="r_plat"><option value="tripadvisor">TripAdvisor restaurant</option><option value="tripadvisor_rooms">TripAdvisor rooms</option><option value="google">Google</option></select></div>
     <div class="field"><label>Or upload a CSV file</label><input type="file" id="r_file" accept=".csv,.txt"></div></div>
     <div class="field"><label>Paste reviews, one per line</label><textarea id="r_text" rows="7" placeholder="5, 2026-09-12, Lovely Sunday lunch, The staff were brilliant and the food was delicious&#10;4, 2026-08-30, Great wedding venue, Beautiful setting but the car park was full"></textarea></div>
     <p class="muted" style="font-size:13px">Each line: <b>rating (1-5), date, title, review text</b>. A CSV from a spreadsheet with a header row such as <i>rating, date, title, text, author</i> works too. Dates can be 2026-09-12 or 12/09/2026.</p>
     <button class="btn" id="r_go">Read and add</button><div id="r_out" class="muted" style="margin-top:10px"></div></div>
-  <div class="card"><h3>Reviews you have added (${revs.length})</h3>${revs.length ? `<div class="tw"><table class="t"><tr><th>Date</th><th>Site</th><th>Stars</th><th>Review</th><th></th></tr>${revs.slice(0, 150).map(r => `<tr><td>${fmtD(r.reviewed_on)}</td><td>${r.platform === "google" ? "Google" : "TripAdvisor"}</td><td>${r.rating}</td><td>${r.title ? `<b>${esc(r.title)}</b><br>` : ""}${r.source === "email" ? `<span class="tag">From an email alert</span>` : esc(r.body.length > 220 ? r.body.slice(0, 220) + "…" : r.body)}</td><td><button class="btn danger small" data-del="${r.id}">Delete</button></td></tr>`).join("")}</table></div>` : `<p class="muted">None yet.</p>`}</div>`;
+  <div class="card"><h3>Reviews you have added (${revs.length})</h3>${revs.length ? `<div class="tw"><table class="t"><tr><th>Date</th><th>Site</th><th>Stars</th><th>Review</th><th></th></tr>${revs.slice(0, 150).map(r => `<tr><td>${fmtD(r.reviewed_on)}</td><td>${platName(r.platform)}</td><td>${r.rating}</td><td>${r.title ? `<b>${esc(r.title)}</b><br>` : ""}${r.source === "email" ? `<span class="tag">From an email alert</span>` : esc(r.body.length > 220 ? r.body.slice(0, 220) + "…" : r.body)}</td><td><button class="btn danger small" data-del="${r.id}">Delete</button></td></tr>`).join("")}</table></div>` : `<p class="muted">None yet.</p>`}</div>`;
   $("#views").innerHTML = h;
   bindTracker();
   $("#r_file").onchange = async e => { const f = e.target.files[0]; if (f) $("#r_text").value = await f.text(); };
