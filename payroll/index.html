@@ -125,7 +125,7 @@ table.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script type="module">
-import { calculate, bankSheet, compareXero, DEFAULT_CONFIG, nameKey, personKey, r2, mondayOf, addDays, payFriday, isBonusPayWeek, isLastFridayWeek, bonusMonth } from "./calc.js";
+import { calculate, bankSheet, compareXero, leaverHoliday, DEFAULT_CONFIG, nameKey, personKey, r2, mondayOf, addDays, payFriday, isBonusPayWeek, isLastFridayWeek, bonusMonth } from "./calc.js";
 
 const API = "https://safcrtrfdzsnftghibot.supabase.co/functions/v1/payroll-api";
 const APIKEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
@@ -259,7 +259,7 @@ function renderHead() {
 }
 
 // ---------------------------------------------------------------- tabs
-const TABS = [["payslips", "Payslips"], ["tips", "Tips"], ["extras", "Extras"], ["salaried", "Salaried"], ["hours", "Hours log"], ["xero", "Xero check"], ["bank", "Bank sheet"], ["holiday", "Holiday"], ["rules", "Rules"], ["history", "Weeks & history"]];
+const TABS = [["payslips", "Payslips"], ["tips", "Tips"], ["extras", "Extras"], ["salaried", "Salaried"], ["hours", "Hours log"], ["xero", "Xero check"], ["bank", "Bank sheet"], ["report", "Report"], ["holiday", "Holiday"], ["rules", "Rules"], ["history", "Weeks & history"]];
 function renderTabs() {
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tabbtn" data-t="${k}" ${S.tab === k ? 'aria-current="page"' : ""}>${l}</button>`).join("");
   $("#tabs").querySelectorAll("button").forEach((b) => b.onclick = () => { S.tab = b.dataset.t; render(); });
@@ -268,7 +268,7 @@ function render() {
   if (!S.state) return;
   renderTabs(); renderStatus(); renderHead();
   const v = $("#view"); v.className = S.busy ? "busy" : "";
-  ({ payslips: vPayslips, tips: vTips, extras: vExtras, salaried: vSalaried, hours: vHours, xero: vXero, bank: vBank, holiday: vHoliday, rules: vRules, history: vHistory }[S.tab] || vPayslips)(v);
+  ({ payslips: vPayslips, tips: vTips, extras: vExtras, salaried: vSalaried, hours: vHours, xero: vXero, bank: vBank, report: vReport, holiday: vHoliday, rules: vRules, history: vHistory }[S.tab] || vPayslips)(v);
 }
 function setVal(path, val) { S.state[path[0]] = val; recalc(); mark(); }
 const locked = () => !!(S.saved && S.saved.status === "final");
@@ -358,6 +358,11 @@ function vExtras(v) {
   <div class="two"><div class="card"><h3>TripAdvisor bonuses</h3>${st.ta ? `<div class="muted">Named reviews for ${fmtShort(st.ta.week_start)} to ${fmtShort(st.ta.week_end || addDays(st.ta.week_start, 6))}, ${gbp(st.ta.each)} each, paid outside tips. ${st.ta.week_start !== S.wk ? '<b class="neg">This is NOT the pay week: not used.</b>' : ""}</div>
       <table class="t" style="margin-top:6px"><thead><tr><th class="l">Name</th><th>Reviews</th><th>Bonus</th><th class="l">On the list?</th></tr></thead><tbody>${(st.ta.people || []).map((p) => `<tr><td class="l">${esc(p.name)}</td><td>${p.reviews}</td><td>${gbp(p.bonus)}</td><td class="l">${c.people.some((x) => x.key === nameKey(p.name)) ? "Yes" : '<span class="neg">Not found: check spelling</span>'}</td></tr>`).join("") || '<tr><td colspan="4" class="muted l">Nobody was named.</td></tr>'}</tbody></table>` : '<div class="muted">Not loaded. Press Pull from Planday. The feed gives completed weeks only.</div>'}</div>
     <div class="card"><h3>Wedding-day hours</h3><div class="muted" style="margin-bottom:6px">Wedding Manager and MOC bonuses: ${gbp(cfg.wedding_hour_rate)} an hour worked on a wedding day.</div>${st.wedding ? ((st.wedding.weddings || []).length ? `<div class="small" style="margin-bottom:6px">Weddings this week: ${st.wedding.weddings.map((w) => esc(fmtDay(w.date)) + (w.name ? " (" + esc(w.name) + ")" : "")).join(", ")}</div>` : '<div class="small muted">No weddings this week.</div>') + c.people.filter((p) => p.wedding).map((p) => `<div class="line"><div class="it">${esc(p.name)}: ${esc(p.wedding.item)}</div><div>${n2(p.wedding.hours)} h</div><div></div><div><b>${gbp(p.wedding.hours * cfg.wedding_hour_rate)}</b></div></div>`).join("") : '<div class="muted">Not loaded. Press Pull from Planday.</div>'}</div></div>
+  <div class="card"><h3>Leavers' holiday pay</h3><div class="muted" style="margin-bottom:8px">Holiday owed to someone leaving: ${cfg.holiday_allowance_days} days x days employed this year / 365, less days already taken, x ${cfg.leaver_hours_per_day} hours, x their hourly rate. Goes on the payslip as <b>Leavers Holiday Pay</b> (hours x rate).</div>
+    <div class="scroll"><table class="t"><thead><tr><th class="l">Name</th><th>Started</th><th>Leaves</th><th>Days taken</th><th>Hourly rate</th><th>Days employed</th><th>Owed (days)</th><th>Hours</th><th>Pay</th><th></th></tr></thead><tbody>
+    ${(st.leavers || []).map((l, i) => { const h = leaverHoliday(l, cfg); const p = c.people.find((x) => x.key === nameKey(l.name)); return `<tr><td><input class="l" list="people" data-lv="${i}" data-g="name" value="${esc(l.name)}" ${locked() ? "disabled" : ""}></td><td><input type="date" data-lv="${i}" data-g="start" value="${esc(l.start || "")}"></td><td><input type="date" data-lv="${i}" data-g="leave" value="${esc(l.leave || "")}"></td><td><input data-lv="${i}" data-g="days_taken" value="${esc(l.days_taken ?? "")}" style="width:70px"></td><td><input data-lv="${i}" data-g="rate" value="${esc(l.rate ?? "")}" placeholder="${p && p.salaried && p.salaried.rate ? p.salaried.rate.toFixed(4) : ""}" style="width:80px"></td>
+      <td>${h ? h.days_employed : ""}</td><td>${h ? h.owed_days.toFixed(3) : ""}</td><td>${h ? n2(h.hours) : ""}</td><td><b>${h ? gbp(h.amount) : ""}</b></td><td><button class="btn ghost small" data-lvlook="${i}">Look up in Planday</button> <button class="btn ghost small" data-lvdel="${i}">x</button></td></tr>`; }).join("") || '<tr><td colspan="10" class="muted l">Nobody leaving this week.</td></tr>'}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost small" id="addlv" ${locked() ? "disabled" : ""}>Add a leaver</button><span class="muted">Look up fills the start date and the days of holiday taken this year from Planday. Type the last day and the hourly rate (a salaried person's rate is salary / 52 / hours).</span></div></div>
   <div class="card"><h3>Wedding and show-round bonuses (monthly)</h3>${isBonusPayWeek(S.wk) ? "" : `<div class="flag">Not a bonus week: these are paid on the first Friday of the month, for the month before. Shown for reference only.</div>`}
     ${st.wb ? `<div class="muted" style="margin:6px 0">${esc(st.wb.month)}: ${gbp(st.wb.total)} in total${st.wb.waiting ? `, ${st.wb.waiting} booking${st.wb.waiting === 1 ? "" : "s"} not yet secured (nothing payable)` : ""}. ${st.wb.month !== bonusMonth(S.wk) ? '<b class="neg">This is not the month for this pay week.</b>' : ""}</div>
       <table class="t"><thead><tr><th class="l">Person</th><th>Payments</th><th>Bonus</th></tr></thead><tbody>${(st.wb.people || []).map((p) => `<tr><td class="l">${esc(p.person)}</td><td>${p.bookings}</td><td>${gbp(p.bonus)}</td></tr>`).join("") || '<tr><td colspan="3" class="muted l">None.</td></tr>'}</tbody></table>
@@ -367,6 +372,10 @@ function vExtras(v) {
   v.querySelectorAll("[data-g]").forEach((el) => el.onchange = () => { sick[Number(el.dataset.i)][el.dataset.g] = el.dataset.g === "days" ? Number(el.value) || 0 : el.value; chg(); });
   v.querySelectorAll("[data-del]").forEach((el) => el.onclick = () => { sick.splice(Number(el.dataset.del), 1); chg(); });
   $("#addsick").onclick = () => { st.sickness = st.sickness || []; st.sickness.push({ name: "", date: S.wk, days: 1, note: "" }); chg(); };
+  v.querySelectorAll("[data-lv]").forEach((el) => el.onchange = () => { const l = st.leavers[Number(el.dataset.lv)], g = el.dataset.g; l[g] = (g === "days_taken" || g === "rate") ? (el.value.trim() === "" ? "" : Number(el.value)) : el.value; if (g === "name" && l.rate === "" ) { const p = S.calc.people.find((x) => x.key === nameKey(l.name)); if (p && p.salaried && p.salaried.rate) l.rate = Math.round(p.salaried.rate * 10000) / 10000; } chg(); });
+  v.querySelectorAll("[data-lvdel]").forEach((el) => el.onclick = () => { st.leavers.splice(Number(el.dataset.lvdel), 1); chg(); });
+  $("#addlv").onclick = () => { st.leavers = st.leavers || []; st.leavers.push({ name: "", start: "", leave: "", days_taken: "", rate: "" }); chg(); };
+  v.querySelectorAll("[data-lvlook]").forEach((el) => el.onclick = async () => { const l = st.leavers[Number(el.dataset.lvlook)]; if (!l.name) return toast("Type the name first.", true); el.disabled = true; try { const r = await api("leaver.lookup", { name: l.name }); if (r.hired) l.start = r.hired; l.days_taken = r.days_taken; const p = S.calc.people.find((x) => x.key === nameKey(l.name)); if ((l.rate === "" || l.rate == null) && p && p.salaried && p.salaried.rate) l.rate = Math.round(p.salaried.rate * 10000) / 10000; toast(`Planday: started ${r.hired || "unknown"}, ${r.days_taken} days taken this year.`); chg(); } catch (e) { toast(e.message, true); el.disabled = false; } });
   const us = $("#usesick"); if (us) us.onclick = () => { st.sickness = st.sickness || []; for (const r of feedSick) { const nm = r.first + " " + r.last.replace(/\d$/, ""); if (!st.sickness.some((s) => nameKey(s.name) === nameKey(nm) && mondayOf(s.date) === S.wk)) st.sickness.push({ name: nm, date: S.wk, days: r.sick_days, note: "From Planday" }); } chg(); };
 }
 
@@ -474,8 +483,9 @@ async function vBank(v) {
     <div class="scroll" style="margin-top:10px"><table class="t"><thead><tr><th class="l">Beneficiary</th><th>Sort code</th><th>Account number</th><th class="l">Ref</th><th>Amount</th><th></th></tr></thead><tbody>
     ${sheet.rows.map((r) => `<tr><td class="l">${esc(r.name)}${r.marker ? ' <span class="chip bad">' + esc(r.marker) + "</span>" : ""}</td><td>${esc(r.sort_code)}</td><td>${esc(r.account_number)}</td><td class="l">${esc(r.ref)}</td><td>${r.amount ? "<b>" + gbp(r.amount) + "</b>" : '<span class="muted">0.00</span>'}</td><td>${r.ok ? "" : '<span class="chip warn">check details</span>'} <button class="btn ghost small" data-bdel="${esc(r.key)}">x</button></td></tr>`).join("") || '<tr><td colspan="6" class="muted l">No bank details yet. Import last week\'s bank upload CSV below.</td></tr>'}
     <tr class="tot"><td>Total</td><td></td><td></td><td></td><td>${gbp(sheet.total)}</td><td></td></tr></tbody></table></div></div>
-  ${sheet.missing.length ? `<div class="card"><h3>In Xero, not on the bank sheet</h3><table class="t"><thead><tr><th class="l">Name</th><th>Net pay</th></tr></thead><tbody>${sheet.missing.map((m) => `<tr><td class="l">${esc(m.name)}</td><td>${gbp(m.amount)}</td></tr>`).join("")}</tbody></table>
+  ${sheet.missing.length ? `<div class="card"><h3>In Xero, not on the bank sheet</h3><table class="t"><thead><tr><th class="l">Name</th><th>Net pay</th><th class="l">Similar names on this sheet</th></tr></thead><tbody>${sheet.missing.map((m) => { const parts = m.name.toLowerCase().split(" ").filter(Boolean), fn = parts[0] || "", sn = parts[parts.length - 1] || ""; const sim = S.bankRows.filter((b) => { const k = b.key; return (sn && k.includes(sn)) || (fn && k.split(" ")[0] === fn); }).map((b) => b.name); return `<tr><td class="l">${esc(m.name)}</td><td>${gbp(m.amount)}</td><td class="l">${sim.length ? esc(sim.join(", ")) : "None: needs adding"}</td></tr>`; }).join("")}</tbody></table>
     <div class="row" style="margin-top:8px"><button class="btn ghost" id="lookup">Look them up in Planday</button><span class="muted">Brings their bank details from Planday for you to check and add.</span></div><div id="lookres"></div></div>` : ""}
+  ${sheet.rows.filter((r) => Math.abs(r.amount) >= 0.005 && !r.ok).length ? `<div class="card"><div class="flag warn">Missing or incomplete bank details for: ${esc(sheet.rows.filter((r) => Math.abs(r.amount) >= 0.005 && !r.ok).map((r) => r.name).join(", "))}. Fix them above before downloading the CSV.</div></div>` : ""}
   ${sheet.extra.length ? `<div class="card"><h3>On the sheet but not in the Xero report</h3><table class="t"><tbody>${sheet.extra.map((m) => `<tr><td class="l">${esc(m.name)}</td><td>${gbp(m.amount)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   <div class="two"><div class="card"><h3>Import from a bank upload CSV</h3><div class="muted" style="margin-bottom:8px">The file the old workbook saved: Benif name, sort code, account number, REF, Amount. Adds or updates people by name. The amounts in it are ignored.</div><input type="file" id="bfile" accept=".csv,text/csv"><div id="bimp" class="muted" style="margin-top:6px"></div></div>
     <div class="card"><h3>Add or change one person</h3><div class="fields"><div class="f"><label>Name on the file</label><input id="bn"></div><div class="f"><label>Sort code</label><input id="bs" inputmode="numeric" maxlength="8" placeholder="6 digits"></div><div class="f"><label>Account number</label><input id="ba" inputmode="numeric" maxlength="8" placeholder="8 digits"></div></div><div class="row" style="margin-top:8px"><button class="btn" id="badd">Save</button><span class="muted">${S.bankEnc ? "Stored encrypted." : "Stored in the private database (the encryption key is not set yet)."}</span></div></div></div>`;
@@ -520,7 +530,7 @@ function vRules(v) {
   const num = (k, label, hint, step) => `<div class="f"><label>${label}</label><input data-k="${k}" inputmode="decimal" value="${c[k]}"><div class="hint">${hint || ""}</div></div>`;
   const tbl = (key, cols, newRow) => `<div class="card"><h3>${cols.title}</h3><div class="muted" style="margin-bottom:6px">${cols.help}</div><div class="scroll"><table class="t"><thead><tr>${cols.f.map((f) => `<th class="${f[2] === "text" ? "l" : ""}">${f[1]}</th>`).join("")}<th></th></tr></thead><tbody>${c[key].map((r, i) => `<tr>${cols.f.map((f) => `<td>${f[2] === "sel" ? `<select data-t="${key}" data-i="${i}" data-f="${f[0]}">${f[3].map((o) => `<option ${r[f[0]] === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : `<input class="${f[2] === "text" ? "l" : ""}" data-t="${key}" data-i="${i}" data-f="${f[0]}" value="${esc(r[f[0]])}">`}</td>`).join("")}<td><button class="btn ghost small" data-rdel="${key}:${i}">x</button></td></tr>`).join("")}</tbody></table></div><button class="btn ghost small" data-radd="${key}" style="margin-top:8px">Add a row</button></div>`;
   v.innerHTML = `<div class="card"><h3>Rules</h3><div class="muted" style="margin-bottom:8px">The figures the old workbook kept in its cells. Changes apply to every week you calculate from now on (saved weeks keep their saved totals until re-saved).</div>
-    <div class="fields">${num("holiday_rate", "Holiday pay rate", "0.1207 = 12.07% of hours worked")}${num("ta_bonus_each", "TripAdvisor bonus each £", "Per named review (the Score Board decides who)")}${num("sick_weekly_rate", "Sick pay, weekly £", "")}${num("sick_days_per_week", "Days it is split over", "")}${num("wedding_hour_rate", "Wedding bonus £ per hour", "")}${num("holiday_allowance_days", "Holiday allowance, days", "")}</div></div>
+    <div class="fields">${num("holiday_rate", "Holiday pay rate", "0.1207 = 12.07% of hours worked")}${num("ta_bonus_each", "TripAdvisor bonus each £", "Per named review (the Score Board decides who)")}${num("sick_weekly_rate", "Sick pay, weekly £", "")}${num("sick_days_per_week", "Days it is split over", "")}${num("wedding_hour_rate", "Wedding bonus £ per hour", "")}${num("holiday_allowance_days", "Holiday allowance, days", "")}${num("leaver_hours_per_day", "Leaver holiday: hours a day", "Used for Leavers Holiday Pay")}</div></div>
     ${tbl("standing", { title: "Always on the tip list", help: "Fixed = exactly these hours and share. Minimum = at least these hours (more if Planday has more); the share then comes from Planday.", f: [["name", "Name", "text"], ["hours", "Hours", "n"], ["share", "Tip share", "n"], ["rule", "Rule", "sel", ["Fixed", "Minimum"]]] })}
     ${tbl("minimum_tips", { title: "Minimum tips", help: "The least these people get: the larger of per-hour x hours worked and the floor.", f: [["name", "Name", "text"], ["per_hour", "£ per hour", "n"], ["floor", "Floor £", "n"]] })}
     ${tbl("salaried", { title: "Salaried staff", help: "Weekly people are paid salary / 52 for the hours shown. Monthly people get tips only, plus 1/12 salary on the last Friday.", f: [["name", "Name", "text"], ["salary", "Salary £", "n"], ["freq", "Paid", "sel", ["Weekly", "Monthly"]], ["hours", "Salaried hours", "n"]] })}
@@ -531,6 +541,71 @@ function vRules(v) {
   v.querySelectorAll("[data-rdel]").forEach((b) => b.onclick = () => { read(); const [k, i] = b.dataset.rdel.split(":"); c[k].splice(Number(i), 1); S.cfg = c; vRules(v); });
   $("#saverules").onclick = async () => { read(); try { const r = await api("config.save", { config: c }); S.cfg = r.config; recalc(); render(); toast("Rules saved."); } catch (e) { toast(e.message, true); } };
   $("#resetrules").onclick = () => { if (confirm("Put every rule back to the figures the workbook had? Nothing is saved until you press Save rules.")) { S.cfg = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); vRules(v); } };
+}
+
+
+// ---------------------------------------------------------------- report (replaces the written report the payroll run used to type up)
+function buildReport() {
+  const c = S.calc, st = S.state, x = st.xero, cmp = S.xcmp, t = c.totals, wk = S.wk;
+  const L = [], add = (s = "") => L.push(s);
+  const money = (n) => gbp(n).replace("£", ""), who = (arr) => arr.join(", ");
+  add(`PAYROLL REPORT - week ${fmtShort(wk)} to ${fmtShort(addDays(wk, 6))} ${addDays(wk, 6).slice(0, 4)} (payment date ${fmtDay(payFriday(wk))})`);
+  add(`Prepared in the payroll app${S.saved ? ", saved as version " + S.saved.version : ", not saved yet"}. Nothing has been posted in Xero and no bank file has been sent.`);
+  const part = st.planday_meta && st.planday_meta.part_week;
+  add(part ? `PART WEEK, NOT COMPLETE: Planday hours run to ${st.planday_meta.last_day} only.` : "Final week: Planday hours cover the whole week" + (st.tips_eod ? `; ${st.tips_eod.days} of 7 End of Day reports have tips.` : "."));
+  add(); add("TIPS");
+  add(`- Pot from End of Day GRATUITY: ${money(t.tips_pot)}${st.tips_source === "manual" ? " (typed by hand)" : ""}. Less TripAdvisor ${money(t.ta_total)} = ${money(t.tips_to_share)} to share. Shared out ${money(t.tips_allocated)}.`);
+  if (cmp) add(`- Xero tips total ${money(cmp.xero_tips)}. Difference ${money(cmp.tips_diff)}. Tips check: ${cmp.tips_match ? "MATCHES" : "DOES NOT MATCH"}.`);
+  else add("- No Xero report loaded yet, so tips are not checked against Xero.");
+  if (cmp) { const tv = cmp.people.filter((p) => p.diffs.some((d) => d.what === "Tips")); add(tv.length ? `- Per-person tip differences: ${tv.map((p) => { const d = p.diffs.find((d) => d.what === "Tips"); return `${p.name} here ${d.mine} / Xero ${d.xero}`; }).join("; ")}.` : "- No per-person tip variances."); }
+  add(); add("LINES ADDED");
+  const grp = (kind) => c.people.flatMap((p) => p.lines.filter((l) => l.kind === kind).map((l) => ({ p, l })));
+  const ta = grp("ta"); add(`- Trip advisor bonus ${money(ta.reduce((s, z) => s + z.l.amount, 0))}: ${ta.map((z) => `${z.p.name} ${z.l.amount}`).join(", ") || "none"}.`);
+  const sk = grp("sick"); if (sk.length) add(`- Statutory Sick Pay ${money(sk.reduce((s, z) => s + z.l.amount, 0))}: ${sk.map((z) => `${z.p.name} ${z.l.note.split(" at")[0]}${z.p.off_sick_all_week ? ", all week, regular hours 0" : ""}`).join("; ")}.`);
+  const wd = grp("wedding"); if (wd.length) add(`- Wedding hours: ${wd.map((z) => `${z.l.item} ${n2(z.l.hours)} h (${z.p.name})`).join("; ")}.`);
+  const wb = grp("wb"); add(c.bonus_week ? `- Weddings and Events Bonus ${money(wb.reduce((s, z) => s + z.l.amount, 0))} (${bonusMonth(wk)}, first Friday): ${wb.map((z) => `${z.p.name} ${z.l.amount}`).join(", ") || "none"}.` : "- No monthly wedding bonuses: this is not the first Friday of the month.");
+  const mo = grp("monthly"); add(mo.length ? `- Salary Adjustment (1/12 salary): ${mo.map((z) => `${z.p.name} ${z.l.amount}`).join(", ")}.` : `- No Salary Adjustment for Paul Riley: ${fmtDay(payFriday(wk))} is not the last Friday of the month.`);
+  const lvv = grp("leaver"); if (lvv.length) add(`- Leavers Holiday Pay: ${lvv.map((z) => `${z.p.name} ${n2(z.l.hours)} h x ${z.l.rate} = ${money(z.l.amount)}`).join("; ")}.`);
+  const mn = c.people.filter((p) => p.on_minimum); if (mn.length) add(`- Minimum tips applied: ${mn.map((p) => `${p.name} ${money(p.tips)}`).join(", ")}.`);
+  const ch = c.people.filter((p) => p.hours_overridden || p.tips_overridden || p.holiday_overridden); if (ch.length) add(`- Figures changed by hand: ${who(ch.map((p) => p.name))}.`);
+  if (cmp) {
+    add(); add("HOURS: Xero vs Planday (the app)");
+    const reg = cmp.people.map((p) => ({ p, d: p.diffs.find((d) => d.what === "Regular hours") })).filter((z) => z.d);
+    const small = reg.filter((z) => Math.abs(Number(z.d.xero) - Number(z.d.mine)) <= 0.0151), real = reg.filter((z) => Math.abs(Number(z.d.xero) - Number(z.d.mine)) > 0.0151);
+    add(small.length ? `- 0.01 rounding (listed): ${small.map((z) => `${z.p.name} ${(Number(z.d.xero) - Number(z.d.mine)) > 0 ? "+" : ""}${(Number(z.d.xero) - Number(z.d.mine)).toFixed(2)}`).join(", ")}.` : "- No rounding differences.");
+    add(real.length ? `- Real differences (hours not changed by me): ${real.map((z) => `${z.p.name} Xero ${z.d.xero} vs Planday ${z.d.mine}`).join("; ")}.` : "- No real hours differences.");
+    const other = cmp.people.flatMap((p) => p.diffs.filter((d) => !["Regular hours", "Tips"].includes(d.what)).map((d) => `${p.name}: ${d.what} here ${d.mine} / Xero ${d.xero}`)); if (other.length) add(`- Other differences: ${other.join("; ")}.`);
+  }
+  add(); add("SALARIED");
+  const under = c.people.filter((p) => p.salaried && p.salaried.freq === "Weekly" && p.salaried.hours - p.planday_hours > 3), over = c.people.filter((p) => p.salaried && p.salaried.freq === "Weekly" && p.planday_hours - p.salaried.hours > 3);
+  add(under.length ? `- More than 3 hours under: ${under.map((p) => `${p.name} ${n2(p.planday_hours)} vs ${p.salaried.hours} (${n2(p.salaried.hours - p.planday_hours)} under)`).join("; ")}. Check Planday leave and the Hours log tab before raising it.` : "- Nobody is more than 3 hours under their salaried hours.");
+  if (over.length) add(`- Over: ${over.map((p) => `${p.name} ${n2(p.planday_hours)} vs ${p.salaried.hours}`).join("; ")}.`);
+  if (S.bankRows && x) {
+    const bs = bankSheet(S.bankRows, x);
+    add(); add("BANK SHEET");
+    add(`- ${bs.rows.filter((r) => Math.abs(r.amount) >= 0.005).length} payments, total ${money(bs.total)}; Xero net pay ${money(bs.xero_total)}; variance ${money(bs.variance)}.`);
+    add(bs.missing.length ? `- NOT ON THE SHEET (in Xero with net pay): ${bs.missing.map((m) => `${m.name} ${money(m.amount)}`).join(", ")}. Add their bank details before the CSV.` : "- Nobody in Xero is missing from the sheet.");
+    add(bs.extra.length ? `- On the sheet with an amount but not in Xero: ${bs.extra.map((m) => m.name).join(", ")}.` : "- Nobody extra with an amount.");
+    const bad = bs.rows.filter((r) => Math.abs(r.amount) >= 0.005 && !r.ok); if (bad.length) add(`- Incomplete bank details: ${bad.map((r) => r.name).join(", ")}.`);
+  } else add(); 
+  if (cmp) { add(); add("PEOPLE IN XERO NOT ON THE PAYROLL LIST"); add(cmp.not_in_app.length ? cmp.not_in_app.map((p) => `- ${p.name}: net pay ${money(p.net)}${p.net ? " (check: a PAYE refund?)" : ""}`).join("\n") : "- None."); }
+  const warns = c.flags.filter((f) => f.level === "warn").map((f) => f.text); add(); add("WARNINGS"); add(warns.length ? warns.map((w) => "- " + w).join("\n") : "- None.");
+  const ready = cmp && cmp.tips_match && !part && S.saved && S.saved.version && !S.dirty && cmp.people.every((p) => p.in_xero || !p.diffs.length) && (!S.bankRows || bankSheet(S.bankRows, x).missing.length === 0);
+  add(); add(ready ? "Payroll is ready to post (every automatic check passed; the hours differences above are for you to judge)." : "NOT ready to post: see the points above" + (S.dirty ? " (and save the week first)" : "") + ".");
+  return L.join("\n");
+}
+async function vReport(v) {
+  if (!S.bankRows) { try { await loadBank(false); } catch (e) {} }
+  let ap = null; try { ap = (await api("approval.state", { week_start: S.wk })).approval; } catch (e) {}
+  const text = buildReport();
+  const apTxt = !ap ? "No approval email sent for this week." : `Approval: ${ap.status}${ap.approved_at ? " at " + fmtWhen(ap.approved_at) : ""}${ap.posted_at ? ", posted " + fmtWhen(ap.posted_at) : ""}${ap.csv_sent_at ? ", CSV emailed " + fmtWhen(ap.csv_sent_at) : ""}.`;
+  v.innerHTML = `<div class="card"><div class="row"><h3 style="margin:0">Report</h3><span class="muted">Built from this week's figures. Nothing is posted or sent from here except the approval email to the General Manager.</span><span class="spacer"></span>
+    <button class="btn ghost small" id="rcopy">Copy</button><button class="btn ghost small" id="rdl">Download .txt</button><button class="btn" id="rsend" ${S.state.xero && S.saved ? "" : "disabled"} title="${S.state.xero ? "" : "Load the Xero report first"}">Email for approval</button></div>
+    <div class="muted" style="margin:8px 0">${esc(apTxt)} ${S.dirty ? '<b class="neg">Unsaved changes: save the week before sending.</b>' : ""}</div>
+    <textarea id="rtext" readonly style="width:100%;min-height:60vh;border:1px solid var(--mist);border-radius:8px;padding:12px;font:13px/1.55 Raleway,Arial,sans-serif;white-space:pre-wrap">${esc(text)}</textarea></div>`;
+  $("#rcopy").onclick = async () => { try { await navigator.clipboard.writeText(text); toast("Copied."); } catch (e) { $("#rtext").select(); toast("Select and copy it from the box.", true); } };
+  $("#rdl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = `Payroll report - week ending ${fmtShort(addDays(S.wk, 6))} ${addDays(S.wk, 6).slice(0, 4)}.txt`; document.body.appendChild(a); a.click(); a.remove(); };
+  $("#rsend").onclick = async () => { try { if (S.dirty) throw new Error("Save the week first."); if (!confirm("Email this report to the General Manager with an Approve button? Approving lets the payroll run post the pay run in Xero.")) return; const r = await api("approval.send", { week_start: S.wk, report_text: text }); toast(`Emailed. ${r.payments} payments, ${gbp(r.bank_total)}. The link works for 48 hours.`); vReport(v); } catch (e) { toast(e.message, true); } };
 }
 
 // ---------------------------------------------------------------- weeks and history

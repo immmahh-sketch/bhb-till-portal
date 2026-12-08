@@ -59,6 +59,7 @@ export const DEFAULT_CONFIG = {
     { name: "Katie Oliver", salary: 29120, freq: "Weekly", hours: 40 },
     { name: "Paul Riley", salary: 55000, freq: "Monthly", hours: 0 },
     { name: "Rebecca Thraves", salary: 29445, freq: "Weekly", hours: 37.5 },
+    { name: "Suman Chakraboty", salary: 50000, freq: "Weekly", hours: 45 },   // from the 4 Dec Xero payslip: 45 h x 21.3675 = 961.54 a week
   ],
   // Reminders shown on a person's payslip card. needed: "Y" = shown every week, "N" = off, "CHECK" = shown as a check.
   reminders: [
@@ -74,7 +75,25 @@ export const DEFAULT_CONFIG = {
     { name: "Richard Speckman", item: "Master of Ceremonies", label: "MOC bonus" },
   ],
   holiday_allowance_days: 28,
+  leaver_hours_per_day: 8,
 };
+
+
+/** Holiday owed to someone who is leaving: allowance x days employed this year / 365, less days already taken, x hours a day, x their hourly rate.
+ *  Days employed = leave date minus start date (the later of 1 Jan and the hire date applies when the person started in an earlier year). */
+export function leaverHoliday(l, cfg0) {
+  const cfg = { ...DEFAULT_CONFIG, ...(cfg0 || {}) };
+  if (!l || !/^\d{4}-\d{2}-\d{2}$/.test(String(l.start)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(l.leave))) return null;
+  const yearStart = l.leave.slice(0, 4) + "-01-01";
+  const from = l.start > yearStart ? l.start : yearStart;
+  const days = Math.max(0, Math.round((Date.parse(l.leave + "T12:00:00Z") - Date.parse(from + "T12:00:00Z")) / 86400000));
+  const accrued = num(cfg.holiday_allowance_days) * days / 365;
+  const owed = accrued - num(l.days_taken);
+  const hpd = num(l.hours_per_day) || num(cfg.leaver_hours_per_day) || 8;
+  const hours = r2(owed * hpd);
+  const rate = num(l.rate);
+  return { days_employed: days, accrued_days: accrued, owed_days: owed, hours, rate, amount: r2(hours * rate), hours_per_day: hpd };
+}
 
 const stripAgency = (r) => /agency/i.test(String(r.group ?? "")) || /freelance|p&d inns/i.test(`${r.first ?? ""} ${r.last ?? ""}`);
 
@@ -161,6 +180,7 @@ export function calculate(state, cfg0) {
   if (ta) for (const x of ta.people || []) if (num(x.bonus) > 0 && !String(x.name).startsWith("(")) addIfMissing(x.name);
   if (bonusWeek && state.wb && state.wb.month === bonusMonth(wk)) for (const x of state.wb.people || []) if (num(x.bonus) > 0 && !String(x.person).startsWith("(")) addIfMissing(x.person);
   for (const s of cfg.salaried || []) addIfMissing(s.name);
+  for (const lv of state.leavers || []) addIfMissing(lv.name);
 
   const reminderCfg = cfg.reminders || [];
   for (const r of rows) {
@@ -198,6 +218,11 @@ export function calculate(state, cfg0) {
     if (bonusWeek && state.wb && state.wb.month === bonusMonth(wk)) for (const x of state.wb.people || []) if (nameKey(x.person) === r.key && num(x.bonus) > 0) lines.push({ item: "Show-round Bonus / Weddings and Events Bonus", amount: r2(x.bonus), kind: "wb", note: `Wedding/events bonus for ${state.wb.month}: ${x.bookings} payment${x.bookings === 1 ? "" : "s"}. Use Show-round Bonus for show-rounds and Weddings and Events Bonus for secured bookings (see the detail on the Extras tab).` });
     // Paul: last Friday
     if (sal && sal.freq === "Monthly" && lastFri) lines.push({ item: "Salary Adjustment", hours: 1, rate: r2(num(sal.salary) / 12), amount: r2(num(sal.salary) / 12), kind: "monthly", note: "Last Friday of the month: 1 hour at 1/12 of salary, plus tips." });
+    // a leaver's accrued holiday
+    for (const lv of state.leavers || []) if (nameKey(lv.name) === r.key) {
+      const h = leaverHoliday(lv, cfg);
+      if (h) { r.leaver = { ...lv, ...h }; lines.push({ item: "Leavers Holiday Pay", hours: h.hours, rate: h.rate, amount: h.amount, kind: "leaver", note: `Leaver: ${cfg.holiday_allowance_days} days x ${h.days_employed}/365 = ${h.accrued_days.toFixed(3)} days, less ${num(lv.days_taken)} taken = ${h.owed_days.toFixed(3)} days x ${h.hours_per_day} h = ${h.hours.toFixed(2)} h at ${h.rate.toFixed(4)}` }); }
+    }
     // anything typed by hand
     for (const x of (state.extra_lines || {})[r.key] || []) lines.push({ item: String(x.item || "Other"), hours: x.hours === "" || x.hours == null ? undefined : num(x.hours), rate: x.rate === "" || x.rate == null ? undefined : num(x.rate), amount: x.amount === "" || x.amount == null ? undefined : r2(x.amount), kind: "manual", note: x.note || "" });
     r.lines = lines.filter((l) => l.item);
@@ -264,8 +289,8 @@ export function compareXero(calc, xero) {
     if (!r.salaried && Math.abs(hol.hours - r.holiday) > 0.011) diffs.push({ what: "Holiday hours", mine: r.holiday.toFixed(2), xero: hol.hours.toFixed(2) });
     if (Math.abs(tips.amount - r.tips) > 0.011) diffs.push({ what: "Tips", mine: r.tips.toFixed(2), xero: tips.amount.toFixed(2) });
     for (const l of r.lines) {
-      if (["sick", "ta", "wedding", "wb", "monthly", "manual"].includes(l.kind) && num(l.amount) > 0) {
-        const re = l.kind === "sick" ? /sick pay/i : l.kind === "ta" ? /trip ?advisor/i : l.kind === "wedding" ? new RegExp("^" + l.item.replace(/[^a-z ]/gi, ".") + "$", "i") : l.kind === "wb" ? /show-?round|weddings? and events/i : l.kind === "monthly" ? /salary adjustment/i : new RegExp(l.item.replace(/[^a-z0-9 ]/gi, "."), "i");
+      if (["sick", "ta", "wedding", "wb", "monthly", "leaver", "manual"].includes(l.kind) && num(l.amount) > 0) {
+        const re = l.kind === "sick" ? /sick pay/i : l.kind === "ta" ? /trip ?advisor/i : l.kind === "wedding" ? new RegExp("^" + l.item.replace(/[^a-z ]/gi, ".") + "$", "i") : l.kind === "wb" ? /show-?round|weddings? and events/i : l.kind === "monthly" ? /salary adjustment/i : l.kind === "leaver" ? /leavers? holiday/i : new RegExp(l.item.replace(/[^a-z0-9 ]/gi, "."), "i");
         const x = sumItem(p, re);
         const xv = l.kind === "wedding" ? x.hours * num(l.rate || 1) : x.amount;
         if (Math.abs(xv - num(l.amount)) > 0.011) diffs.push({ what: l.item, mine: num(l.amount).toFixed(2), xero: xv.toFixed(2) });
