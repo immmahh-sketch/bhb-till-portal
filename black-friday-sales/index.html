@@ -67,6 +67,13 @@ table.t td{padding:9px 8px;border-bottom:1px solid var(--mist);vertical-align:to
 .selbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:var(--sage-10);margin:0 0 10px}
 .grp{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sage-70);margin:18px 0 6px}details>summary{list-style:revert}
 .prog{height:10px;background:var(--mist);border-radius:99px;overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--sage);width:0;transition:width .2s}
+.ihwrap{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 440px;align-items:start}.ihprev{position:sticky;top:12px}.ihprev .vprev{margin-bottom:10px}
+.ihseg{display:inline-flex;border:2px solid var(--sage);border-radius:10px;overflow:hidden}.ihseg button{border:0;background:#fff;color:var(--sage);font-weight:700;font-size:13px;min-height:42px;padding:0 16px;cursor:pointer}.ihseg button[aria-pressed=true]{background:var(--sage);color:#fff}
+.ihchips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.ihchip{border:1px solid var(--celadon);background:#fff;color:var(--sage);border-radius:999px;min-height:34px;padding:0 13px;font-size:12px;font-weight:700;cursor:pointer}.ihchip[aria-pressed=true]{background:var(--sage);border-color:var(--sage);color:#fff}
+.ihpics{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;max-height:330px;overflow:auto;padding:2px}.ihpic{padding:0;border:3px solid transparent;border-radius:8px;background:var(--mist);cursor:pointer;overflow:hidden;line-height:0}.ihpic img{width:100%;height:76px;object-fit:cover;display:block}.ihpic[aria-pressed=true]{border-color:var(--sage);box-shadow:0 0 0 2px #fff inset}
+.ihpic span{display:block;line-height:1.2;font-size:11px;padding:4px 6px;background:#fff;color:var(--sage-70);text-align:left}
+.ihsec{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}.ihsec .pill{font-size:11px}
+@media(max-width:940px){.ihwrap{grid-template-columns:1fr}.ihprev{position:static;order:-1}}
 </style>
 </head>
 <body>
@@ -86,7 +93,7 @@ table.t td{padding:9px 8px;border-bottom:1px solid var(--mist);vertical-align:to
 "use strict";
 var API = "https://safcrtrfdzsnftghibot.supabase.co/functions/v1/voucher-api";
 var KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
-var TABS = [["vouchers", "Vouchers"], ["record", "Sell a voucher"], ["generate", "Generate vouchers"], ["settings", "Settings"]];
+var TABS = [["vouchers", "Vouchers"], ["record", "Sell a voucher"], ["generate", "Generate vouchers"], ["create", "Create a voucher"], ["settings", "Settings"]];
 var S = { me: null, tab: null, rows: [], totals: null, q: "", st: "all", test: false, products: [], cart: {}, settings: null, pm: "card_machine", pay: null };
 function $(s) { return document.querySelector(s); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -110,6 +117,7 @@ async function show(tab) {
   if (tab === "vouchers") return showVouchers(v);
   if (tab === "record") return showRecord(v);
   if (tab === "generate") return showGenerate(v);
+  if (tab === "create") return showCreate(v);
   if (tab === "settings") return showSettings(v);
 }
 
@@ -146,12 +154,13 @@ function rowsHtml() {
       if (v.status === "valid" || v.status === "part_used") acts += '<button class="btn sm" data-act="redeem" data-id="' + v.id + '">Mark redeemed</button> ';
       if (v.status === "redeemed" || v.status === "part_used" || v.status === "voided") acts += '<button class="btn sm ghost" data-act="undo" data-id="' + v.id + '">Put back</button> ';
       if (v.status === "valid" || v.status === "part_used") acts += '<button class="btn sm danger" data-act="void" data-id="' + v.id + '">Void</button> ';
-      if (v.email) acts += '<button class="btn sm ghost" data-act="resend" data-id="' + v.id + '">Resend email</button> ';
-      acts += '<button class="btn sm ghost" data-act="vat" data-id="' + v.id + '">' + (v.vat_receipt_sent_at ? "Resend VAT receipt" : "Send VAT receipt") + '</button> ';
+      if (v.inhouse && S.me.tabs.indexOf("create") > -1) acts += '<button class="btn sm ghost" data-act="artwork" data-id="' + v.id + '">Artwork and email</button> ';
+      else if (v.email && !v.inhouse) acts += '<button class="btn sm ghost" data-act="resend" data-id="' + v.id + '">Resend email</button> ';
+      if (!v.inhouse || v.price > 0) acts += '<button class="btn sm ghost" data-act="vat" data-id="' + v.id + '">' + (v.vat_receipt_sent_at ? "Resend VAT receipt" : "Send VAT receipt") + '</button> ';
     }
     acts += '<button class="btn sm ghost" data-act="history" data-id="' + v.id + '">History</button>';
-    return "<tr><td><span class=\"code\">" + esc(v.code) + "</span>" + (v.is_test ? ' <span class="pill warn">Test</span>' : "") + (v.printed ? ' <span class="pill">Printed card</span>' : "") + "<br>" + statusPill(v) + "</td>" +
-      "<td><b>" + esc(v.title) + "</b><br><span class=\"muted small\">" + gbp(v.price) + (v.kind === "money" ? " for a " + gbp(v.face_value) + " voucher" : "") + "</span></td>" +
+    return "<tr><td><span class=\"code\">" + esc(v.code) + "</span>" + (v.is_test ? ' <span class="pill warn">Test</span>' : "") + (v.printed ? ' <span class="pill">Printed card</span>' : "") + (v.inhouse ? ' <span class="pill dark">In-house</span>' : "") + "<br>" + statusPill(v) + "</td>" +
+      "<td><b>" + esc(v.title) + "</b><br><span class=\"muted small\">" + (v.inhouse ? (v.price ? gbp(v.price) : "Free of charge") + (v.face_value != null ? ", worth " + gbp(v.face_value) : "") + "<br>" + esc(v.reason) + (v.reason_note ? ": " + esc(v.reason_note) : "") : gbp(v.price) + (v.kind === "money" ? " for a " + gbp(v.face_value) + " voucher" : "")) + "</span></td>" +
       "<td>" + esc(v.buyer) + "<br><span class=\"muted small\">" + esc(v.phone) + (v.email ? "<br>" + esc(v.email) : "") + "</span></td>" +
       "<td class=\"small\">" + esc(when(v.paid_at || v.created_at)) + "<br><span class=\"muted\">" + (v.source === "staff" ? "By " + esc(v.recorded_by) + " (" + esc(payLabel(v)) + ")" : "Online") + "</span></td>" +
       "<td class=\"small\">" + (v.kind === "stay" ? "Stays until " : "Until ") + esc(day(v.expires_on)) + (v.redeemed_at ? "<br><span class=\"muted\">Used " + esc(when(v.redeemed_at)) + " by " + esc(v.redeemed_by) + "</span>" : "") + "</td>" +
@@ -244,10 +253,12 @@ async function doAct(a, id) {
       '<div class="f"><label for="vto">Send to</label><input id="vto" type="email" value="' + esc(v.email) + '" placeholder="name@example.com" autocomplete="off"></div>' +
       '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="ok" type="button">Send receipt</button><button class="btn ghost" data-close type="button">Cancel</button></div>',
       function (m) { m.querySelector("#ok").onclick = async function () { var to = m.querySelector("#vto").value.trim(); if (!to) { toast("Enter an email address.", true); return; } this.disabled = true; try { var r3 = await api("admin.vat_receipt", { id: id, to: to }); m.remove(); toast("VAT receipt " + r3.receipt + " sent to " + r3.to + "."); showVouchers($("#views")); } catch (e) { this.disabled = false; toast(e.message, true); } }; });
+  } else if (a === "artwork") {
+    openArtwork(id);
   } else if (a === "history") {
     try {
       var d = await api("admin.history", { id: id });
-      var rows = d.log.map(function (l) { return "<tr><td class=\"small\">" + esc(when(l.at)) + "</td><td>" + esc(l.action === "redeem" ? "Redeemed" : l.action === "undo" ? "Put back" : l.action === "void" ? "Voided" : l.action === "vat_receipt" ? "VAT receipt sent" : l.action) + (l.amount != null ? " " + gbp(l.amount) : "") + (l.undone_at ? ' <span class="pill">put back</span>' : "") + "</td><td>" + esc(l.by_name) + "</td><td class=\"small\">" + esc(l.note) + "</td></tr>"; }).join("");
+      var rows = d.log.map(function (l) { return "<tr><td class=\"small\">" + esc(when(l.at)) + "</td><td>" + esc(l.action === "redeem" ? "Redeemed" : l.action === "undo" ? "Put back" : l.action === "void" ? "Voided" : l.action === "vat_receipt" ? "VAT receipt sent" : l.action === "create" ? "Made in-house" : l.action === "email" ? "Emailed" : l.action) + (l.amount != null ? " " + gbp(l.amount) : "") + (l.undone_at ? ' <span class="pill">put back</span>' : "") + "</td><td>" + esc(l.by_name) + "</td><td class=\"small\">" + esc(l.note) + "</td></tr>"; }).join("");
       modal("<h3>History</h3><p><span class=\"code\">" + esc(v.code) + "</span><br>" + esc(v.title) + "<br>Bought by " + esc(v.buyer) + " on " + esc(when(v.paid_at || v.created_at)) + "</p><div class=\"tw\"><table class=\"t\"><tbody>" + (rows || '<tr><td class="muted">Nothing has happened to this voucher since it was sold.</td></tr>') + '</tbody></table></div><div style="margin-top:14px"><button class="btn ghost" data-close type="button">Close</button></div>');
     } catch (e) { toast(e.message, true); }
   }
@@ -666,6 +677,243 @@ document.addEventListener("input", function (e) {
   if (e.target.id === "px") { var s2 = $("#pxs"); if (s2) s2.textContent = e.target.value ? day(e.target.value) : "(enter the date)"; }
   if ((e.target.id === "pa" || e.target.id === "px") && S.pay) { payMsg("Cancel the card payment first if you want to change the amount or the date.", "warn"); }
   else if (e.target.id === "pa") renderPayBody();
+});
+
+/* ------------------------------------------------------------- create a voucher (in-house: any price or free, own picture and wording) */
+var CR = { set: null, products: [], gallery: null, photo: { path: "../black-friday/img/gift.jpg", data: "" }, group: "ours", seq: 0, pt: null, cur: null, agent: null };
+var IH_REASONS = [["prize", "Prize"], ["compensation", "Compensation"], ["gift", "Gift from us"], ["marketing", "Marketing or promotion"], ["staff", "Staff reward"], ["other", "Other"]];
+var IH_OURS = [["stay.jpg", "Overnight stay"], ["hottub2.jpg", "Hot tub suite"], ["hottub.jpg", "Hot tub"], ["bath.jpg", "Bath"], ["tea.jpg", "Afternoon tea"], ["steak.jpg", "Steak"], ["sunday.jpg", "Sunday lunch"], ["house.jpg", "The house"], ["gift.jpg", "Gift"], ["gift50.jpg", "Gift (£50)"], ["hero.jpg", "The venue"]];
+function ihTerms(kind) {
+  var t = ["Vouchers can only be used at Black Horse Beamish.", "All vouchers are for new bookings only."];
+  if (kind === "money") t.unshift("Gift vouchers must be used in one transaction.");
+  String((CR.set && CR.set.terms_extra) || "").split(/\n+/).forEach(function (l) { l = l.trim(); if (l && t.indexOf(l) < 0) t.push(l); });
+  return t.join("\n");
+}
+function ihSrc(p) { return p.data ? "data:image/jpeg;base64," + p.data : p.path; }
+function ihVal(id) { var el = $("#" + id); return el ? el.value : ""; }
+function ihForm() {
+  return { kind: $("#ihkind").dataset.v, title: ihVal("ihtitle").trim(), subtitle: ihVal("ihsub").trim(), value: ihVal("ihvalue"), show_value: !!($("#ihshow") || {}).checked, price: ihVal("ihprice") || "0", pay_method: ihVal("ihpm"), pay_ref: ihVal("ihpr").trim(),
+    reason: ihVal("ihreason"), reason_note: ihVal("ihnote").trim(), for_name: ihVal("ihfor").trim(), from_name: ihVal("ihfrom").trim(), email: ihVal("ihemail").trim(), send: !!($("#ihsend") || {}).checked,
+    lead: ihVal("ihlead").trim(), how: ihVal("ihhow").trim(), conditions: ihVal("ihterms").split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean), message: ihVal("ihmsg").trim(), expires_on: ihVal("ihexp"), fy: Number(ihVal("ihfy") || 50) / 100 };
+}
+function ihCard(f, code, photoSrc, exp) {
+  return { kind: f.kind, title: f.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, for_name: f.for_name, from_name: f.from_name, photo: { src: photoSrc, fy: f.fy }, lead: f.lead, how: f.how, conditions: f.conditions, expires_on: exp == null ? f.expires_on : exp };
+}
+async function showCreate(v) {
+  v.innerHTML = '<div class="pagehead"><h2>Create a voucher</h2></div><p class="muted">Loading…</p>';
+  try { var d = await api("admin.products"); CR.products = d.products; CR.set = d.settings; } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
+  CR.photo = { path: "../black-friday/img/gift.jpg", data: "" }; CR.group = "ours"; CR.cur = null;
+  try { if (!CR.gallery) { var gr = await fetch("../gallery/manifest.json"); CR.gallery = (await gr.json()).categories || []; } } catch (e) { CR.gallery = []; }
+  api("admin.print_info").then(function (i) { CR.agent = i; }).catch(function () {});
+  var prods = CR.products.filter(function (p) { return !p.code_pool; });
+  var opt = function (p) { return '<option value="' + esc(p.key) + '">' + esc(p.title) + "</option>"; };
+  v.innerHTML = '<div class="pagehead"><h2>Create a voucher</h2><span class="muted small">Your own voucher, at any price or free: a prize, compensation, a gift from us</span></div>' +
+    '<p class="lead">Choose what it is, who it is for, the picture and the wording. You can see the voucher as you go. When you press Create, it is made with its own code, appears on the Vouchers tab and can be used straight away. You can then email it, download it as a PDF or print it on card.</p>' +
+    '<div class="ihwrap"><div id="ihform">' +
+    '<div class="card"><h3>1. What is it?</h3><div class="f" style="margin-bottom:12px"><label for="ihstart">Start from (optional)</label><select id="ihstart"><option value="">A blank voucher</option>' +
+      (prods.filter(function (p) { return p.channel === "gift"; }).length ? '<optgroup label="Gift vouchers">' + prods.filter(function (p) { return p.channel === "gift"; }).map(opt).join("") + "</optgroup>" : "") +
+      (prods.filter(function (p) { return p.channel !== "gift"; }).length ? '<optgroup label="Black Friday offers">' + prods.filter(function (p) { return p.channel !== "gift"; }).map(opt).join("") + "</optgroup>" : "") + '</select></div>' +
+      '<div class="ihseg" id="ihkind" data-v="money" role="group" aria-label="Kind of voucher"><button type="button" data-ihkind="money" aria-pressed="true">An amount to spend</button><button type="button" data-ihkind="meal" aria-pressed="false">Something specific</button></div>' +
+      '<div class="grid g2" style="margin-top:12px"><div class="f"><label for="ihtitle" id="ihtitlel">Heading (optional)</label><input id="ihtitle" maxlength="90" placeholder="e.g. A thank you from all of us"></div>' +
+      '<div class="f"><label for="ihsub">A line underneath (optional)</label><input id="ihsub" maxlength="120" placeholder="e.g. Congratulations on winning the quiz"></div>' +
+      '<div class="f"><label for="ihvalue" id="ihvaluel">Amount on the voucher (£)</label><input id="ihvalue" type="number" min="0" max="5000" step="0.01" inputmode="decimal"></div>' +
+      '<div class="f" id="ihshowwrap" style="align-self:end"><label class="chk" style="margin:0 0 6px"><input type="checkbox" id="ihshow"> Show the value on the voucher</label></div></div></div>' +
+    '<div class="card"><h3>2. What does it cost?</h3><div class="grid g2"><div class="f"><label for="ihprice">Price paid (£)</label><input id="ihprice" type="number" min="0" max="5000" step="0.01" inputmode="decimal" value="0"></div>' +
+      '<div class="f" style="align-self:end"><div class="ihsec"><span class="pill ok" id="ihfree">Free of charge (complimentary)</span></div></div></div>' +
+      '<div class="grid g2 hide" id="ihpaid" style="margin-top:8px"><div class="f"><label for="ihpm">How was it paid for?</label><select id="ihpm"><option value="card_machine">Card reader (SumUp)</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></div>' +
+      '<div class="f"><label for="ihpr">Reference, or how (optional, needed for Other)</label><input id="ihpr" maxlength="60" autocomplete="off"></div></div>' +
+      '<p class="small muted" style="margin:8px 0 0">Leave it at £0 for a prize, compensation or a gift. If you enter a price, take that payment first (card reader, cash or transfer); this records it.</p></div>' +
+    '<div class="card"><h3>3. Why is it being made?</h3><p class="small muted" style="margin:0 0 10px">Kept for the records, never printed on the voucher. The GM and stay@ are emailed when one is made.</p><div class="grid g2"><div class="f"><label for="ihreason">Reason</label><select id="ihreason">' +
+      IH_REASONS.map(function (r) { return '<option value="' + r[0] + '">' + r[1] + "</option>"; }).join("") + '</select></div><div class="f"><label for="ihnote">Note: who and why</label><input id="ihnote" maxlength="300" placeholder="e.g. Quiz night winner 4 Dec, Table 12 complaint"></div></div></div>' +
+    '<div class="card"><h3>4. Who is it for?</h3><div class="grid g2"><div class="f"><label for="ihfor">For (printed on the voucher)</label><input id="ihfor" maxlength="80" placeholder="e.g. Sam Smith"></div>' +
+      '<div class="f"><label for="ihfrom">From (printed if it is not us)</label><input id="ihfrom" maxlength="80" value="Black Horse Beamish"></div>' +
+      '<div class="f"><label for="ihemail">Their email (optional)</label><input id="ihemail" type="email" maxlength="120" autocomplete="off"></div>' +
+      '<div class="f"><label for="ihexp">Valid until</label><input id="ihexp" type="date" min="' + ukToday() + '" value="' + addMonthsYmd(ukToday(), Number(CR.set.expiry_months) || 12) + '"></div></div>' +
+      '<label class="chk"><input type="checkbox" id="ihsend" checked> Email it to them as soon as it is made (only if an email address is given)</label>' +
+      '<div class="f"><label for="ihmsg">A message to go in the email (optional)</label><textarea id="ihmsg" maxlength="1200" placeholder="e.g. Thank you so much for joining us on quiz night. We hope to see you again soon."></textarea></div></div>' +
+    '<div class="card"><h3>5. The picture</h3><div class="ihchips" id="ihchips"></div><div id="ihpicbody"></div>' +
+      '<div class="f" style="margin-top:12px;max-width:420px"><label for="ihfy">Move the picture up or down behind the words</label><input id="ihfy" type="range" min="0" max="100" value="50"></div></div>' +
+    '<div class="card"><h3>6. The wording</h3><p class="small muted" style="margin:0 0 10px">Leave the first two blank and they are written for you from what you chose above. The preview shows exactly what will print.</p>' +
+      '<div class="f"><label for="ihlead">On the back: what the voucher is for</label><textarea id="ihlead" maxlength="500" style="min-height:70px"></textarea></div>' +
+      '<div class="f" style="margin-top:10px"><label for="ihhow">On the back: how to use it</label><textarea id="ihhow" maxlength="500" style="min-height:70px"></textarea></div>' +
+      '<div class="f" style="margin-top:10px"><label for="ihterms">Terms and conditions (one per line)</label><textarea id="ihterms" style="min-height:110px"></textarea></div></div>' +
+    '<div class="notice bad hide" id="ihmsgbox"></div>' +
+    '<div class="card"><button class="btn" id="ihgo" type="button">Create voucher</button> <span class="small muted" style="margin-left:8px" id="ihsummary"></span></div></div>' +
+    '<div class="ihprev"><div class="card"><h3>Preview</h3><p class="small muted" style="margin:0 0 8px">Front</p><img class="vprev" id="ihpf" alt="Front of the voucher"><p class="small muted" style="margin:8px 0">Back (the code is added when it is made)</p><img class="vprev" id="ihpb" alt="Back of the voucher"><p class="small muted" id="ihpnote" style="margin:8px 0 0"></p></div></div></div>';
+  $("#ihterms").value = ihTerms("money"); ihChips(); ihPics(); ihSync(); ihPreview();
+}
+function ihSync() {
+  var kind = $("#ihkind").dataset.v, price = Number(ihVal("ihprice") || 0);
+  $("#ihtitlel").textContent = kind === "money" ? "Heading (optional)" : "What is it for? (shown on the front)";
+  $("#ihtitle").placeholder = kind === "money" ? "e.g. A thank you from all of us" : "e.g. Afternoon tea for two";
+  $("#ihvaluel").textContent = kind === "money" ? "Amount on the voucher (£)" : "What it is worth (£, for our records)";
+  $("#ihshowwrap").classList.toggle("hide", kind === "money");
+  $("#ihfree").className = "pill " + (price > 0 ? "warn" : "ok"); $("#ihfree").textContent = price > 0 ? "Paid for: " + gbp(price) : "Free of charge (complimentary)";
+  $("#ihpaid").classList.toggle("hide", !(price > 0));
+  document.querySelectorAll("[data-ihkind]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.ihkind === kind)); });
+}
+function ihChips() {
+  var groups = [["ours", "Our voucher pictures"]].concat((CR.gallery || []).map(function (c) { return [c.key, c.title]; })).concat([["upload", "Upload your own"]]);
+  $("#ihchips").innerHTML = groups.map(function (g) { return '<button type="button" class="ihchip" data-ihgroup="' + esc(g[0]) + '" aria-pressed="' + (CR.group === g[0]) + '">' + esc(g[1]) + "</button>"; }).join("");
+}
+function ihPics() {
+  var b = $("#ihpicbody"), g = CR.group, sel = CR.photo.data ? "" : CR.photo.path;
+  var pic = function (path, thumb, label) { return '<button type="button" class="ihpic" data-ihpic="' + esc(path) + '" aria-pressed="' + (sel === path) + '" title="' + esc(label) + '"><img loading="lazy" src="' + esc(thumb) + '" alt="' + esc(label) + '">' + (label.length < 24 ? "<span>" + esc(label) + "</span>" : "") + "</button>"; };
+  if (g === "ours") b.innerHTML = '<div class="ihpics">' + IH_OURS.map(function (p) { return pic("../black-friday/img/" + p[0], "../black-friday/img/" + p[0], p[1]); }).join("") + "</div>";
+  else if (g === "upload") b.innerHTML = '<div class="f"><label for="ihup">Choose a picture from this computer or phone</label><input id="ihup" type="file" accept="image/*"></div><p class="small muted" style="margin:8px 0 0">A landscape picture works best. It is shrunk to a sensible size. ' + (CR.photo.data ? "<b>Your picture is in use (see the preview).</b>" : "") + "</p>";
+  else { var cat = (CR.gallery || []).filter(function (c) { return c.key === g; })[0]; b.innerHTML = cat ? '<div class="ihpics">' + cat.photos.map(function (p, i) { return pic("../gallery/" + p.f, "../gallery/" + p.t, cat.title + " " + (i + 1)); }).join("") + "</div>" : '<p class="muted">No pictures in that group.</p>'; }
+}
+function ihPreviewSoon() { clearTimeout(CR.pt); CR.pt = setTimeout(ihPreview, 280); }
+async function ihPreview() {
+  var f, mine = ++CR.seq; try { f = ihForm(); } catch (e) { return; }
+  var note = $("#ihpnote"); if (!note) return;
+  try {
+    var c = ihCard(f, "GV-XXXX-XXXX", ihSrc(CR.photo)), fr = await GVArt.drawCustomFront(c), bk = await GVArt.drawCustomBack(c, "GV-XXXX-XXXX");
+    if (mine !== CR.seq || !$("#ihpf")) return;
+    $("#ihpf").src = GVArt.thumb(fr, 900).toDataURL("image/jpeg", 0.88); $("#ihpb").src = GVArt.thumb(bk, 900).toDataURL("image/jpeg", 0.88); note.textContent = "";
+  } catch (e) { if (mine === CR.seq && $("#ihpnote")) $("#ihpnote").textContent = "The preview could not be drawn: " + e.message; }
+}
+function ihPreset(key) {
+  var p = CR.products.filter(function (x) { return x.key === key; })[0]; if (!p) return;
+  var money = p.kind === "money", set = function (id, val) { var el = $("#" + id); if (el) el.value = val; };
+  $("#ihkind").dataset.v = money ? "money" : "meal";
+  set("ihtitle", money ? "" : p.title); set("ihsub", money ? "" : (p.subtitle || ""));
+  set("ihvalue", money ? (p.face_value != null ? p.face_value : "") : (Number(p.normal_price) > Number(p.price) ? p.normal_price : p.price));
+  set("ihlead", money ? "" : GVArt.leadFor(p));
+  var terms = ihTerms(money ? "money" : "meal").split("\n"), extra = (p.conditions || []).filter(function (c) { return terms.indexOf(c) < 0; });
+  set("ihterms", extra.concat(terms).join("\n"));
+  var first = String(p.photo || "").split(",")[0].trim(); if (first) { CR.photo = { path: "../black-friday/img/" + first, data: "" }; CR.group = "ours"; ihChips(); ihPics(); }
+  ihSync(); ihPreview();
+}
+function ihMsg(t) { var m = $("#ihmsgbox"); if (!m) return; m.textContent = t || ""; m.classList.toggle("hide", !t); if (t) m.scrollIntoView({ block: "center", behavior: "smooth" }); }
+function ihError(f) {
+  if (f.kind === "money" && !(Number(f.value) >= 1)) return "Please enter how much the voucher is worth (at least £1).";
+  if (f.kind === "meal" && !f.title) return "Please say what the voucher is for (for example: Afternoon tea for two).";
+  if (Number(f.price) < 0 || Number(f.value) < 0) return "The price and value cannot be negative.";
+  if (f.kind === "money" && Number(f.price) > Number(f.value)) return "A voucher for an amount to spend cannot cost more than it is worth.";
+  if (Number(f.price) > 0 && f.pay_method === "other" && !f.pay_ref) return "Please say how it was paid.";
+  if (Number(f.price) === 0 && !f.reason_note) return "Please say who it is for and why in the note (step 3). A free voucher needs a reason, and it is kept on record.";
+  if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return "That email address doesn't look right.";
+  return expiryError(f.expires_on, true);
+}
+function loadImageFile(file) {
+  return new Promise(function (res, rej) {
+    var r = new FileReader(); r.onerror = function () { rej(new Error("That file could not be read.")); };
+    r.onload = function () { var i = new Image(); i.onload = function () { res(i); }; i.onerror = function () { rej(new Error("That file could not be read as a picture. Try a JPEG or PNG.")); }; i.src = r.result; };
+    r.readAsDataURL(file);
+  });
+}
+async function shrinkPicture(file) {
+  var im = await loadImageFile(file), s = Math.min(1, 2400 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
+  c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); var q = 0.86, d; do { d = c.toDataURL("image/jpeg", q); q -= 0.08; } while (d.length > 2400000 && q > 0.4);
+  if (d.length > 2600000) throw new Error("That picture is too big. Try a smaller one."); return d.split(",")[1];
+}
+document.addEventListener("click", function (e) {
+  if (S.tab !== "create" || !$("#ihform")) return;
+  var k = e.target.closest("[data-ihkind]"); if (k) { var was = $("#ihkind").dataset.v; $("#ihkind").dataset.v = k.dataset.ihkind; if (was !== k.dataset.ihkind) { var tx = $("#ihterms"); if (tx.value.trim() === ihTerms(was).trim()) tx.value = ihTerms(k.dataset.ihkind); } ihSync(); ihPreview(); return; }
+  var g = e.target.closest("[data-ihgroup]"); if (g) { CR.group = g.dataset.ihgroup; ihChips(); ihPics(); return; }
+  var p = e.target.closest("[data-ihpic]"); if (p) { CR.photo = { path: p.dataset.ihpic, data: "" }; ihPics(); ihPreview(); return; }
+  if (e.target.id === "ihgo") ihCreate(e.target);
+});
+document.addEventListener("input", function (e) {
+  if (S.tab !== "create" || !e.target.closest || !e.target.closest("#ihform")) return;
+  if (e.target.id === "ihprice" || e.target.id === "ihvalue") ihSync();
+  ihPreviewSoon();
+});
+document.addEventListener("change", async function (e) {
+  if (S.tab !== "create" || !$("#ihform")) return;
+  if (e.target.id === "ihstart" && e.target.value) { ihPreset(e.target.value); return; }
+  if (e.target.id === "ihup" && e.target.files && e.target.files[0]) {
+    try { toast("Preparing the picture…"); CR.photo = { path: CR.photo.path, data: await shrinkPicture(e.target.files[0]) }; ihPics(); ihPreview(); toast("Picture added."); } catch (err) { toast(err.message, true); }
+  }
+  if (e.target.id === "ihprice" || e.target.id === "ihpm") ihSync();
+});
+async function ihCreate(btn) {
+  var f = ihForm(), bad = ihError(f); ihMsg(bad); if (bad) return;
+  var who = f.for_name || "the voucher", what = (f.kind === "money" ? gbp(f.value) + " voucher" : f.title);
+  if (!confirm("Make " + (Number(f.price) > 0 ? "this voucher, taking " + gbp(f.price) : "this voucher free of charge") + "?\n\n" + what + (f.for_name ? " for " + f.for_name : "") + "\nValid until " + day(f.expires_on) + "\nReason: " + (IH_REASONS.filter(function (r) { return r[0] === f.reason; })[0] || [0, ""])[1] + "\n\nThe GM and stay@ will be emailed.")) return;
+  btn.disabled = true; btn.textContent = "Making the voucher…";
+  try {
+    var r = await api("admin.create_voucher", { kind: f.kind, title: f.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, price: Number(f.price || 0), pay_method: f.pay_method, pay_ref: f.pay_ref, reason: f.reason, reason_note: f.reason_note,
+      for_name: f.for_name, from_name: f.from_name, email: f.email, lead: f.lead, how: f.how, conditions: f.conditions, message: f.message, expires_on: f.expires_on, fy: f.fy, photo: CR.photo.data ? { data: CR.photo.data } : { path: CR.photo.path } });
+    var cur = { id: r.voucher.id, code: r.voucher.code, title: r.voucher.title, expires_on: r.voucher.expires_on, price: r.voucher.price, email: f.email, message: f.message, fresh: true, photo: { path: CR.photo.path, data: CR.photo.data },
+      custom: { kind: f.kind, title: r.voucher.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, for: f.for_name, from: f.from_name || "Black Horse Beamish", lead: f.lead, how: f.how, conditions: f.conditions, fy: f.fy, reason: f.reason, reason_note: f.reason_note } };
+    await ihShow(cur);
+    if (f.send && f.email) ihEmail(cur, f.email, f.message);
+  } catch (err) { btn.disabled = false; btn.textContent = "Create voucher"; ihMsg(err.message); }
+}
+function ihCardOf(cur) {
+  var c = cur.custom;
+  return ihCard({ kind: c.kind, title: cur.title, subtitle: c.subtitle, value: c.value, show_value: c.show_value, for_name: c.for, from_name: c.from, lead: c.lead, how: c.how, conditions: c.conditions, fy: c.fy == null ? 0.5 : c.fy, expires_on: cur.expires_on }, cur.code, ihSrc(cur.photo), cur.expires_on);
+}
+async function openArtwork(id) {
+  try {
+    var d = await api("admin.custom_get", { id: id }), c = d.custom || {};
+    var cur = { id: d.voucher.id, code: d.voucher.code, title: d.voucher.title, expires_on: d.voucher.expires_on, price: d.voucher.price, email: d.email || "", message: c.message || "", fresh: false, photo: c.photo === "upload" ? { path: "", data: d.photo_data } : { path: c.photo || "../black-friday/img/gift.jpg", data: "" }, custom: c };
+    if (!CR.set) { var pd = await api("admin.products"); CR.set = pd.settings; CR.products = pd.products; }
+    api("admin.print_info").then(function (i) { CR.agent = i; }).catch(function () {});
+    S.tab = "create"; tabs(); await ihShow(cur);
+  } catch (e) { toast(e.message, true); }
+}
+async function ihShow(cur) {
+  CR.cur = cur; var v = $("#views");
+  v.innerHTML = '<div class="pagehead"><h2>' + (cur.fresh ? "Voucher made" : "In-house voucher") + '</h2></div>' +
+    (cur.fresh ? '<div class="notice ok">The voucher has been made. It is on the Vouchers tab and can be used straight away. The GM and stay@ have been emailed.</div>' : "") +
+    '<div class="card"><div class="muted small">VOUCHER CODE</div><div class="code" style="font-size:32px;color:var(--sage)">' + esc(cur.code) + '</div><p style="margin:6px 0 0"><b>' + esc(cur.title) + "</b>" + (cur.custom.for ? " for " + esc(cur.custom.for) : "") + '<br><span class="muted small">Valid until ' + esc(day(cur.expires_on)) + (cur.custom.reason ? " | " + esc((IH_REASONS.filter(function (r) { return r[0] === cur.custom.reason; })[0] || [0, ""])[1]) + (cur.custom.reason_note ? ": " + esc(cur.custom.reason_note) : "") : "") + "</span></p></div>" +
+    '<div class="grid g2"><div class="card"><p class="small muted" style="margin:0 0 8px">Front</p><img class="vprev" id="ihrf" alt="Front"><p class="small muted" style="margin:10px 0 8px">Back</p><img class="vprev" id="ihrb" alt="Back"></div>' +
+    '<div><div class="card"><h3>Email it</h3><div class="f"><label for="ihrto">Send to</label><input id="ihrto" type="email" value="' + esc(cur.email) + '" maxlength="120" autocomplete="off"></div>' +
+      '<div class="f" style="margin-top:10px"><label for="ihrmsg">Message with it (optional)</label><textarea id="ihrmsg" maxlength="1200" style="min-height:90px">' + esc(cur.message || "") + '</textarea></div>' +
+      '<p class="small muted" style="margin:8px 0 10px">They get an email with the code and the voucher as a PDF (front and back).</p><button class="btn" id="ihmail" type="button">Email the voucher</button><div class="notice hide" id="ihrmail" style="margin-top:12px"></div></div>' +
+    '<div class="card"><h3>Keep it or print it</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="ihpdf" type="button">Download PDF</button><button class="btn ghost" id="ihopen" type="button">Open to print</button></div>' +
+      '<p class="small muted" style="margin:14px 0 8px"><b>On card, on the office printer</b> (a card printed one side at a time, front then back, or both sides if the print computer is set up for it).</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-ihprint="front" type="button">Print the front</button><button class="btn sm ghost" data-ihprint="back" type="button">Print the back</button><button class="btn sm ghost" data-ihprint="both" type="button">Print both sides</button></div><div class="notice hide" id="ihrprint" style="margin-top:12px"></div></div></div></div>' +
+    '<p><button class="btn" data-tab="create" type="button">Make another voucher</button> <button class="btn ghost" data-tab="vouchers" type="button">See the Vouchers list</button></p>';
+  try { var c = ihCardOf(cur), fr = await GVArt.drawCustomFront(c), bk = await GVArt.drawCustomBack(c, cur.code); cur.cv = { f: fr, b: bk }; $("#ihrf").src = GVArt.thumb(fr, 1000).toDataURL("image/jpeg", 0.9); $("#ihrb").src = GVArt.thumb(bk, 1000).toDataURL("image/jpeg", 0.9); }
+  catch (e) { toast("The artwork could not be drawn: " + e.message, true); }
+}
+async function ihPdfBlob(cur) {
+  if (!cur.cv) { var c = ihCardOf(cur); cur.cv = { f: await GVArt.drawCustomFront(c), b: await GVArt.drawCustomBack(c, cur.code) }; }
+  var page = GVArt.voucherPage(cur.cv.f, cur.cv.b), q = 0.88, blob, img, bytes;
+  do { img = GVArt.thumb(page, 1654); blob = await GVArt.toBlob(img, q); q -= 0.12; } while (blob.size > 2800000 && q > 0.4);
+  bytes = new Uint8Array(await blob.arrayBuffer()); return GVArt.pdf([{ bytes: bytes, w: img.width, h: img.height }]);
+}
+function ihNote(id, text, kind) { var m = $("#" + id); if (!m) return; m.className = "notice " + (kind || "") + (text ? "" : " hide"); m.textContent = text || ""; }
+async function ihEmail(cur, to, message) {
+  var b = $("#ihmail"); if (b) { b.disabled = true; b.textContent = "Sending…"; } ihNote("ihrmail", "Making the PDF and sending the email…", "warn");
+  try {
+    var pdf = await ihPdfBlob(cur), r = await api("admin.custom_email", { id: cur.id, to: to, message: message, pdf: await GVArt.blobToB64(pdf) });
+    ihNote("ihrmail", "Emailed to " + r.to + ", with the voucher as a PDF.", "ok");
+  } catch (e) { ihNote("ihrmail", "The email did not go: " + e.message, "bad"); }
+  b = $("#ihmail"); if (b) { b.disabled = false; b.textContent = "Email the voucher"; }
+}
+document.addEventListener("click", async function (e) {
+  var cur = CR.cur; if (!cur || S.tab !== "create" || !$("#ihrf")) return;
+  if (e.target.id === "ihmail") {
+    var to = ihVal("ihrto").trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { ihNote("ihrmail", "Enter the email address to send it to.", "bad"); return; }
+    return ihEmail(cur, to, ihVal("ihrmsg").trim());
+  }
+  if (e.target.id === "ihpdf" || e.target.id === "ihopen") {
+    var btn = e.target, old = btn.textContent; btn.disabled = true; btn.textContent = "Making the PDF…";
+    try {
+      var blob = await ihPdfBlob(cur), url = URL.createObjectURL(blob);
+      if (btn.id === "ihopen") window.open(url, "_blank");
+      else { var a = document.createElement("a"); a.href = url; a.download = "Black Horse Beamish voucher " + cur.code + ".pdf"; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false; btn.textContent = old; return;
+  }
+  var pr = e.target.closest("[data-ihprint]"); if (pr) {
+    var mode = pr.dataset.ihprint, st = CR.set || {}, opt = { flip: st.print_flip || "long", dx: st.print_back_dx || 0, dy: st.print_back_dy || 0, info: cur.code };
+    if (!confirm("Send the " + (mode === "both" ? "front and back, printed on both sides," : mode) + " of this voucher to the office printer?")) return;
+    pr.disabled = true; ihNote("ihrprint", "Sending…", "warn");
+    try {
+      if (!cur.cv) { var c = ihCardOf(cur); cur.cv = { f: await GVArt.drawCustomFront(c), b: await GVArt.drawCustomBack(c, cur.code) }; }
+      var front = async function () { return GVArt.blobToB64(await GVArt.toBlob(GVArt.sheet("front", [cur.cv.f], opt), 0.92)); }, back = async function () { return GVArt.blobToB64(await GVArt.toBlob(GVArt.sheet("back", [cur.cv.b], opt), 0.92)); };
+      var body = mode === "front" ? { page: await front(), label: "In-house voucher " + cur.code + " (front)" } : mode === "back" ? { page: await back(), label: "In-house voucher " + cur.code + " (back)" } : { page: await front(), page2: await back(), duplex: opt.flip, label: "In-house voucher " + cur.code + " (both sides)" };
+      var r = await api("admin.print_job", body);
+      ihNote("ihrprint", r.agent_online ? "Sent to the printer." : "Sent, but the print computer looks switched off, so it will wait in the queue until it is back on.", r.agent_online ? "ok" : "warn");
+    } catch (err) { ihNote("ihrprint", err.message, "bad"); }
+    pr.disabled = false;
+  }
 });
 
 /* ------------------------------------------------------------- settings */

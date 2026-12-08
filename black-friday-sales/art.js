@@ -75,12 +75,10 @@
   }
 
   // ------------------------------------------------------------------ the front: the picture, the logo, "Gift Voucher"
-  async function drawFront(p) {
-    await ready();
-    var c = newCanvas(VW, VH), x = c.getContext("2d"), ph = photoFor(p);
-    var photo = await img(ph.src), logo = await img(LOGO), title = await img("art/gift-voucher.png");
+  /** The part of every front that is the same: the picture, the dark panel, the logo, "Gift Voucher". */
+  function frontTop(x, photo, fy, logo, title) {
     x.fillStyle = "#1c1c1c"; x.fillRect(0, 0, VW, VH);
-    cover(x, photo, 0, 0, VW, VH, 0.5, ph.fy);
+    cover(x, photo, 0, 0, VW, VH, 0.5, fy);
     var g = x.createLinearGradient(0, 0, VW, 0);                                    // a dark panel down the left, as on the menu brochure cover
     g.addColorStop(0, "rgba(0,0,0,.80)"); g.addColorStop(0.34, "rgba(0,0,0,.58)"); g.addColorStop(0.72, "rgba(0,0,0,.06)"); g.addColorStop(1, "rgba(0,0,0,0)");
     x.fillStyle = g; x.fillRect(0, 0, VW, VH);
@@ -92,6 +90,12 @@
     tracked(x, "BEAMISH  |  RED ROW ESTATE", 12 * MM, 44 * MM, 0.75 * MM, "left");
     var th = 20 * MM, tw = title.width / title.height * th;
     x.drawImage(title, 12 * MM, 48 * MM, tw, th);
+  }
+  async function drawFront(p) {
+    await ready();
+    var c = newCanvas(VW, VH), x = c.getContext("2d"), ph = photoFor(p);
+    var photo = await img(ph.src), logo = await img(LOGO), title = await img("art/gift-voucher.png");
+    frontTop(x, photo, ph.fy, logo, title);
     if (p.variable) {
       var by = 77.5 * MM, bh = 12 * MM, bw = 50 * MM;
       x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(700, 2.5); tracked(x, "VALUE", 12 * MM, by - 2.4 * MM, 0.6 * MM, "left");
@@ -181,6 +185,109 @@
     return c;
   }
 
+  // ------------------------------------------------------------------ in-house vouchers: the picture, the wording and the dates are staff's own
+  /** c = { kind: "money" | "meal", title, subtitle, value, show_value, for_name, from_name, photo: { src, fy }, lead, how, conditions[], expires_on } */
+  function autoTitle(c) { return c.kind === "money" ? gbp(c.value) + " gift voucher" : ""; }
+  async function drawCustomFront(c) {
+    await ready();
+    var cv = newCanvas(VW, VH), x = cv.getContext("2d"), ph = c.photo || { src: PHOTOS + "gift.jpg", fy: 0.5 };
+    var photo = await img(ph.src), logo = await img(LOGO), head = await img("art/gift-voucher.png");
+    frontTop(x, photo, ph.fy == null ? 0.5 : ph.fy, logo, head);
+    var title = String(c.title || "").trim(), own = title && title !== autoTitle(c), sub = String(c.subtitle || "").trim();
+    x.textBaseline = "alphabetic";
+    if (c.kind === "money") {
+      var ay = 72 * MM, amt = gbp(c.value);
+      x.fillStyle = "#fff"; x.font = font(700, 10); x.fillText(amt, 12 * MM, ay + 11 * MM);
+      var aw = x.measureText(amt).width; x.font = font(500, 3.4); x.fillText("to spend on anything at Black Horse Beamish", 12 * MM + aw + 6 * MM, ay + 9.6 * MM);
+      x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(500, 3.3);
+      var small = [own ? title : "", sub].filter(Boolean), yy = small.length > 1 ? 90.4 : 92.6;
+      small.slice(0, 2).forEach(function (l) { x.fillText(l, 12 * MM, yy * MM); yy += 4.2; });
+    } else {
+      x.fillStyle = "#fff"; x.font = font(600, 4.5);
+      var lines = wrap(x, title || "Gift voucher", 134 * MM); if (lines.length > 2) { x.font = font(600, 3.9); lines = wrap(x, title, 134 * MM); }
+      var y = 79 * MM; lines.slice(0, 3).forEach(function (l) { x.fillText(l, 12 * MM, y); y += 6 * MM; });
+      var subl = [sub, c.show_value && Number(c.value) > 0 ? "Worth " + gbp(c.value) : ""].filter(Boolean).join("   |   ");
+      if (subl) { x.fillStyle = "rgba(255,255,255,.9)"; x.font = font(400, 3.3); x.fillText(subl, 12 * MM, Math.min(y + 0.5 * MM, 94 * MM)); }
+    }
+    // who it is for (and from), as a small tag at the top right
+    var forN = String(c.for_name || "").trim(), fromN = String(c.from_name || "").trim();
+    if (forN) {
+      var rows = [["FOR", forN]]; if (fromN && !/^black horse beamish$/i.test(fromN)) rows.push(["FROM", fromN]);
+      var fs = 3.9, w = 0, pad = 4 * MM, rh = 9 * MM;
+      for (var k = 0; k < 8; k++) { x.font = font(700, fs); w = Math.max.apply(null, rows.map(function (r) { return x.measureText(r[1]).width; })); if (w <= 78 * MM) break; fs *= 0.92; }
+      var bw = Math.max(w, 28 * MM) + pad * 2, bx = VW - 12 * MM - bw, by = 10 * MM;
+      x.fillStyle = "rgba(0,0,0,.46)"; x.fillRect(bx, by, bw, rows.length * rh + 2.5 * MM);
+      rows.forEach(function (r, i) { var ry = by + 5.2 * MM + i * rh; x.fillStyle = OLIVE; x.font = font(700, 2.2); tracked(x, r[0], bx + pad, ry, 0.5 * MM, "left"); x.fillStyle = "#fff"; x.font = font(700, fs); x.fillText(r[1], bx + pad, ry + 4.4 * MM); });
+    }
+    x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(600, 2.6);
+    tracked(x, SITE.toUpperCase(), VW - 12 * MM, VH - 8 * MM, 0.55 * MM, "right");
+    return cv;
+  }
+  function customLead(c) {
+    if (c.lead && String(c.lead).trim()) return String(c.lead).trim();
+    if (c.kind === "money") return "This Gift Voucher is worth " + gbp(c.value) + " to spend on anything at Black Horse Beamish. It must be used in one transaction.";
+    return "This Gift Voucher entitles the bearer to " + lowerFirst(c.title || "a treat") + " at Black Horse Beamish.";
+  }
+  function customHow(c) { return c.how && String(c.how).trim() ? String(c.how).trim() : "To book, please phone us on " + PHONE + " and quote your voucher code. Bookings are made by phone only: we will arrange the date and time with you on the phone."; }
+  function customTerms(c) { var t = (c.conditions || []).map(function (s) { return String(s).trim(); }).filter(Boolean); return t.length ? t : ["Vouchers can only be used at Black Horse Beamish.", "All vouchers are for new bookings only."]; }
+  async function drawCustomBack(c, code) {
+    await ready();
+    var cv = newCanvas(VW, VH), x = cv.getContext("2d"), logo = await img(LOGO);
+    x.fillStyle = GREEN; x.fillRect(0, 0, VW, VH);
+    var lw = 50 * MM, lh = logo.height / logo.width * lw;
+    x.drawImage(logo, 12 * MM, 10 * MM, lw, lh);
+    x.textBaseline = "alphabetic";
+    x.fillStyle = OLIVE; x.font = font(700, 2.6); tracked(x, "VOUCHER CODE", VW - 12 * MM, 12.5 * MM, 0.7 * MM, "right");
+    x.fillStyle = "#fff"; x.font = font(700, 8); tracked(x, String(code || "GV-XXXX-XXXX"), VW - 12 * MM, 25.5 * MM, 0.75 * MM, "right");
+    x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 29 * MM, VW - 24 * MM, 0.25 * MM);
+    var colW = 116 * MM, size = 3.3, lead = customLead(c), book = customHow(c);
+    for (var tries = 0; tries < 16; tries++) {
+      x.font = font(500, size); var a = wrap(x, lead, colW), b = wrap(x, book, colW), lh2 = size * 1.5;
+      if (36.5 + (a.length - 1) * lh2 + 3 + b.length * lh2 <= 63) break; size *= 0.95;
+    }
+    x.fillStyle = "#fff"; x.font = font(500, size);
+    var y = 36.5 * MM, lh3 = size * 1.5 * MM;
+    wrap(x, lead, colW).forEach(function (l) { x.fillText(l, 12 * MM, y); y += lh3; });
+    y += 3 * MM; wrap(x, book, colW).forEach(function (l) { x.fillText(l, 12 * MM, y); y += lh3; });
+    var rx = 142 * MM;
+    x.fillStyle = OLIVE; x.font = font(700, 2.6); tracked(x, "TO BOOK, PLEASE CALL", rx, 36.5 * MM, 0.6 * MM, "left");
+    x.fillStyle = "#fff"; x.font = font(700, 6.2); x.fillText(PHONE, rx, 46 * MM);
+    x.font = font(400, 2.9); x.fillStyle = "rgba(255,255,255,.92)";
+    x.fillText("Red Row Estate, Beamish,", rx, 53 * MM); x.fillText("County Durham, DH9 0RW", rx, 57 * MM); x.fillText(SITE, rx, 61.5 * MM);
+    // the expiry date is printed (not written in)
+    x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 66 * MM, VW - 24 * MM, 0.25 * MM);
+    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "VALID UNTIL", 12 * MM, 71.8 * MM, 0.6 * MM, "left");
+    x.fillStyle = "#F8F8F8"; x.fillRect(12 * MM, 74.5 * MM, 40 * MM, 12 * MM); x.strokeStyle = OLIVE; x.lineWidth = 0.3 * MM; x.strokeRect(12 * MM, 74.5 * MM, 40 * MM, 12 * MM);
+    var ds = c.expires_on ? niceDate(c.expires_on) : "dd / mm / yyyy", dsz = 4.3;
+    x.fillStyle = c.expires_on ? "#262626" : "#B4B4B4"; for (var d = 0; d < 10; d++) { x.font = font(700, dsz); if (x.measureText(ds).width <= 36 * MM) break; dsz *= 0.93; }
+    x.fillText(ds, 14 * MM, 82.3 * MM);
+    x.fillStyle = "rgba(255,255,255,.85)"; x.font = font(400, 2.4); x.fillText("Please use it by this date", 12 * MM, 90.6 * MM);
+    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "TERMS AND CONDITIONS", 60 * MM, 71.8 * MM, 0.6 * MM, "left");
+    var terms = customTerms(c), cw2 = 66 * MM, fs = 2.7, cols = [[], []];
+    for (var k = 0; k < 16; k++) {
+      x.font = font(400, fs); var items = terms.map(function (t) { return wrap(x, "• " + t, cw2); }); cols = splitCols(items);
+      var rows = Math.max(cols[0].reduce(function (n, l) { return n + l.length; }, 0), cols[1].reduce(function (n, l) { return n + l.length; }, 0));
+      if (76.8 + (rows - 1) * fs * 1.4 <= 95.8 || fs <= 2.0) break; fs *= 0.96;
+    }
+    x.fillStyle = "rgba(255,255,255,.95)"; x.font = font(400, fs);
+    [60 * MM, 130 * MM].forEach(function (cx, ci) { var yy = 76.8 * MM; cols[ci].forEach(function (it) { it.forEach(function (l, li) { x.fillText(li ? "  " + l : l, cx, yy); yy += fs * 1.4 * MM; }); }); });
+    return cv;
+  }
+  /** One A4 page with the front above the back, for emailing, keeping and printing (the cards sit inside the printer's margins). */
+  function voucherPage(front, back) {
+    var c = newCanvas(PW, PH), x = c.getContext("2d"), dw = 190 * MM, dh = dw * VH / VW, px = 10 * MM, y1 = 34 * MM, y2 = y1 + dh + 14 * MM;
+    x.fillStyle = "#fff"; x.fillRect(0, 0, PW, PH); x.textBaseline = "alphabetic";
+    x.fillStyle = "#555"; x.font = font(700, 2.8); tracked(x, "BLACK HORSE BEAMISH  |  GIFT VOUCHER", PW / 2, 17 * MM, 0.5 * MM, "center");
+    x.fillStyle = "#777"; x.font = font(500, 2.6); x.textAlign = "center"; x.fillText("Keep this page, or print it and bring it with you.", PW / 2, 22.5 * MM); x.textAlign = "left";
+    [[front, y1, "FRONT"], [back, y2, "BACK"]].forEach(function (p) {
+      x.fillStyle = "#888"; x.font = font(700, 2.2); tracked(x, p[2], px, p[1] - 2.4 * MM, 0.5 * MM, "left");
+      x.drawImage(p[0], px, p[1], dw, dh); x.strokeStyle = "#CFCFCF"; x.lineWidth = Math.max(1, 0.2 * MM); x.strokeRect(px, p[1], dw, dh);
+    });
+    x.fillStyle = "#777"; x.font = font(500, 2.6); x.textAlign = "center";
+    x.fillText("Black Horse Beamish, Red Row Estate, Beamish, Co. Durham DH9 0RW", PW / 2, 276 * MM); x.fillText(PHONE + "   |   " + SITE, PW / 2, 281 * MM); x.textAlign = "left";
+    return c;
+  }
+
   // ------------------------------------------------------------------ a sheet: two vouchers on an A4 page with cutting lines
   function sheet(side, slots, o) {
     o = o || {};
@@ -251,5 +358,5 @@
     return new Blob(parts, { type: "application/pdf" });
   }
 
-  root.GVArt = { MM: MM, VW: VW, VH: VH, PW: PW, PH: PH, ready: ready, drawFront: drawFront, drawBack: drawBack, sheet: sheet, testSheet: testSheet, toBlob: toBlob, blobToB64: blobToB64, thumb: thumb, pdf: pdf, leadFor: leadFor, termsFor: termsFor };
+  root.GVArt = { MM: MM, VW: VW, VH: VH, PW: PW, PH: PH, ready: ready, drawFront: drawFront, drawBack: drawBack, drawCustomFront: drawCustomFront, drawCustomBack: drawCustomBack, voucherPage: voucherPage, customLead: customLead, customHow: customHow, customTerms: customTerms, autoTitle: autoTitle, gbp: gbp, sheet: sheet, testSheet: testSheet, toBlob: toBlob, blobToB64: blobToB64, thumb: thumb, pdf: pdf, leadFor: leadFor, termsFor: termsFor };
 })(window);
