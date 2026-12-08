@@ -30,7 +30,7 @@ header.top{background:var(--sage);color:#fff}
 .topin{margin:0 auto;padding:10px 14px;display:flex;align-items:center;gap:14px}
 .brand{font-family:var(--display);font-size:24px;line-height:1.05}
 .brand small{display:block;font-family:var(--body);font-size:10px;letter-spacing:.18em;text-transform:uppercase;opacity:.8}
-.who{margin-left:auto;font-size:12px;opacity:.9;text-align:right}
+.who{font-size:12px;opacity:.9;text-align:right}
 nav.tabs{background:var(--sage-dark)}
 .tabsin{display:flex;gap:2px;padding:0 10px;overflow-x:auto}
 .tabbtn{background:transparent;border:0;cursor:pointer;color:rgba(255,255,255,.75);padding:14px 18px;font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;border-bottom:4px solid transparent;white-space:nowrap}
@@ -74,7 +74,7 @@ main{padding:12px 12px 90px}
 .tick{position:absolute;top:6px;right:6px;width:44px;height:44px;border-radius:50%;background:#D4A017;border:3px solid #fff;box-shadow:0 0 0 2px #7a5c00;display:flex;align-items:center;justify-content:center}
 .tick svg{width:28px;height:28px}
 /* ---- the Marquee plan ---- */
-.planwrap{background:#fff;border-radius:12px;box-shadow:var(--shadow);overflow:auto;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 230px);min-height:300px}
+.planwrap{background:#fff;border-radius:12px;box-shadow:var(--shadow);overflow:auto;-webkit-overflow-scrolling:touch;max-height:calc(var(--vh, 100vh) - 260px);min-height:300px}
 #plansvg{display:block}
 #plansvg .tbl{cursor:pointer}
 .legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 14px;margin:14px 0}
@@ -118,6 +118,23 @@ input.txt{width:100%;min-height:50px;border:2px solid var(--celadon);border-radi
 .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:10px;z-index:700;opacity:0;transition:.2s;pointer-events:none;font-size:15px;max-width:92vw}
 .toast.on{opacity:1;transform:translate(-50%,0)} .toast.bad{background:var(--red)}
 .empty{padding:40px 16px;text-align:center;color:var(--sage-70)}
+.zoomctl{margin-left:auto;display:inline-flex;align-items:center;border:1px solid rgba(255,255,255,.55);border-radius:10px;overflow:hidden;background:rgba(255,255,255,.12)}
+.zoomctl button{background:transparent;border:0;color:#fff;font-weight:800;font-size:20px;min-width:48px;min-height:44px;cursor:pointer;padding:0 10px}
+.zoomctl .zoomval{font-size:13px;min-width:62px}
+.who{margin-left:14px}
+.keystrip{display:flex;flex-wrap:wrap;gap:6px 14px;background:#fff;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:13px;font-weight:600}
+.keystrip span{display:inline-flex;align-items:center;gap:6px}
+.keystrip i{display:inline-block;width:26px;height:18px;border-radius:4px;border:1px solid #999}
+.keystrip i.tickkey{background:#D4A017;display:inline-flex;align-items:center;justify-content:center}
+.keystrip i.tickkey b{display:block;width:14px;height:14px}
+.keystrip i.tickkey svg{width:14px;height:14px;display:block}
+#fsbar{display:none}
+body.fs header.top,body.fs nav.tabs,body.fs .trial,body.fs .bar,body.fs #alertsHost,body.fs #tallyHost,body.fs .keystrip{display:none}
+body.fs main{padding:8px}
+body.fs .planwrap{max-height:none;height:calc(var(--vh, 100vh) - 16px)}
+body.fs #fsbar{display:flex;gap:8px;align-items:center;position:fixed;top:10px;right:10px;z-index:250;background:rgba(77,96,79,.94);border-radius:12px;padding:6px 8px;box-shadow:var(--shadow)}
+body.fs #fsbar .btn{background:#fff;color:var(--sage);border-color:#fff}
+body.fs #fsbar .zoomctl{margin:0}
 @media(max-width:640px){ .tiles{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))} .brand{font-size:21px} .who{display:none} }
 </style>
 </head>
@@ -125,11 +142,12 @@ input.txt{width:100%;min-height:50px;border:2px solid var(--celadon);border-radi
 <div id="gate"><div class="gatecard"><h1>The Pass</h1><p class="muted" style="margin:8px 0 0">This opens from the Staff Portal, which knows who you are and what you can see.</p>
   <a href="https://app.blackhorsebeamish.co.uk/portal/app.html">Open the Staff Portal</a></div></div>
 <div id="app">
-  <header class="top"><div class="topin"><div class="brand">The Pass<small>Black Horse Beamish</small></div><div class="who" id="whoname"></div></div></header>
+  <header class="top"><div class="topin"><div class="brand">The Pass<small>Black Horse Beamish</small></div><div class="zoomctl" title="Page size"><button id="zOut" aria-label="Smaller">&minus;</button><button id="zVal" class="zoomval" aria-label="Back to 100%">100%</button><button id="zIn" aria-label="Bigger">+</button></div><div class="who" id="whoname"></div></div></header>
   <nav class="tabs"><div class="tabsin" id="tabsin" role="tablist"></div></nav>
   <div class="trial" id="trial" style="display:none">TRIAL DAY: nothing here is real. It will be wiped.</div>
   <main id="views"><div class="empty">Loading&hellip;</div></main>
 </div>
+<div id="fsbar"><button class="btn" id="fsOff">Close full screen</button><span class="zoomctl"><button id="fOut" aria-label="Smaller">&minus;</button><button class="zoomval" id="fVal" aria-label="Back to 100%">100%</button><button id="fIn" aria-label="Bigger">+</button></span></div>
 <div class="sheet" id="sheet"><div class="sheetin" id="sheetin"></div></div>
 <div class="toast" id="toast"></div>
 <script src="../christmas/marqueeplan.js?v=20261102c"></script>
@@ -276,21 +294,16 @@ function planSvg(){
     else if (T.shape === "square") shape = `<rect x="${-T.table / 2}" y="${-T.table / 2}" width="${T.table}" height="${T.table}" rx=".05" fill="${fill}" ${stroke}/>`;
     else shape = `<rect x="${-(t.n || 1) * 1.83 / 2}" y="-.38" width="${(t.n || 1) * 1.83}" height=".76" rx=".05" fill="${fill}" ${stroke}/>`;
     const lineA = c.code === "empty" ? "" : `${c.short} ${c.mins < 1 ? "<1" : c.mins}m${c.red ? " !" : ""}`;
-    const nm = d.sitting ? d.sitting.name + " " + d.sitting.size : (nx ? nx.time + " " + nx.name + " " + nx.size : "");
-    const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + "..." : s;
     const ty = -Math.min(.75, f.h / 2 - .1), tx = Math.min(.8, f.w / 2 - .1);
     const tick = c.tick ? `<g transform="translate(${tx} ${ty})"><circle r=".62" fill="#D4A017" stroke="#fff" stroke-width=".1"/><circle r=".7" fill="none" stroke="#7a5c00" stroke-width=".05"/><path d="M-.3 .02 L-.08 .26 L.32 -.24" fill="none" stroke="#fff" stroke-width=".2" stroke-linecap="round" stroke-linejoin="round"/></g>` : "";
     const halo = `stroke="#fff" stroke-width=".16" paint-order="stroke" stroke-linejoin="round"`;
     return `<g class="tbl" data-t="${esc(t.id)}" transform="translate(${t.x} ${t.y})"><g transform="rotate(${t.rot || 0})">${chairsOf(t)}${shape}</g>
       <text text-anchor="middle" y=".17" font-size=".55" font-weight="800" fill="#222" ${halo}>${esc(t.id)}</text>${tick}
       <text text-anchor="middle" y="${f.h / 2 + .55}" font-size=".5" font-weight="800" fill="${c.red ? "#B3261E" : "#222"}" ${halo}>${esc(lineA)}</text>
-      <text text-anchor="middle" y="${f.h / 2 + 1.05}" font-size=".38" fill="#333" ${halo}>${esc(cut(nm, 22))}</text>
       <rect x="${-f.w / 2}" y="${-f.h / 2}" width="${f.w}" height="${f.h + 1.2}" fill="transparent"/></g>`;
   }).join("");
-  const z = ZOOMS[S.zoom] || 1;
-  return `<svg id="plansvg" xmlns="http://www.w3.org/2000/svg" viewBox="-1.4 -1.7 ${W + 2.8} ${H + 3.8}" style="width:${Math.round(100 * z)}%;min-width:${Math.round(820 * z)}px" font-family="Raleway,Helvetica,Arial,sans-serif">${defs}${room}${tb}</svg>`;
+  return `<svg id="plansvg" xmlns="http://www.w3.org/2000/svg" viewBox="-1.4 -1.7 ${W + 2.8} ${H + 3.8}" style="width:100%" font-family="Raleway,Helvetica,Arial,sans-serif">${defs}${room}${tb}</svg>`;
 }
-const ZOOMS = [1, 1.6, 2.4];
 function alertsHtml(side){
   const reds = tableList(side).filter(t => calc(side, t.key).red);
   if (!reds.length) return "";
@@ -306,6 +319,31 @@ function legendHtml(){
   const it = [["st-empty","Grey: nobody sat"],["st-seated","Chequered grey and white: seated, no starters yet"],["st-starters","Chequered green and gold: have starters"],["st-gold-border","Grey with a gold edge: clear of starters (sorbet), or clear of mains waiting for desserts"],["st-mains","Striped green and red: main courses"],["st-desserts","Blue: desserts"],["st-gold","Gold: clear of desserts"],["st-coffee","Brown: coffee offered"],["st-red","Solid red: needs checking"]];
   return `<div class="legend">${it.map(([c, l]) => `<div><i class="${c}"></i><span>${l}</span></div>`).join("")}<div><i style="background:#D4A017;display:flex;align-items:center;justify-content:center"><span style="width:20px;height:20px;display:block">${tickSvg()}</span></i><span>Golden tick: service check done for the course on the table</span></div></div>`;
 }
+/* a short key that sits above the tables on the front page (the full wording is on the Red times tab) */
+function keyStrip(){
+  const it = [["st-empty","Nobody sat"],["st-seated","Seated"],["st-starters","Starters"],["st-gold-border","Cleared, waiting"],["st-mains","Mains"],["st-desserts","Desserts"],["st-gold","Cleared desserts"],["st-coffee","Coffee"],["st-red","Needs checking"]];
+  return `<div class="keystrip">${it.map(([c, l]) => `<span><i class="${c}"></i>${l}</span>`).join("")}<span><i class="tickkey"><b>${tickSvg()}</b></i>Service checked</span></div>`;
+}
+/* page zoom: makes the whole page bigger or smaller so it fits the tablet (kept on the device) */
+const PZ = { MIN:50, MAX:200, STEP:10 };
+function pageZoom(){ const n = Number(localStorage.getItem("bhb_pass_zoom")); return n >= PZ.MIN && n <= PZ.MAX ? n : 100; }
+function applyZoom(){
+  const z = pageZoom(); document.documentElement.style.zoom = z === 100 ? "" : String(z / 100);
+  document.documentElement.style.setProperty("--vh", Math.round(window.innerHeight / (z / 100)) + "px");
+  $$(".zoomval").forEach(n => { n.textContent = z + "%"; });
+}
+function setZoom(delta){ const z = Math.max(PZ.MIN, Math.min(PZ.MAX, (delta === 0 ? 100 : pageZoom() + delta))); try { localStorage.setItem("bhb_pass_zoom", String(z)); } catch(e){} applyZoom(); }
+window.addEventListener("resize", applyZoom);
+/* full screen: only the plan (or the restaurant tables) stays on screen, with a Close full screen button */
+function setFs(on){
+  S.fs = !!on; document.body.classList.toggle("fs", S.fs);
+  try {
+    if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  } catch(e){}
+  applyZoom(); window.scrollTo(0, 0);
+}
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && S.fs) setFs(false); });
 function renderBoard(){
   const side = S.view; if (side !== "marquee" && side !== "restaurant") return;
   const lay = S.lay[side]; if (!lay) return;
@@ -316,12 +354,11 @@ function renderBoard(){
   else host.innerHTML = tilesHtml(side);
 }
 async function viewSide(side){
-  const mqTools = side === "marquee" ? `<div class="seg"><button data-mode="plan" class="${S.mode.marquee === "plan" ? "on" : ""}">Plan</button><button data-mode="list" class="${S.mode.marquee === "list" ? "on" : ""}">List</button></div>
-    <button class="btn ghost" data-zoom="-1" title="Smaller">&minus;</button><button class="btn ghost" data-zoom="1" title="Bigger">+</button>` : "";
-  $("#views").innerHTML = `<div class="bar">${mqTools}<button class="btn ghost" id="refresh">Refresh</button><span class="muted small" id="lastlay"></span></div><div id="alertsHost"></div><div id="tallyHost"></div>
-    <div id="boardwrap" class="${side === "marquee" && S.mode.marquee === "plan" ? "planwrap" : ""}"><div id="board"><div class="empty">Loading&hellip;</div></div></div><h3 class="area">Key</h3>${legendHtml()}`;
+  const mqTools = side === "marquee" ? `<div class="seg"><button data-mode="plan" class="${S.mode.marquee === "plan" ? "on" : ""}">Plan</button><button data-mode="list" class="${S.mode.marquee === "list" ? "on" : ""}">List</button></div>` : "";
+  $("#views").innerHTML = `<div class="bar">${mqTools}<button class="btn ghost" id="refresh">Refresh</button><button class="btn ghost" id="fsOn">Full screen</button><span class="muted small" id="lastlay"></span></div><div id="alertsHost"></div><div id="tallyHost"></div>${keyStrip()}
+    <div id="boardwrap" class="${side === "marquee" && S.mode.marquee === "plan" ? "planwrap" : ""}"><div id="board"><div class="empty">Loading&hellip;</div></div></div>`;
   $$("[data-mode]").forEach(b => b.onclick = () => { S.mode.marquee = b.dataset.mode; viewSide("marquee"); });
-  $$("[data-zoom]").forEach(b => b.onclick = () => { S.zoom = Math.max(0, Math.min(ZOOMS.length - 1, S.zoom + Number(b.dataset.zoom))); renderBoard(); });
+  $("#fsOn").onclick = () => setFs(true);
   $("#refresh").onclick = async () => { await loadLayout(side, true); await pollState(true); toast("Up to date."); };
   $("#views").onclick = e => { const t = e.target.closest("[data-t]"); if (t && S.view === side) openSheet(side, t.dataset.t); };
   if (!S.lay[side]) { try { await loadLayout(side); } catch(e){ $("#board").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } }
@@ -404,22 +441,26 @@ function bindSheet(){
 }
 let busy = false;
 async function press(kind, jump, extra){
-  const sh = S.sh; if (!sh || busy) return; busy = true;
+  const sh = S.sh; if (!sh || busy) return; busy = true; let done = false;
   document.querySelectorAll(".big,.mid").forEach(b => { b.disabled = true; });
   try {
     const r = await call("step", { side:sh.side, table_key:sh.key, kind, jump:!!jump, ver:tdata(sh.side, sh.key).ver, ...(extra || {}) });
-    S.st.tables[sh.side + "|" + sh.key] = r.table; sh.mode = "main"; sh.pick = null; toast(UI[kind][1] + " logged.");
+    S.st.tables[sh.side + "|" + sh.key] = r.table; sh.mode = "main"; sh.pick = null; done = true; toast(UI[kind][1] + " logged for " + sh.key + ".");
   } catch(e){
     if (e.data && e.data.table) S.st.tables[sh.side + "|" + sh.key] = e.data.table;
     toast(e.message, true);
   }
-  busy = false; S.sig = null; if (S.sh) renderSheet(); renderBoard(); pollState(true);
+  busy = false; S.sig = null;
+  if (done) closeSheet(); else if (S.sh) { renderSheet(); renderBoard(); }      // a press that worked goes straight back to the plan; a refusal stays so you can read why
+  pollState(true);
 }
 async function doUndo(){
-  const sh = S.sh; if (!sh || busy) return; busy = true;
-  try { const r = await call("undo", { side:sh.side, table_key:sh.key, ver:tdata(sh.side, sh.key).ver }); S.st.tables[sh.side + "|" + sh.key] = r.table; sh.mode = "main"; toast("Undone."); }
+  const sh = S.sh; if (!sh || busy) return; busy = true; let done = false;
+  try { const r = await call("undo", { side:sh.side, table_key:sh.key, ver:tdata(sh.side, sh.key).ver }); S.st.tables[sh.side + "|" + sh.key] = r.table; sh.mode = "main"; done = true; toast("Undone for " + sh.key + "."); }
   catch(e){ if (e.data && e.data.table) S.st.tables[sh.side + "|" + sh.key] = e.data.table; toast(e.message, true); }
-  busy = false; S.sig = null; if (S.sh) renderSheet(); renderBoard(); pollState(true);
+  busy = false; S.sig = null;
+  if (done) closeSheet(); else if (S.sh) { renderSheet(); renderBoard(); }
+  pollState(true);
 }
 
 /* ================================================================= red times */
@@ -478,6 +519,8 @@ async function boot(){
   call("settings.get").then(r => { S.red = r.red; }).catch(() => {});
   setInterval(() => { call("settings.get").then(r => { S.red = r.red; }).catch(() => {}); }, 120000);
 }
+["zOut","fOut"].forEach(i => { $("#" + i).onclick = () => setZoom(-PZ.STEP); }); ["zIn","fIn"].forEach(i => { $("#" + i).onclick = () => setZoom(PZ.STEP); }); ["zVal","fVal"].forEach(i => { $("#" + i).onclick = () => setZoom(0); });
+$("#fsOff").onclick = () => setFs(false); applyZoom();
 (function(){ if (staffEmail()) { $("#gate").classList.add("off"); boot(); } })();
 </script>
 </body>
