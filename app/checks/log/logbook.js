@@ -19,7 +19,8 @@ function lbLimit(a){
 function lbLoadBook(key){
   return Promise.all([
     sbAll("lb_assets?select=*&book=eq." + key + "&active=eq.true&order=sort_order,name,id"),
-    sbAll("lb_checks?select=id,asset_id,checked_at,checked_by,result,value_c,note,lb_assets!inner(book)&lb_assets.book=eq." + key + "&checked_at=gte." + encodeURIComponent(new Date(Date.now() - 400 * 86400000).toISOString()) + "&order=checked_at.desc,id")
+    sbAll("lb_checks?select=id,asset_id,checked_at,checked_by,result,value_c,note,lb_assets!inner(book)&lb_assets.book=eq." + key + "&checked_at=gte." + encodeURIComponent(new Date(Date.now() - 400 * 86400000).toISOString()) + "&order=checked_at.desc,id"),
+    key === "water_flush" ? lbFlushLoad() : null
   ]).then(function(r){
     var o = { key: key, assets: r[0] || [], checks: r[1] || [] };
     o.last = lbLatest(o.checks);
@@ -92,15 +93,25 @@ function lbDrawBook(){
       var sub = (a.detail ? esc(a.detail) + (a.serial ? " · " + esc(a.serial) : "") + " · " : (a.serial ? esc(a.serial) + " · " : "")) +
         (last ? "Last " + esc(fmtDT(last.checked_at)) + " by " + esc(last.checked_by || "someone") + (last.value_c != null ? " · " + last.value_c + "°C" : "") + (last.result === "fail" ? " · FAILED" : "") : "Never checked") +
         (temp && lbLimit(a) ? " · needs " + esc(lbLimit(a)) : "") + (a.service_due ? " · service due " + esc(new Date(a.service_due).toLocaleDateString("en-GB")) : "");
+      var flush = def.kind === "flush";
+      if(flush){
+        var fi = lbFlushIdle(a), dn =function(s){ return new Date(s + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
+        var fixed = a.outlet_type === "weekly" || a.outlet_type === "marquee";
+        sub = fixed ? ((a.outlet_type === "marquee" ? "Flushed weekly unless a function was held here in the last 7 days" : "Flushed every week") + (last ? " · last flushed " + esc(fmtDT(last.checked_at)) + " by " + esc(last.checked_by || "someone") : " · never flushed")) :
+          (fi.none ? "No guest found in the last 90 days" : (fi.idle >= 7 ? "Empty for " + fi.idle + " nights · last guest slept " + dn(fi.last) : "Guest slept here " + (fi.idle === 0 ? "last night" : fi.idle + " nights ago"))) +
+          (fi.next ? " · next guest arrives " + dn(fi.next) : "") + (last ? " · last flushed " + esc(fmtDT(last.checked_at)) + " by " + esc(last.checked_by || "someone") : " · never flushed");
+      }
       html += '<div class="lbrow" data-a="' + a.id + '"><div class="top"><div class="nm"><b>' + esc(a.name) + '</b><span>' + sub + '</span>' + (pill ? ' <span class="pill ' + pill + '" style="margin-left:6px">' + esc(st.label) + '</span>' : '') + '</div>' +
-        (temp ? '<input type="number" step="0.1" inputmode="decimal" placeholder="°C">' : '<div class="pf"><button type="button" data-v="pass">Pass</button><button type="button" data-v="fail">Fail</button></div>') +
+        (temp ? '<input type="number" step="0.1" inputmode="decimal" placeholder="°C">' : (flush ? '<div class="pf"><button type="button" data-v="pass">Flushed</button></div>' : '<div class="pf"><button type="button" data-v="pass">Pass</button><button type="button" data-v="fail">Fail</button></div>')) +
         '</div><div class="fix hidden"><textarea placeholder="' + (temp ? "Out of range: what did you do about it? (required)" : "What is wrong, and what did you do about it? (required)") + '"></textarea></div></div>';
     });
     html += '</div></div>';
   });
   if(!o.assets.length) html += '<div class="empty">Nothing is listed in this log book yet.' + (temp ? '<br>A manager adds the outlets in Checks Admin, under Log books.' : '') + '</div>';
-  else if(!shown) html += '<div class="empty">Everything in this log book is in date.<br><br><button type="button" class="btn out" style="width:auto;padding:10px 18px" id="lbAll">Show everything</button></div>';
-  if(!temp) html += '<div class="q" style="margin-top:14px"><div class="prompt">Add one that is not listed</div><div class="help">So the register stays complete: say where it is.</div>' +
+  else if(!shown) html += '<div class="empty">' + (def.kind === "flush" ? 'No room needs flushing today.<br>Every room has had a guest in the last 7 nights, or has been flushed this week.' : 'Everything in this log book is in date.') + '<br><br><button type="button" class="btn out" style="width:auto;padding:10px 18px" id="lbAll">Show everything</button></div>';
+  if(def.kind === "flush" && LB_FLUSH.error) html += '<div class="q" style="margin-top:12px"><div class="help" style="margin:0;color:#a33">The guest rooms can’t be listed yet because the reservations could not be read (' + esc(LB_FLUSH.error) + '). The toilets, outside taps and Marquee taps are still listed.</div></div>';
+  if(def.kind === "flush" && LB_FLUSH.updated && (Date.now() - new Date(LB_FLUSH.updated).getTime()) > 2 * 86400000) html += '<div class="q" style="margin-top:12px"><div class="help" style="margin:0;color:#a33">The reservations list was last updated ' + esc(fmtDT(LB_FLUSH.updated)) + ', so a room that has had a guest since may still be listed.</div></div>';
+  if(!temp && def.kind !== "flush") html += '<div class="q" style="margin-top:14px"><div class="prompt">Add one that is not listed</div><div class="help">So the register stays complete: say where it is.</div>' +
     '<div class="fld"><label>Where is it?</label><input id="lbaName" type="text" placeholder="e.g. Corridor outside room 7"></div>' +
     '<div class="fld"><label>Area</label><input id="lbaGroup" type="text" list="lbaGroups" placeholder="e.g. Ground floor"><datalist id="lbaGroups">' + groups.map(function(g){ return '<option value="' + esc(g.name) + '">'; }).join("") + '</datalist></div>' +
     '<div class="fld"><label>' + (o.key === "extinguisher" ? "Type and serial number" : "Details (optional)") + '</label><input id="lbaDetail" type="text"></div>' +
@@ -198,7 +209,7 @@ function lbGoBack(){
 }
 
 /* ---------------- a checklist question answered by recording in a log book ---------------- */
-var LBW_NAMES = { water: "the water temperature log", fire_alarm: "the fire alarm call point log", extinguisher: "the fire extinguisher log", fire_door: "the fire door log", emergency_light: "the emergency lighting log", fridge_kitchen: "the kitchen fridge and freezer temperatures", fridge_marquee: "the Marquee fridge and freezer temperatures" };
+var LBW_NAMES = { water: "the water temperature log", water_flush: "the water flushing log", fire_alarm: "the fire alarm call point log", extinguisher: "the fire extinguisher log", fire_door: "the fire door log", emergency_light: "the emergency lighting log", fridge_kitchen: "the kitchen fridge and freezer temperatures", fridge_marquee: "the Marquee fridge and freezer temperatures" };
 function lbItemHtml(it){
   return '<div class="lbw" data-lb="' + it.logbook + '"><div class="st">Checking…</div>' +
     '<button type="button" class="btn out" data-lb-open="1">Open ' + esc(LBW_NAMES[it.logbook] || "the log book") + '</button>' +
@@ -258,6 +269,11 @@ function lbEvalItem(q, it){
       else lbSet(q, false, n + " of " + it.logbook_min + " " + unit + " recorded " + span + ". Open the log and record " + (it.logbook_min - n) + " more.", "");
     } else {
       var s = lbSummary(o), late = s.bad + s.never;
+      if(key === "water_flush"){
+        if(!late) lbSet(q, true, "No room needs flushing today.", "yes");
+        else lbSet(q, false, late + (late === 1 ? " room has" : " rooms have") + " been empty for a week and need flushing. Open the log and record " + (late === 1 ? "it" : "them") + ".", "");
+        return;
+      }
       if(!late) lbSet(q, true, "All " + s.n + " are in date" + (s.fail ? " (" + s.fail + " failed and with a manager)" : "") + ".", "yes");
       else lbSet(q, false, late + " of " + s.n + " " + (late === 1 ? "is" : "are") + " overdue or never checked. Open the log and record " + (late === 1 ? "it" : "them") + ".", "");
     }

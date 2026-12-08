@@ -30,7 +30,8 @@ function load(){
   var mine = ++A.req, key = A.book;
   return Promise.all([
     sbAll("lb_assets?select=*&book=eq." + key + "&order=sort_order,name,id"),
-    sbAll("lb_checks?select=*,lb_assets!inner(book)&lb_assets.book=eq." + key + "&order=checked_at.desc,id")
+    sbAll("lb_checks?select=*,lb_assets!inner(book)&lb_assets.book=eq." + key + "&order=checked_at.desc,id"),
+    key === "water_flush" ? lbFlushLoad() : null
   ]).then(function(r){
     if(mine !== A.req) return;
     A.assets = r[0] || []; A.checks = r[1] || []; A.last = lbLatest(A.checks); A.loaded = true;
@@ -250,7 +251,7 @@ MODULES.logbooks = {
   render: render,
   refresh: refresh,
   badge: function(cb){
-    Promise.all(LB_ORDER.map(function(k){ return Promise.all([ sbAll("lb_assets?select=*&book=eq." + k + "&active=eq.true&order=id"), sbAll("lb_checks?select=asset_id,checked_at,result,lb_assets!inner(book)&lb_assets.book=eq." + k + "&checked_at=gte." + encodeURIComponent(new Date(Date.now() - 400 * 86400000).toISOString()) + "&order=checked_at.desc,id") ]); })).then(function(all){
+    lbFlushLoad().catch(function(){}).then(function(){ return Promise.all(LB_ORDER.map(function(k){ return Promise.all([ sbAll("lb_assets?select=*&book=eq." + k + "&active=eq.true&order=id"), sbAll("lb_checks?select=asset_id,checked_at,result,lb_assets!inner(book)&lb_assets.book=eq." + k + "&checked_at=gte." + encodeURIComponent(new Date(Date.now() - 400 * 86400000).toISOString()) + "&order=checked_at.desc,id") ]); })); }).then(function(all){
       var n = 0;
       all.forEach(function(r){ var last = lbLatest(r[1]); r[0].forEach(function(a){ var s = lbState(a, last[a.id]).state; if(s === "overdue" || s === "fail") n++; }); });
       cb(n, true);

@@ -266,11 +266,66 @@ var LB_BOOKS = {
   emergency_light: { title: "Emergency lighting", noun: "light", every: 31, kind: "pf", sort: 5,
     sub: "Every emergency and exit light and its monthly flash test", help: "Switch off the supply with the test key: the light must come on and stay on, and the unit's charge lamp must be lit when the supply is back." }
 };
-var LB_ORDER = ["water", "fire_alarm", "extinguisher", "fire_door", "emergency_light"];
+LB_BOOKS.water_flush = { title: "Water flushing", noun: "room", every: 7, kind: "flush", sort: 1,
+  sub: "Rooms nobody has slept in for a week, the toilets, Marquee taps and outside taps", help: "Guest rooms are only listed when there has been no guest for the last 7 nights, worked out from the reservations. The toilets and the five outside taps are flushed every week, and the Marquee kitchen and bar taps every week unless a function was held there. In each room run every hot and cold tap and the shower for at least two minutes (until the hot is hot and the cold is cold), run the bath taps, and flush the toilet. A room drops off the list when it is flushed, and comes back if it is still empty a week later." };
+var LB_ORDER = ["water", "water_flush", "fire_alarm", "extinguisher", "fire_door", "emergency_light"];
+/* ---- flushing: which rooms have had nobody in for a week (from the reservations the Deposit Ledger holds) ---- */
+var LB_FLUSH = { loaded: false, rooms: {}, updated: null, today: null };
+function lbFlushLoad() {
+  var today = ymdOf(new Date());
+  LB_FLUSH.error = null;
+  /* the reservations come through a function that returns only room number, dates and status (see migration 20261208120000) */
+  return sb("rpc/chk_room_stays", { method: "POST", body: { p_from: addDaysYmd(today, -90), p_to: addDaysYmd(today, 30) } }).then(function (res) {
+    var r = [res && res.rows, [{ updated_at: res && res.updated }]];
+    if (!r[0] || !r[0].length) throw new Error("no reservations came back");
+    var rooms = {};
+    (r[0] || []).forEach(function (s) {
+      var no = String(s.room_no).replace(/^\s+|\s+$/g, ""), rm = rooms[no] || (rooms[no] = { lastNight: null, next: null });
+      var arr = String(s.arrival).slice(0, 10), dep = String(s.departure).slice(0, 10);
+      if (arr < today) {
+        var ln = addDaysYmd(dep, -1), y = addDaysYmd(today, -1);
+        if (ln > y) ln = y;
+        if (ln >= arr && (!rm.lastNight || ln > rm.lastNight)) rm.lastNight = ln;
+      } else if (!rm.next || arr < rm.next) rm.next = arr;
+    });
+    LB_FLUSH.rooms = rooms; LB_FLUSH.today = today; LB_FLUSH.loaded = true;
+    LB_FLUSH.updated = (r[1] && r[1][0]) ? r[1][0].updated_at : null;
+    return LB_FLUSH;
+  }).catch(function (e) {
+    /* without the reservations the guest rooms cannot be judged, so they are left off the list rather than all listed */
+    LB_FLUSH.loaded = false; LB_FLUSH.rooms = {}; LB_FLUSH.error = e.message || "could not read the reservations";
+    return LB_FLUSH;
+  });
+}
+function lbDaysBetween(a, b) { var p = a.split("-"), q = b.split("-"); return Math.round((Date.UTC(+q[0], +q[1] - 1, +q[2]) - Date.UTC(+p[0], +p[1] - 1, +p[2])) / 86400000); }
+/* nights with nobody in, up to last night. null = no stay found in the last 90 days */
+function lbFlushIdle(a) {
+  var no = String(a.serial || "").replace(/^\s+|\s+$/g, ""), r = LB_FLUSH.rooms[no];
+  var today = LB_FLUSH.today || ymdOf(new Date());
+  if (!r || !r.lastNight) return { idle: 999, last: null, next: r ? r.next : null, none: true };
+  return { idle: lbDaysBetween(r.lastNight, today) - 1, last: r.lastNight, next: r.next, none: false };
+}
+/* outlets that are not guest rooms: toilets and outside taps are flushed every week; the Marquee taps only when no function
+   was held there in the last 7 days. Returns the number of days "unused": 0 = in use, 999 = flush it */
+function lbFlushFixedIdle(a) {
+  if (a.outlet_type === "marquee" && typeof CHK_EV !== "undefined" && CHK_EV && CHK_EV.days) {
+    var t = ymdOf(new Date());
+    for (var i = 1; i <= 7; i++) { if (functionOn(addDaysYmd(t, -i), "Marquee")) return 0; }
+  }
+  return 999;
+}
 function lbEvery(a) { var b = LB_BOOKS[a.book]; return a.test_every_days || (b ? b.every : 31); }
 /* last = the newest lb_checks row for the asset (or null). state: never | ok | due | overdue | fail */
 function lbState(a, last, now) {
   now = now || new Date();
+  if (a.book === "water_flush") {
+    var fixed = a.outlet_type === "weekly" || a.outlet_type === "marquee";
+    if (!fixed && !LB_FLUSH.loaded) return { state: "ok", days: null, label: "Can't tell" };
+    var fl = fixed ? { idle: lbFlushFixedIdle(a), last: null, next: null, none: false, fixed: true } : lbFlushIdle(a), fd = last ? Math.floor((now - new Date(last.checked_at)) / 86400000) : null;
+    if (fl.idle < 7) return { state: "ok", days: fd, label: "In use" };
+    if (last && fd < 7) return { state: "ok", days: fd, label: "Flushed" };
+    return { state: "overdue", days: fd, label: "Needs flushing" };
+  }
   if (!last) return { state: "never", days: null, label: "Never checked" };
   var days = Math.floor((now - new Date(last.checked_at)) / 86400000);
   if (last.result === "fail") return { state: "fail", days: days, label: "Failed" };
