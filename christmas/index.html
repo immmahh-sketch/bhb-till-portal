@@ -128,6 +128,9 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 .mqsit{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;margin:6px 0} .mqsit select{width:100%;padding:6px;border-radius:8px;border:1px solid #ccc;font:inherit}
 #planPaper .mqsched td,#planPaper .mqsched th{padding:2px 5px;border-bottom:.5pt solid #ccc;text-align:left;vertical-align:top;font-size:8.5pt} #planPaper .mqsched th{font-size:7.5pt;text-transform:uppercase;letter-spacing:.06em;color:#6b6f66}
 #planPaper .mqpg svg{max-height:165mm}
+/* ---- Team training photos on the Christmas Day tab */
+.tph{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px} .tph figure{margin:0;cursor:pointer;background:#fff;border:1px solid var(--celadon);border-radius:10px;overflow:hidden} .tph img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#eee} .tph figcaption{padding:6px 8px;font-size:12.5px;line-height:1.3} .tph figcaption .a{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--sage)}
+.tphbig img{display:block;max-width:100%;max-height:68vh;margin:0 auto;border-radius:8px} .tphnav{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0} .tphmodal{max-width:900px!important}
 /* ---- Xmas Day Staffing Plan: the roles form and the team briefing (A4 portrait on paper) */
 .spgrid{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;align-items:start} @media(max-width:900px){.spgrid{grid-template-columns:1fr}}
 .spg{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--sage);font-weight:700;margin:14px 0 6px}
@@ -342,7 +345,89 @@ async function viewDay(){
     ${nums}
     <div class="grid" style="margin-top:14px"><div class="card"><h3>The six-course menu</h3><div class="menu">${menuList(D.menu)}</div><ul class="tiny muted" style="padding-left:18px">${D.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>
     <div class="card"><h3>Christmas stays</h3><p class="small muted" style="margin-top:0">These include Christmas Day lunch.</p>${XMAS.stays.map(s => `<h4>${esc(s.title)}</h4><div><span class="pill gold">${esc(s.price)}</span></div><p class="small" style="margin:6px 0 0">${esc(s.text)}</p>`).join("")}<p class="small" style="margin-top:10px">Book by phone ${esc(XMAS.contact.phone)} or email ${esc(XMAS.contact.stay)}.</p></div></div>
+    <div id="trainBox" style="margin-top:14px"></div>
     ${flagsHtml("day")}${sourceNote}`;
+  trainLoad();
+}
+
+/* ====================================================================== Christmas Day: photos to train the team on */
+const TRAIN_AREAS = ["Restaurant","Marquee","Bar","Pass and kitchen","Welcome and entrance","Other"];
+async function trainLoad(){
+  const box = $("#trainBox"); if (!box) return;
+  box.innerHTML = `<div class="card"><h3>Table set-up photos</h3><p class="small muted" style="margin:0">Loading…</p></div>`;
+  try { const r = await px("admin.training_list"); S.train = { photos: r.photos || [], area: (S.train && S.train.area) || "" }; }
+  catch(e){ box.innerHTML = `<div class="card"><h3>Table set-up photos</h3><p class="small muted" style="margin:0">${esc(e.message)}</p></div>`; return; }
+  renderTrain();
+}
+function trainShown(){ return S.train.photos.filter(p => !S.train.area || p.area === S.train.area); }
+function renderTrain(){
+  const box = $("#trainBox"); if (!box || !S.train) return;
+  const all = S.train.photos, list = trainShown(), areas = TRAIN_AREAS.filter(a => all.some(p => p.area === a));
+  box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Table set-up photos</h3>${canEdit() ? `<button class="btn" id="trainAdd">Add photos</button>` : ""}</div>
+    <p class="small muted" style="margin:4px 0 10px">What Christmas Day should look like, for training the team: table set-up, the pass, the marquee, the bar. Tap a photo to see it larger.</p>
+    ${areas.length > 1 ? `<div class="chips"><button class="chip" data-tarea="" aria-pressed="${!S.train.area}">All (${all.length})</button>${areas.map(a => `<button class="chip" data-tarea="${esc(a)}" aria-pressed="${S.train.area === a}">${esc(a)} (${all.filter(p => p.area === a).length})</button>`).join("")}</div>` : ""}
+    ${list.length ? `<div class="tph">${list.map((p, i) => `<figure data-tview="${i}"><img loading="lazy" src="${esc(p.url || "")}" alt="${esc(p.caption || p.area)}"><figcaption><div class="a">${esc(p.area)}</div>${p.caption ? esc(p.caption) : ""}</figcaption></figure>`).join("")}</div>` : `<p class="muted" style="margin:0">${all.length ? "No photos in this area." : "No photos yet." + (canEdit() ? " Add the first ones with the button above." : " Ask for edit rights to add photos.")}</p>`}</div>`;
+  $$("[data-tarea]").forEach(b => b.onclick = () => { S.train.area = b.dataset.tarea; renderTrain(); });
+  $$("[data-tview]").forEach(f => f.onclick = () => trainView(Number(f.dataset.tview)));
+  if ($("#trainAdd")) $("#trainAdd").onclick = trainPick;
+}
+function trainView(i){
+  const list = trainShown(), p = list[i]; if (!p) return closeModal();
+  openModal(`<div class="tphbig"><div class="tphnav"><button class="btn ghost small" id="tPrev" ${i > 0 ? "" : "disabled"}>‹ Previous</button><span class="tiny muted">${i + 1} of ${list.length}</span><button class="btn ghost small" id="tNext" ${i < list.length - 1 ? "" : "disabled"}>Next ›</button></div>
+    ${p.url ? `<img src="${esc(p.url)}" alt="${esc(p.caption || p.area)}">` : ""}
+    ${canEdit() ? `<div class="two" style="margin-top:10px"><div class="field"><label>Caption</label><input id="tCap" maxlength="300" value="${esc(p.caption || "")}"></div><div class="field"><label>Area</label><select id="tArea">${TRAIN_AREAS.map(a => `<option${a === p.area ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></div></div>
+      <div class="row"><button class="btn" id="tSave">Save</button><button class="btn ghost" data-close>Close</button><button class="btn danger" id="tDel" style="margin-left:auto">Remove photo</button></div>`
+      : `<p style="margin:10px 0 4px"><b>${esc(p.area)}</b>${p.caption ? ": " + esc(p.caption) : ""}</p><div class="row"><button class="btn ghost" data-close>Close</button></div>`}
+    <p class="tiny muted" style="margin:8px 0 0">${p.added_by_name ? "Added by " + esc(p.added_by_name) + ", " : "Added "}${esc(fmtDT(p.created_at))}</p><div id="tMsg" class="small" style="color:var(--alert);margin-top:6px"></div></div>`);
+  const m = $(".modal"); if (m) m.classList.add("tphmodal");
+  $("#tPrev").onclick = () => trainView(i - 1); $("#tNext").onclick = () => trainView(i + 1);
+  if ($("#tSave")) $("#tSave").onclick = async () => {
+    try { await px("admin.training_edit", { photo_id: p.id, caption: $("#tCap").value, area: $("#tArea").value }); p.caption = $("#tCap").value.trim() || null; p.area = $("#tArea").value; toast("Saved."); closeModal(); renderTrain(); }
+    catch(e){ $("#tMsg").textContent = e.message; }
+  };
+  if ($("#tDel")) $("#tDel").onclick = async () => {
+    if (!confirm("Remove this photo? It cannot be got back.")) return;
+    try { await px("admin.training_delete", { photo_id: p.id }); S.train.photos = S.train.photos.filter(x => x.id !== p.id); toast("Removed."); closeModal(); renderTrain(); }
+    catch(e){ $("#tMsg").textContent = e.message; }
+  };
+}
+async function trainDecode(file){
+  if (window.createImageBitmap) { try { return await createImageBitmap(file, { imageOrientation:"from-image" }); } catch(e){} }
+  return await new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("not an image")); }; im.src = u; });
+}
+async function trainShrink(file){
+  const bmp = await trainDecode(file), w = bmp.width, h = bmp.height, f = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * f)); c.height = Math.max(1, Math.round(h * f)); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85)); if (!blob) throw new Error("not an image");
+  if (blob.size > 12 * 1048576) throw new Error("still over 12 MB after shrinking");
+  return blob;
+}
+function trainPick(){
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+  inp.onchange = () => { const files = [...inp.files].slice(0, 30); if (files.length) trainUploadForm(files); };
+  inp.click();
+}
+function trainUploadForm(files){
+  openModal(`<h3>Add ${files.length} photo${files.length === 1 ? "" : "s"}</h3>
+    <div class="two"><div class="field"><label>Area</label><select id="tuArea">${TRAIN_AREAS.map(a => `<option${a === (S.train.area || "Restaurant") ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></div><div class="field"><label>Caption (optional, for all of them)</label><input id="tuCap" maxlength="300" placeholder="e.g. Table for 6, how it should look at 12pm"></div></div>
+    <p class="tiny muted">You can change each photo's caption and area afterwards by tapping it.</p>
+    <div class="row"><button class="btn" id="tuGo">Upload</button><button class="btn ghost" data-close>Cancel</button></div><div id="tuMsg" class="small" style="margin-top:8px"></div>`);
+  $("#tuGo").onclick = async () => {
+    const area = $("#tuArea").value, cap = $("#tuCap").value; $("#tuGo").disabled = true; let ok = 0; const bad = [];
+    for (let i = 0; i < files.length; i++) {
+      $("#tuMsg").textContent = `Uploading ${i + 1} of ${files.length}…`;
+      try {
+        const blob = await trainShrink(files[i]), st = await px("admin.training_start", { mime:"image/jpeg", bytes: blob.size });
+        let put = await fetch(st.upload_url, { method:"PUT", headers:{ "Content-Type":"image/jpeg", "x-upsert":"true" }, body: blob });
+        if (!put.ok) put = await fetch(st.upload_url, { method:"PUT", headers:{ "Content-Type":"image/jpeg", "x-upsert":"true" }, body: blob });
+        if (!put.ok) throw new Error("the upload did not go through (" + put.status + ")");
+        await px("admin.training_save", { photo_id: st.id, path: st.path, bytes: blob.size, area, caption: cap }); ok++;
+      } catch(e){ bad.push((files[i].name || "photo " + (i + 1)) + ": " + (e && e.message === "not an image" ? "could not be read as a picture, try a JPEG or PNG" : e.message)); }
+    }
+    if (ok) { S.train.area = ""; await trainLoad(); }
+    if (!bad.length) { closeModal(); toast(ok + " photo" + (ok === 1 ? "" : "s") + " added."); return; }
+    $("#tuMsg").style.color = "var(--alert)"; $("#tuMsg").innerHTML = (ok ? ok + " added. " : "") + "Not added:<br>" + bad.map(esc).join("<br>"); $("#tuGo").disabled = false;
+  };
 }
 
 /* ====================================================================== corporate */
