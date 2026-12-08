@@ -146,6 +146,11 @@ var CAT_LABEL = { guest_journey: "Guest Journey", shift: "Shift Checks", health_
 function isoDow(d) { return ((d.getDay() + 6) % 7) + 1; }
 /* A daily checklist can be limited to certain weekdays (t.weekdays, ISO numbers); null/empty = every day. */
 function runsOnDay(t, d) {
+  /* function checklists (t.venue) only run on days with a function in that space, once the days have been loaded (loadEventDays) */
+  if (t.venue && typeof CHK_EV !== "undefined" && CHK_EV) {
+    var k = ymdOf(d);
+    if (k >= CHK_EV.from && k <= CHK_EV.to) { var ev = CHK_EV.days[k]; if (!(ev && ev[t.venue] && ev[t.venue].length)) return false; }
+  }
   if (t.frequency !== "daily" || !t.weekdays || !t.weekdays.length) return true;
   return t.weekdays.indexOf(isoDow(d)) >= 0;
 }
@@ -212,3 +217,73 @@ function templatePeriods(t, now) {
   var previous = { key: periodKey(t.frequency, prevRef), due: prevDue, graceDeadline: new Date(prevDue.getTime() + graceMs) };
   return { current: current, previous: previous };
 }
+
+/* ---- function days: which spaces have a function on which day (added 8 Dec 2026) ----
+   Sources: the wedding and events tracker (booked, with a venue), functions added by hand in the Checks app (chk_manual_events),
+   and the Rezlynx event list in the forecast (fc_event, no venue: shown as "?" so staff say which space it is). */
+var CHK_EV = null;
+function ymdOf(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+function addDaysYmd(ymd, n) { var p = ymd.split("-"); return ymdOf(new Date(+p[0], +p[1] - 1, +p[2] + n)); }
+function venueBucket(v) {
+  var s = String(v || "").toLowerCase();
+  if (s.indexOf("george") >= 0 || s.indexOf("ridley") >= 0) return "George Ridley";
+  if (s.indexOf("marquee") >= 0) return "Marquee";
+  return "";
+}
+function loadEventDays(from, to) {
+  var days = {};
+  function add(day, venue, name) { var k = String(day).slice(0, 10); days[k] = days[k] || {}; (days[k][venue] = days[k][venue] || []).push(name || "Function"); }
+  var soft = function () { return []; };
+  return Promise.all([
+    sb("wedding_enquiries?select=name,event_type,venue,event_date,status&event_date=gte." + from + "&event_date=lte." + to + "T23:59:59&or=(status.ilike.booked*,status.ilike.waiting%20for%20the%20event*,status.ilike.past*)&order=event_date&limit=1000").catch(soft),
+    sb("chk_manual_events?select=day,venue,name&day=gte." + from + "&day=lte." + to + "&limit=1000").catch(soft),
+    sb("fc_event?select=day,name,status&day=gte." + from + "&day=lte." + to + "&status=ilike.confirmed*&limit=1000").catch(soft)
+  ]).then(function (r) {
+    (r[0] || []).forEach(function (e) { add(e.event_date, venueBucket(e.venue) || "?", e.name); });
+    (r[1] || []).forEach(function (e) { add(e.day, e.venue, e.name || "Function added by hand"); });
+    /* a Rezlynx event on a day with no venue known for it: staff are asked which space */
+    (r[2] || []).forEach(function (e) { var k = String(e.day).slice(0, 10); var d = days[k]; if (!d || (!d["Marquee"] && !d["George Ridley"] && !d["None"] && !d["?"])) add(e.day, "?", e.name); });
+    CHK_EV = { days: days, from: from, to: to };
+    return CHK_EV;
+  });
+}
+/* is there a function in this space on this day? (a ymd string) */
+function functionOn(ymd, venue) { var e = CHK_EV && CHK_EV.days[ymd]; return !!(e && e[venue] && e[venue].length); }
+/* Marquee kitchen sets: needed the day before, the day of and the day after a Marquee function */
+function marqueeWindow(ymd) { return functionOn(addDaysYmd(ymd, -1), "Marquee") || functionOn(ymd, "Marquee") || functionOn(addDaysYmd(ymd, 1), "Marquee"); }
+
+/* ---- log books (8 Dec 2026): the registers and the record of every check ---- */
+var LB_BOOKS = {
+  water: { title: "Water temperatures", noun: "outlet", every: 60, kind: "temp", sort: 1,
+    sub: "Hot and cold outlets, room by room", help: "Run the tap for the time shown, then take the temperature at the outlet. Hot should reach 50°C or above within a minute, cold should be 20°C or below within two minutes.",
+    outlets: [["sink_hot", "Hot water sink tap", 50, null], ["sink_cold", "Cold water sink tap", null, 20], ["bath_hot", "Hot water bath tap", 50, null], ["bath_cold", "Cold water bath tap", null, 20], ["shower_hot", "Hot water shower", 50, null], ["other", "Other outlet", null, null]] },
+  fire_alarm: { title: "Fire alarm call points", noun: "call point", every: 182, kind: "pf", sort: 2,
+    sub: "Where every call point is, and when each was last tested", help: "Operate the call point with the test key, check the panel shows the right zone and the sounders work, then reset it. Test a different one each week so all are covered in turn." },
+  extinguisher: { title: "Fire extinguishers", noun: "extinguisher", every: 31, kind: "pf", sort: 3,
+    sub: "Every extinguisher, its type and serial number, and the monthly check", help: "In position and signed, pin and tamper seal intact, gauge in the green, no damage or corrosion, and the service label is in date." },
+  fire_door: { title: "Fire doors", noun: "fire door", every: 31, kind: "pf", sort: 4,
+    sub: "Every fire door and its monthly inspection", help: "Closes fully and latches from any angle, gaps no more than 4 mm, seals and hinges intact, closer working, no wedge or prop, glass and signs undamaged." },
+  emergency_light: { title: "Emergency lighting", noun: "light", every: 31, kind: "pf", sort: 5,
+    sub: "Every emergency and exit light and its monthly flash test", help: "Switch off the supply with the test key: the light must come on and stay on, and the unit's charge lamp must be lit when the supply is back." }
+};
+var LB_ORDER = ["water", "fire_alarm", "extinguisher", "fire_door", "emergency_light"];
+function lbEvery(a) { var b = LB_BOOKS[a.book]; return a.test_every_days || (b ? b.every : 31); }
+/* last = the newest lb_checks row for the asset (or null). state: never | ok | due | overdue | fail */
+function lbState(a, last, now) {
+  now = now || new Date();
+  if (!last) return { state: "never", days: null, label: "Never checked" };
+  var days = Math.floor((now - new Date(last.checked_at)) / 86400000);
+  if (last.result === "fail") return { state: "fail", days: days, label: "Failed" };
+  var ev = lbEvery(a);
+  if (days > ev) return { state: "overdue", days: days, label: "Overdue" };
+  if (days >= ev * 0.8) return { state: "due", days: days, label: "Due soon" };
+  return { state: "ok", days: days, label: "In date" };
+}
+/* newest check for every asset, from a list of lb_checks rows (any order) */
+function lbLatest(checks) {
+  var m = {};
+  (checks || []).forEach(function (c) { if (!m[c.asset_id] || c.checked_at > m[c.asset_id].checked_at) m[c.asset_id] = c; });
+  return m;
+}
+function lbGroupOf(a) { return a.group_name || "Other"; }
+function lbPass(a, v) { return !((a.min_c != null && v < a.min_c) || (a.max_c != null && v > a.max_c)); }

@@ -474,11 +474,11 @@ function drawAppliances(){
   if(!list.length){
     html += '<div class="card"><b>No appliances yet.</b><div class="muted" style="margin-top:4px">Add each fridge, freezer, hot-hold unit and cold display. Staff then record a temperature against each one, and it is checked against the limits you set here.</div></div>';
   } else {
-    html += '<div class="tablewrap"><table><thead><tr><th>Order</th><th>Name</th><th>Type</th><th>Where</th><th>Limit</th><th>Last reading</th><th>Status</th><th></th></tr></thead><tbody>';
+    html += '<div class="tablewrap"><table><thead><tr><th>Order</th><th>Name</th><th>Type</th><th>Set</th><th>Where</th><th>Limit</th><th>Last reading</th><th>Status</th><th></th></tr></thead><tbody>';
     list.forEach(function(a, i){
       var l = last[a.id];
       html += '<tr><td style="white-space:nowrap"><button data-up="' + i + '"' + (i === 0 ? " disabled" : "") + ' title="Move up" style="padding:3px 9px">&#9650;</button> <button data-dn="' + i + '"' + (i === list.length - 1 ? " disabled" : "") + ' title="Move down" style="padding:3px 9px">&#9660;</button></td>' +
-        '<td><b>' + esc(a.name) + '</b></td><td>' + escA(KIND_LBL[a.kind] || a.kind) + '</td><td>' + (a.location ? esc(a.location) : '<span class="muted">–</span>') + '</td><td style="white-space:nowrap">' + escA(limitText(a.min_c, a.max_c)) + '</td>' +
+        '<td><b>' + esc(a.name) + '</b></td><td>' + escA(KIND_LBL[a.kind] || a.kind) + '</td><td>' + escA(a.area || 'Kitchen') + '</td><td>' + (a.location ? esc(a.location) : '<span class="muted">–</span>') + '</td><td style="white-space:nowrap">' + escA(limitText(a.min_c, a.max_c)) + '</td>' +
         '<td>' + (l ? escA(fmtDT(l.recorded_at)) + '<div class="muted">' + escA(readingText(l)) + (l.ok === false ? ' (out of range)' : '') + '</div>' : '<span class="muted">None lately</span>') + '</td>' +
         '<td>' + (a.active ? '<span class="pill valid">In use</span>' : '<span class="pill none">Switched off</span>') + '</td>' +
         '<td style="white-space:nowrap"><button data-edit="' + escA(a.id) + '">Edit</button> <button data-tog="' + escA(a.id) + '">' + (a.active ? "Switch off" : "Switch on") + '</button> <button class="del" data-del="' + escA(a.id) + '">Delete</button></td></tr>';
@@ -522,6 +522,7 @@ function openAppliance(a){
   var m = showModal('<h2>' + (edit ? 'Edit ' + esc(a.name) : 'Add an appliance') + '</h2><p class="muted" style="margin:4px 0 12px">Suggested limits: ' + hintHtml + '.</p>' +
     ROW + fld("Name", '<input data-f="name"' + INP + ' maxlength="80" placeholder="For example: Kitchen fridge 1" value="' + escA(edit ? a.name : "") + '">', 260) +
       fld("Type", '<select data-f="kind"' + INP + '>' + KIND_ORDER.map(function(k){ return '<option value="' + k + '"' + (edit && a.kind === k ? " selected" : "") + '>' + KIND_LBL[k] + '</option>'; }).join("") + '</select>') +
+      fld("Set", '<select data-f="area"' + INP + '><option value="Kitchen"' + (!edit || (a.area || 'Kitchen') === 'Kitchen' ? ' selected' : '') + '>Kitchen</option><option value="Marquee"' + (edit && a.area === 'Marquee' ? ' selected' : '') + '>Marquee (only checked around a Marquee function)</option></select>', 200) +
       fld("Where it is", '<input data-f="loc"' + INP + ' placeholder="Main kitchen, Bar, Cellar…" value="' + escA(edit ? a.location || "" : "") + '">') + '</div>' + ROW +
       fld("Lowest allowed (°C)", '<input data-f="min" type="number" step="0.1"' + INP + ' placeholder="No lower limit" value="' + escA(edit && a.min_c !== null && a.min_c !== undefined ? a.min_c : "") + '">', 150) +
       fld("Highest allowed (°C)", '<input data-f="max" type="number" step="0.1"' + INP + ' placeholder="No upper limit" value="' + escA(edit && a.max_c !== null && a.max_c !== undefined ? a.max_c : "") + '">', 150) + '</div>' +
@@ -542,7 +543,7 @@ function openAppliance(a){
     msg.style.color = "#96402f";
     if(!name){ msg.textContent = "Please give the appliance a name."; return; }
     if(mn !== null && mx !== null && mn > mx){ msg.textContent = "The lowest allowed is higher than the highest allowed."; return; }
-    var body = { name:name, kind:q("kind").value, location:q("loc").value.trim() || null, min_c:mn, max_c:mx, active:q("active").checked };
+    var body = { name:name, kind:q("kind").value, location:q("loc").value.trim() || null, area:q("area").value, min_c:mn, max_c:mx, active:q("active").checked };
     var top = 0; T.apps.forEach(function(x){ if((x.sort_order || 0) > top) top = x.sort_order || 0; });
     if(!edit) body.sort_order = top + 1;
     save.disabled = true; msg.style.color = ""; msg.textContent = "Saving…";

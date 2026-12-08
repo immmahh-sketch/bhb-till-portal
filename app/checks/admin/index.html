@@ -187,11 +187,13 @@
         <button class="nav" data-tab="overview"><span>Right now</span></button>
         <button class="nav" data-tab="today"><span>Today</span></button>
         <button class="nav" data-tab="history"><span>History</span></button>
+        <button class="nav" data-tab="dayreport"><span>Day report (PDF)</span></button>
         <div class="navtitle">FOOD SAFETY</div>
         <button class="nav" data-tab="temps"><span>Temperature log</span><span class="badge hidden" id="bd_temps"></span></button>
         <button class="nav" data-tab="complaints"><span>Food complaints</span><span class="badge hidden" id="bd_complaints"></span></button>
         <button class="nav" data-tab="enforcement"><span>Enforcement visits</span><span class="badge hidden" id="bd_enforcement"></span></button>
         <div class="navtitle">SAFETY &amp; COMPLIANCE</div>
+        <button class="nav" data-tab="logbooks"><span>Log books</span><span class="badge hidden" id="bd_logbooks"></span></button>
         <button class="nav" data-tab="documents"><span>Compliance documents</span><span class="badge hidden" id="bdDocs"></span></button>
         <button class="nav" data-tab="risk"><span>Risk assessments &amp; COSHH</span><span class="badge hidden" id="bd_risk"></span></button>
         <button class="nav" data-tab="policies"><span>Policies</span><span class="badge hidden" id="bd_policies"></span></button>
@@ -221,6 +223,8 @@
     <section id="tab-documents" class="hidden"></section>
     <section id="tab-accidents" class="hidden"></section>
     <section id="tab-alerts" class="hidden"></section>
+    <section id="tab-logbooks" class="hidden"></section>
+    <section id="tab-dayreport" class="hidden"></section>
     </main>
     </div>
   </div>
@@ -229,11 +233,11 @@
 <div id="toast"></div>
 <div id="printarea"></div>
 
-<script src="../shared.js?v=20261203c"></script>
+<script src="../shared.js?v=20261208a"></script>
 <script>
 "use strict";
 var ST = { templates:[], items:[], runs:[], accidents:[], docs:[], tab:"dashboard" };
-var TABS = ["dashboard","actions","overview","today","history","temps","complaints","enforcement","documents","risk","policies","training","suppliers","accidents","manage","alerts"];
+var TABS = ["dashboard","actions","overview","today","history","dayreport","logbooks","temps","complaints","enforcement","documents","risk","policies","training","suppliers","accidents","manage","alerts"];
 /* Each newer area lives in its own file (js/<name>.js) and plugs in here:
      MODULES.<tab> = { render:function(box){...}, refresh:function(box){...} (optional, called once a minute), badge:function(cb){ cb(count, isWarning); } (optional) };
    Helpers a module may use: $, sb, sbAll, sbUpload, esc, escA, toast, fmtDT, fmtDate, pad, uid, daysUntil, expiryState,
@@ -303,7 +307,8 @@ function loadAll(){
     sb("checklist_runs?select=*&order=completed_at.desc&limit=500"),
     sb("accident_reports?select=*&order=incident_at.desc"),
     sb("compliance_documents?select=*&order=expiry_date.asc.nullslast"),
-    sbAll("checklist_sections?select=*&order=template_id,sort_order,id").catch(function(){ return []; })
+    sbAll("checklist_sections?select=*&order=template_id,sort_order,id").catch(function(){ return []; }),
+    loadEventDays(ymdOf(new Date(Date.now()-120*86400000)), ymdOf(new Date(Date.now()+3*86400000))).catch(function(){ return null; })
   ]).then(function(r){
     ST.templates=r[0]||[]; ST.items=r[1]||[]; ST.runs=r[2]||[]; ST.accidents=r[3]||[]; ST.docs=r[4]||[]; ST.sections=r[5]||[];
     ST.loaded = true;
@@ -1026,6 +1031,7 @@ function tplPanel(t, items, secs){
       '<label>Shows from (daily only)<input data-d="visible_from" type="time" value="'+escA(hhmm(t.visible_from))+'" style="min-width:110px"></label>' +
       '<label>Can be done late for (hours)<input data-d="late_cutoff_hours" type="number" min="0" max="720" value="'+escA(t.late_cutoff_hours==null?12:t.late_cutoff_hours)+'" style="min-width:90px;width:90px"></label>' +
       '<label title="Adds a button to the checklist, e.g. No function today, that records it as done with nothing to check. Leave empty for no button.">Nothing-to-check button<input data-d="skip_label" value="'+escA(t.skip_label||"")+'" placeholder="e.g. No function today" style="min-width:200px"></label>' +
+      '<label title="A function checklist is only offered on days with a function in this space (from the events tracker, Rezlynx, or added by hand on the checks app).">Only on days with a function in<select data-d="venue">'+optsHtml([["","Not tied to a function"],["Marquee","Marquee"],["George Ridley","George Ridley"]], t.venue||"")+'</select></label>' +
     '</div>' +
     '<div class="muted" style="margin:2px 0 10px">Days it runs (daily checklists; tick none for every day): <span style="color:#141414">'+dowBoxes+'</span></div>' +
     '<div class="addbar"><button class="primary" data-act="saveDetails">Save details</button><button data-act="dup">Duplicate</button><button data-act="toggle">'+(t.active?"Deactivate":"Activate")+'</button><button class="del" data-act="del">Delete checklist</button></div>';
@@ -1047,7 +1053,7 @@ function tplPanel(t, items, secs){
     var days = []; Array.prototype.forEach.call(p.querySelectorAll("[data-dow]"), function(c){ if(c.checked) days.push(+c.getAttribute("data-dow")); });
     var lh = parseFloat(val("late_cutoff_hours")); if(isNaN(lh) || lh < 0) lh = 12;
     var body = { name:nm, category:val("category"), area:val("area").trim()||"General", department:val("department").trim()||null, frequency:val("frequency"),
-      due_time: (val("due_time")||"18:00")+":00", visible_from: val("visible_from") ? val("visible_from")+":00" : null, late_cutoff_hours: lh, skip_label: val("skip_label").trim() || null,
+      due_time: (val("due_time")||"18:00")+":00", visible_from: val("visible_from") ? val("visible_from")+":00" : null, late_cutoff_hours: lh, skip_label: val("skip_label").trim() || null, venue: val("venue") || null,
       weekdays: (val("frequency")==="daily" && days.length && days.length<7) ? days : null };
     sb("checklist_templates?id=eq."+t.id, {method:"PATCH", prefer:"return=minimal", body:body}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
   };
@@ -1136,12 +1142,19 @@ function itemRow(it, secs, group, idx){
     '<select data-f="priority" title="How urgent the follow-up action is when this fails">'+[1,2,3,4,5].map(function(n){ return '<option value="'+n+'"'+((it.priority||3)===n?" selected":"")+'>'+PRI_LBL[n]+'</option>'; }).join("")+'</select>' +
     (isT ? '<input data-f="pass_min" type="number" step="0.1" placeholder="min" value="'+(it.pass_min!=null?it.pass_min:"")+'" style="width:70px"><input data-f="pass_max" type="number" step="0.1" placeholder="max" value="'+(it.pass_max!=null?it.pass_max:"")+'" style="width:70px">' : '') +
     '<input data-f="help_text" placeholder="Help text shown under the question (optional)" value="'+escA(it.help_text||"")+'" style="-webkit-flex:1 1 100%;flex:1 1 100%">' +
+    '<span class="muted" style="-webkit-flex:1 1 100%;flex:1 1 100%" title="The question is answered by recording in a log book: staff tap through to the log, record there, and the question completes itself once enough has been recorded.">Answered in a log book: ' +
+      '<select data-f="logbook" style="color:#141414">'+optsHtml([["","No, an ordinary question"],["water","Water temperatures"],["fire_alarm","Fire alarm call points"],["extinguisher","Fire extinguishers"],["fire_door","Fire doors"],["emergency_light","Emergency lighting"],["fridge_kitchen","Kitchen fridges and freezers"],["fridge_marquee","Marquee fridges and freezers"]], it.logbook||"")+'</select> ' +
+      'needs at least <input data-f="logbook_min" type="number" min="1" placeholder="all in date" value="'+(it.logbook_min!=null?it.logbook_min:"")+'" style="width:90px;color:#141414"> recorded in the last <input data-f="logbook_days" type="number" min="1" placeholder="period" value="'+(it.logbook_days!=null?it.logbook_days:"")+'" style="width:70px;color:#141414"> days ' +
+      '(blank = nothing overdue). Fridges: readings from <input data-f="logbook_from" type="time" value="'+escA(hhmm(it.logbook_from||""))+'" style="color:#141414"></span>' +
     '<button data-act="up"'+(idx===0?" disabled":"")+'>↑</button><button data-act="down"'+(idx===group.length-1?" disabled":"")+'>↓</button><button data-act="save">Save</button><button class="del" data-act="del">Delete</button>';
   function f(n){ return row.querySelector('[data-f='+n+']'); }
   row.querySelector('[data-act=save]').onclick = function(){
     var body = { prompt:f("prompt").value.trim(), input_type:f("input_type").value, section_id:f("section_id").value||null, required:f("required").checked, allow_na:f("allow_na").checked && f("input_type").value==="yes_no",
       comment_on_no:f("comment_on_no").checked, priority:+f("priority").value, help_text:f("help_text").value.trim()||null,
-      pass_min: f("pass_min") && f("pass_min").value!=="" ? parseFloat(f("pass_min").value) : null, pass_max: f("pass_max") && f("pass_max").value!=="" ? parseFloat(f("pass_max").value) : null };
+      pass_min: f("pass_min") && f("pass_min").value!=="" ? parseFloat(f("pass_min").value) : null, pass_max: f("pass_max") && f("pass_max").value!=="" ? parseFloat(f("pass_max").value) : null,
+      logbook: f("logbook").value || null, logbook_min: f("logbook_min").value!=="" ? parseInt(f("logbook_min").value, 10) : null, logbook_days: f("logbook_days").value!=="" ? parseInt(f("logbook_days").value, 10) : null,
+      logbook_from: f("logbook_from").value ? f("logbook_from").value+":00" : null };
+    if(body.logbook){ body.input_type = "yes_no"; }
     if(!body.prompt){ toast("The question cannot be empty"); return; }
     sb("checklist_items?id=eq."+it.id, {method:"PATCH", prefer:"return=minimal", body:body}).then(function(){ toast("Saved"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
   };
@@ -1172,7 +1185,7 @@ function copyTemplateInto(body, src){
     var p = secRows.length ? sb("checklist_sections", {method:"POST", prefer:"return=representation", body:secRows}) : Promise.resolve([]);
     return p.then(function(newSecs){
       var map = {}; secs.forEach(function(s, i){ if(newSecs[i]) map[s.id] = newSecs[i].id; });
-      var rows = items.map(function(it){ return {template_id:nt.id, sort_order:it.sort_order, section_id:it.section_id ? (map[it.section_id]||null) : null, prompt:it.prompt, input_type:it.input_type, help_text:it.help_text, required:it.required, pass_min:it.pass_min, pass_max:it.pass_max, active:true, allow_na:!!it.allow_na, priority:it.priority||3, comment_on_no:!!it.comment_on_no}; });
+      var rows = items.map(function(it){ return {template_id:nt.id, sort_order:it.sort_order, section_id:it.section_id ? (map[it.section_id]||null) : null, prompt:it.prompt, input_type:it.input_type, help_text:it.help_text, required:it.required, pass_min:it.pass_min, pass_max:it.pass_max, active:true, allow_na:!!it.allow_na, priority:it.priority||3, comment_on_no:!!it.comment_on_no, logbook:it.logbook||null, logbook_min:it.logbook_min==null?null:it.logbook_min, logbook_days:it.logbook_days==null?null:it.logbook_days, logbook_from:it.logbook_from||null}; });
       var chunks = []; for(var i=0; i<rows.length; i+=100) chunks.push(rows.slice(i, i+100));
       return chunks.reduce(function(pr, ch){ return pr.then(function(){ return sb("checklist_items", {method:"POST", prefer:"return=minimal", body:ch}); }); }, Promise.resolve());
     }).then(function(){ return nt; });
@@ -1180,7 +1193,7 @@ function copyTemplateInto(body, src){
 }
 function duplicateTemplate(t, name){
   var maxSort = ST.templates.reduce(function(m,x){return Math.max(m,x.sort_order||0);},0);
-  copyTemplateInto({ name:name, category:t.category, area:t.area, department:t.department||null, frequency:t.frequency, due_time:t.due_time, visible_from:t.visible_from||null, weekdays:t.weekdays||null, late_cutoff_hours:t.late_cutoff_hours, skip_label:t.skip_label||null, sort_order:maxSort+1 }, t)
+  copyTemplateInto({ name:name, category:t.category, area:t.area, department:t.department||null, frequency:t.frequency, due_time:t.due_time, visible_from:t.visible_from||null, weekdays:t.weekdays||null, late_cutoff_hours:t.late_cutoff_hours, skip_label:t.skip_label||null, venue:t.venue||null, sort_order:maxSort+1 }, t)
     .then(function(nt){ MG.open = nt.id; toast("Duplicated, not live yet"); reloadManage(); }).catch(function(e){ toast("Failed: "+e.message); });
 }
 function setLive(t, on){
@@ -1351,5 +1364,7 @@ function kv(k,v){ return '<div class="kv"><span>'+k+'</span><span>'+v+'</span></
 <script src="js/policies.js"></script>
 <script src="js/training.js"></script>
 <script src="js/suppliers.js"></script>
+<script src="js/logbooks.js?v=20261208a"></script>
+<script src="js/dayreport.js?v=20261208a"></script>
 </body>
 </html>

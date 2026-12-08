@@ -119,6 +119,47 @@
   .pol b{font-size:15px}
   .pol .sm{font-size:12px;color:rgba(0,0,0,.55);margin:4px 0 8px}
   .pol a{color:#96402f;font-weight:700}
+
+  /* ---- log books, function strip, logbook questions (8 Dec 2026) ---- */
+  .lbw{background:#f7f6f1;border:1px dashed rgba(26,26,26,.3);border-radius:10px;padding:10px 12px;margin-top:8px}
+  .lbw .st{font-size:14px;font-weight:700;margin-bottom:8px}
+  .lbw .st.ok{color:#2f6d3d}
+  .lbw .st.bad{color:#96402f}
+  .lbw .btn{padding:11px;font-size:15px}
+  .lbw .btn+.btn{margin-top:8px}
+  .lbcard{display:block;width:100%;background:#fff;border:1.5px solid #141414;border-radius:14px;padding:14px 16px;text-align:left;margin-bottom:10px}
+  .lbcard b{display:block;font-size:16px}
+  .lbcard span{display:block;font-size:12px;color:rgba(0,0,0,.6);margin-top:3px}
+  .lbcard .pills{margin-top:8px}
+  .pill{display:inline-block;font-size:11px;font-weight:800;padding:3px 9px;border-radius:20px;margin-right:6px;background:#e7f2e9;color:#2f6d3d}
+  .pill.due{background:#faf0d8;color:#8a6d1e}
+  .pill.bad{background:#f5e0da;color:#96402f}
+  .pill.never{background:#ece9df;color:#555}
+  .lbgrp{background:#fff;border:1px solid rgba(26,26,26,.14);border-radius:12px;margin-bottom:10px;overflow:hidden}
+  .lbgrp .gh{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:12px 14px;cursor:pointer}
+  .lbgrp .gh b{-webkit-flex:1;flex:1;font-size:15px}
+  .lbgrp .gb{padding:0 14px 6px;display:none}
+  .lbgrp.open .gb{display:block}
+  .lbrow{padding:10px 0;border-top:1px solid rgba(26,26,26,.1)}
+  .lbrow .top{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center}
+  .lbrow .nm{-webkit-flex:1;flex:1;min-width:0;padding-right:10px}
+  .lbrow .nm b{display:block;font-size:14px}
+  .lbrow .nm span{font-size:12px;color:rgba(0,0,0,.55)}
+  .lbrow input[type=number]{width:96px;padding:10px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1;font-size:16px}
+  .lbrow.bad input{border-color:#96402f;background:#f5e0da}
+  .lbrow .pf{display:-webkit-flex;display:flex}
+  .lbrow .pf button{padding:9px 14px;border-radius:9px;border:1.5px solid rgba(26,26,26,.25);font-weight:800;font-size:13px;margin-left:6px}
+  .lbrow .pf button.sel-pass{background:#2f6d3d;border-color:#2f6d3d;color:#fff}
+  .lbrow .pf button.sel-fail{background:#96402f;border-color:#96402f;color:#fff}
+  .lbrow .fix{margin-top:8px}
+  .lbrow .fix textarea{width:100%;min-height:54px;padding:9px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1}
+  .lbsave{position:-webkit-sticky;position:sticky;bottom:0;background:#f0efe9;padding:10px 0 4px}
+  .fnstrip{background:#faf0d8;border:1px solid #e3cf9a;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
+  .fnstrip b{font-size:14px}
+  .fnstrip .row{margin-top:8px}
+  .fnstrip button{border:1.5px solid #141414;border-radius:9px;padding:8px 12px;font-weight:800;font-size:13px;margin:4px 6px 0 0;background:#fff}
+  .fnnote{font-size:12px;color:rgba(0,0,0,.55);text-align:center;margin:14px 0 4px}
+  .fnnote button{color:#5c6b52;font-weight:800;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -184,15 +225,26 @@
   <div class="body" id="polBody"></div>
 </section>
 
+<section id="lbmenu" class="screen">
+  <div class="topbar"><button id="lbmBack">&lsaquo; Back</button><span class="who">Log books</span></div>
+  <div class="body" id="lbmBody"></div>
+</section>
+
+<section id="lbook" class="screen">
+  <div class="topbar"><button id="lbBack">&lsaquo; Back</button><span class="who" id="lbTitle"></span></div>
+  <div class="body" id="lbBody"></div>
+</section>
+
 <div id="toast"></div>
 
-<script src="../shared.js?v=20261203c"></script>
+<script src="../shared.js?v=20261208a"></script>
+<script src="logbook.js?v=20261208a"></script>
 <script>
 "use strict";
 var S = { templates: [], items: {}, sections: {}, reopens: [], extras: [], runsByKey: {}, name: "" };
 function $(id){ return document.getElementById(id); }
 function toast(m){ var t=$("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(function(){t.classList.remove("show");},2800); }
-function show(id){ ["gate","name","home","fill","accident","temps","policies"].forEach(function(n){ $(n).classList.toggle("on", n===id); }); }
+function show(id){ ["gate","name","home","fill","accident","temps","policies","lbmenu","lbook"].forEach(function(n){ $(n).classList.toggle("on", n===id); }); }
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
 
 /* ---------------- gate + name ---------------- */
@@ -218,7 +270,9 @@ function loadAll(){
   Promise.all([
     sb("checklist_templates?select=*&active=eq.true&live=eq.true&order=sort_order"),
     sb("checklist_sections?select=*&order=sort_order").catch(function(){ return []; }),
-    sb("checklist_reopens?select=*&reopened_until=gt." + encodeURIComponent(nowIso)).catch(function(){ return []; })
+    sb("checklist_reopens?select=*&reopened_until=gt." + encodeURIComponent(nowIso)).catch(function(){ return []; }),
+    /* which spaces have a function today (and yesterday, for the late grace window): function checklists only run on those days */
+    loadEventDays(addDaysYmd(ymdOf(new Date()), -2), addDaysYmd(ymdOf(new Date()), 2)).catch(function(){ CHK_EV = null; return null; })
   ]).then(function(r){
     S.templates = r[0] || [];
     S.sections = {};
@@ -291,7 +345,8 @@ function renderHome(){
   var cats = ["guest_journey","shift","health_safety"];
   var html = '<button class="accbtn" id="accOpenBtn"><b>⚠ Report an accident / incident</b><span>Tap to fill in an accident report</span></button>' +
     '<button class="bigbtn dark" id="tempOpenBtn"><b>Temperature checks</b><span>Fridges and freezers, deliveries, cooking, hot and cold holding, chilling</span></button>' +
-    '<button class="bigbtn" id="polOpenBtn"><b>Policies to read</b><span id="polSub">Check you have read the latest versions</span></button>';
+    '<button class="bigbtn dark" id="lbOpenBtn"><b>Log books</b><span>Water temperatures, fire alarm call points, extinguishers, fire doors, emergency lighting</span></button>' +
+    '<button class="bigbtn" id="polOpenBtn"><b>Policies to read</b><span id="polSub">Check you have read the latest versions</span></button>' + fnStripHtml();
   cats.forEach(function(cat){
     var list = S.templates.filter(function(t){ return t.category===cat && t._period; });
     if(!list.length) return;
@@ -318,7 +373,9 @@ function renderHome(){
   $("homeBody").innerHTML = html;
   $("accOpenBtn").onclick = openAccident;
   $("tempOpenBtn").onclick = openTemps;
+  $("lbOpenBtn").onclick = function(){ lbOpenMenu("home"); };
   $("polOpenBtn").onclick = openPolicies;
+  wireFnStrip();
   checkPolicyBadge();
 }
 function openExtra(i){ var x = S.extras[i]; if(x) openFill(x.t.id, x.key, x.due); }
@@ -342,6 +399,7 @@ function openFill(templateId, key, due){
   });
   var showHeads = groups.length > 1;
   var html = '';
+  if(t.venue){ var fnames = functionNames(ymdStr(refDate), t.venue); html += '<div class="fnstrip"><b>' + esc(t.venue) + ' function' + (fnames.length===1?'':'s') + ' today</b><div>' + (fnames.length ? esc(fnames.join(" · ")) : 'Added by hand') + '</div></div>'; }
   if(t.skip_label) html += '<div class="skipbox"><button class="btn out" id="skipBtn" type="button">' + esc(t.skip_label) + '</button><div class="help">Tap this if there is nothing to check today. It is recorded as done, with your name and the time.</div></div>';
   groups.forEach(function(g, gi){
     if(showHeads) html += '<h2 class="cat sec" data-sec="' + gi + '">' + esc(g.sec ? g.sec.name : "Other") + '<span data-cnt="' + gi + '">0 of ' + g.items.length + '</span></h2>';
@@ -373,6 +431,7 @@ function commentBlock(it){
     '<div class="nonote hidden">A manager will be given an action to put this right.</div>';
 }
 function renderInput(it){
+  if(it.logbook) return lbItemHtml(it);
   if(it.input_type==="yes_no") return '<div class="yn"><button type="button" data-v="yes">YES</button><button type="button" data-v="no">NO</button>' + (it.allow_na ? '<button type="button" data-v="na">N/A</button>' : '') + '</div>';
   if(it.input_type==="text") return '<textarea data-field="value" placeholder="Type here"></textarea>';
   if(it.input_type==="number") return '<input type="number" step="0.01" data-field="value" placeholder="Enter a number">';
@@ -402,6 +461,7 @@ function wireInputs(){
     var it = itemOf(q);
     var cbox = q.querySelector(".cmtbox"), clink = q.querySelector(".cmtlink"), nonote = q.querySelector(".nonote");
     if(clink) clink.onclick = function(){ cbox.classList.remove("hidden"); clink.classList.add("hidden"); cbox.focus(); };
+    if(it && it.logbook){ lbWireItem(q, it, cbox, clink, nonote); return; }
     if(type==="yes_no"){
       var btns = q.querySelectorAll(".yn button");
       Array.prototype.forEach.call(btns, function(b){
@@ -577,10 +637,11 @@ function openTemps(){
   TP.mode = ""; show("temps"); $("tempTitle").textContent = "Temperature checks";
   $("tempBody").innerHTML = '<div class="empty">Loading…</div>';
   var d0 = new Date(); d0.setHours(0,0,0,0);
-  Promise.all([
+  return Promise.all([
     sb("temp_appliances?select=*&active=eq.true&order=sort_order,name"),
-    sb("temp_readings?select=id,check_type,appliance_id,value_c,ok,recorded_at&recorded_at=gte." + encodeURIComponent(d0.toISOString()) + "&order=recorded_at.desc")
-  ]).then(function(r){ TP.appliances = r[0]||[]; TP.today = r[1]||[]; drawTempMenu(); })
+    sb("temp_readings?select=id,check_type,appliance_id,value_c,ok,recorded_at&recorded_at=gte." + encodeURIComponent(d0.toISOString()) + "&order=recorded_at.desc"),
+    sb("temp_area_na?select=*&day=eq." + ymdOf(new Date())).catch(function(){ return []; })
+  ]).then(function(r){ TP.appliances = r[0]||[]; TP.today = r[1]||[]; TP.na = r[2]||[]; drawTempMenu(); })
     .catch(function(e){ $("tempBody").innerHTML = '<div class="empty">Couldn’t load.<br>' + esc(e.message) + '</div>'; });
 }
 function drawTempMenu(){
@@ -600,16 +661,32 @@ function openTempForm(kind){
   TP.mode = kind; $("tempTitle").textContent = TCHK[kind];
   var html = "";
   if(kind==="fridge_freezer"){
-    var list = TP.appliances.filter(function(a){ return a.kind!=="hot_hold"; });
-    if(!list.length){ $("tempBody").innerHTML = '<div class="empty">No fridges or freezers are set up yet.<br>A manager adds them in Checks Admin, under Temperature log.</div>'; return; }
-    html += '<div class="q"><div class="help">Enter the reading for each one you have checked. Leave the rest blank.</div>';
-    list.forEach(function(a, i){
-      var done = TP.today.filter(function(x){ return x.appliance_id===a.id && x.check_type==="fridge_freezer"; })[0];
-      html += '<div class="tline" data-i="' + i + '"><div class="tl"><b>' + esc(a.name) + '</b><span>' + esc(a.location||"") + (a.location?" · ":"") + (tempLimits(a) || "no limit set") + (done ? ' · <span class="okpill">' + (done.ok?"done ":"out ") + done.value_c + '°C</span>' : '') + '</span></div><input type="number" step="0.1" inputmode="decimal" placeholder="°C"></div>' +
-        '<div class="fix hidden" data-fix="' + i + '"><textarea class="cmtbox" placeholder="Out of range: what did you do about it? (required)"></textarea></div>';
-    });
-    html += '</div>';
+    var all = TP.appliances.filter(function(a){ return a.kind!=="hot_hold"; });
+    if(!all.length){ $("tempBody").innerHTML = '<div class="empty">No fridges or freezers are set up yet.<br>A manager adds them in Checks Admin, under Temperature log.</div>'; return; }
+    var kit = all.filter(function(a){ return (a.area||"Kitchen")!=="Marquee"; }), mar = all.filter(function(a){ return a.area==="Marquee"; });
+    var todayKey = ymdOf(new Date());
+    var marNA = (TP.na||[]).filter(function(x){ return x.area==="Marquee"; })[0];
+    var marDone = mar.some(function(a){ return TP.today.some(function(x){ return x.appliance_id===a.id && x.check_type==="fridge_freezer"; }); });
+    var marDue = marqueeWindow(todayKey) || marDone || !!TP.showMarquee;
+    var list = kit.concat(marDue && !marNA ? mar : []);
     TP.list = list;
+    html += '<div class="q"><div class="help">Enter the reading for each one you have checked. Leave the rest blank.</div>';
+    function line(a){
+      var i = list.indexOf(a);
+      var done = TP.today.filter(function(x){ return x.appliance_id===a.id && x.check_type==="fridge_freezer"; })[0];
+      return '<div class="tline" data-i="' + i + '"><div class="tl"><b>' + esc(a.name) + '</b><span>' + esc(a.location||"") + (a.location?" · ":"") + (tempLimits(a) || "no limit set") + (done ? ' · <span class="okpill">' + (done.ok?"done ":"out ") + done.value_c + '°C</span>' : '') + '</span></div><input type="number" step="0.1" inputmode="decimal" placeholder="°C"></div>' +
+        '<div class="fix hidden" data-fix="' + i + '"><textarea class="cmtbox" placeholder="Out of range: what did you do about it? (required)"></textarea></div>';
+    }
+    if(mar.length) html += '<h2 class="cat">Kitchen</h2>';
+    kit.forEach(function(a){ html += line(a); });
+    if(!kit.length) html += '<div class="empty" style="padding:10px">No kitchen fridges or freezers are set up yet.</div>';
+    if(mar.length){
+      html += '<h2 class="cat">Marquee</h2>';
+      if(marNA) html += '<div class="help">Marked as not in use today by ' + esc(marNA.marked_by||"someone") + '. <button type="button" class="cmtlink" id="marUndo">Undo</button></div>';
+      else if(marDue){ mar.forEach(function(a){ html += line(a); }); html += '<button type="button" class="btn out" id="marNA" style="margin-top:12px">Marquee fridges not in use today: mark N/A</button>'; }
+      else html += '<div class="help">The Marquee fridges are only checked the day before, the day of and the day after a Marquee function, and none is booked. <button type="button" class="cmtlink" id="marShow">Show them anyway</button></div>';
+    }
+    html += '</div>';
   } else if(kind==="delivery"){
     html += '<div class="fld"><label>Supplier or item</label><input id="tfItem" type="text" placeholder="e.g. Brakes chilled order"></div>' +
       '<div class="fld"><label>Type of delivery</label><select id="tfType"><option value="chilled">Chilled (8°C or below)</option><option value="frozen">Frozen (-15°C or below)</option><option value="other">Other (no limit)</option></select></div>' +
@@ -634,6 +711,12 @@ function openTempForm(kind){
   $("tempBody").innerHTML = html;
   $("tfSave") && ($("tfSave").onclick = function(){ saveTemps(kind); });
   if(kind==="fridge_freezer"){
+    if($("marNA")) $("marNA").onclick = function(){
+      if(!confirm("Mark the Marquee fridges and freezers as not in use today?")) return;
+      sb("temp_area_na", { method:"POST", prefer:"return=minimal", body:[{ day: ymdOf(new Date()), area:"Marquee", marked_by:S.name }] }).then(function(){ toast("Marquee fridges marked N/A for today"); openTemps(); }).catch(function(e){ toast("Could not save: " + e.message); });
+    };
+    if($("marUndo")) $("marUndo").onclick = function(){ sb("temp_area_na?day=eq." + ymdOf(new Date()) + "&area=eq.Marquee", { method:"DELETE", prefer:"return=minimal" }).then(function(){ openTemps(); }).catch(function(e){ toast("Could not undo: " + e.message); }); };
+    if($("marShow")) $("marShow").onclick = function(){ TP.showMarquee = true; openTempForm("fridge_freezer"); };
     Array.prototype.forEach.call(document.querySelectorAll("#tempBody .tline"), function(row){
       var i = +row.getAttribute("data-i"), a = TP.list[i], inp = row.querySelector("input"), fix = document.querySelector('[data-fix="' + i + '"]');
       inp.addEventListener("input", function(){
@@ -701,7 +784,7 @@ function saveTemps(kind){
     openTemps();
   }).catch(function(e){ btn.disabled = false; btn.textContent = "Save"; toast("Save failed: " + e.message); });
 }
-$("tempBack").onclick = function(){ if(TP.mode){ drawTempMenu(); } else { show("home"); } };
+$("tempBack").onclick = function(){ if(TP.mode){ drawTempMenu(); } else if(LB_RET==="fill"){ LB_RET=""; show("fill"); lbRefreshItems(); } else { show("home"); } };
 
 /* ---------------- policies to read ---------------- */
 var PO = { list: [], acks: [] };
@@ -814,6 +897,8 @@ function submitAccident(){
   }, "image/png");
 }
 $("accBack").onclick = function(){ if(confirm("Discard this report?")) show("home"); };
+
+lbHookButtons();
 
 /* ---------------- boot ---------------- */
 if(ls("checksUnlocked")==="1") afterGate(); else { show("gate"); }
