@@ -4,11 +4,12 @@
 "use strict";
 const RV = { preset:"next7", dept:"all", data:null, sel:"", busy:false, err:"", shut:{} };
 try { const p = localStorage.getItem("rota_review_preset"); if (p) RV.preset = p; } catch(e){}
-const RV_PRESETS = [["next7", "Next 7 days"], ["next14", "Next 14 days"], ["last7", "Last 7 days"], ["thisweek", "This week"], ["nextweek", "Next week"], ["lastweek", "Last week"]];
+const RV_PRESETS = [["next7", "Next 7 days"], ["next14", "Next 14 days"], ["next28", "Next 4 weeks"], ["last7", "Last 7 days"], ["thisweek", "This week"], ["nextweek", "Next week"], ["lastweek", "Last week"]];
 function rvRange(preset){
   const t = today(), wd = (new Date(t + "T12:00:00Z").getUTCDay() + 6) % 7, mon = addDays(t, -wd);
   switch (preset || RV.preset) {
     case "next14": return [t, addDays(t, 13)];
+    case "next28": return [t, addDays(t, 27)];
     case "last7": return [addDays(t, -7), addDays(t, -1)];
     case "thisweek": return [mon, addDays(mon, 6)];
     case "nextweek": return [addDays(mon, 7), addDays(mon, 13)];
