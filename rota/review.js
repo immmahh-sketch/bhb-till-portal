@@ -2,19 +2,22 @@
    dinner covers, afternoon teas, events) next to the Planday rota by department, with the hours per cover / per room worked out and the days
    that look heavy or light marked. Uses the page's own S, call(), esc(), $, today(), addDays(), fmt() and toast(). */
 "use strict";
-const RV = { preset:"next7", dept:"all", data:null, sel:"", busy:false, err:"", shut:{} };
+const RV = { preset:"w0", dept:"all", data:null, sel:"", busy:false, err:"", shut:{} };
 try { const p = localStorage.getItem("rota_review_preset"); if (p) RV.preset = p; } catch(e){}
-const RV_PRESETS = [["next7", "Next 7 days"], ["next14", "Next 14 days"], ["next28", "Next 4 weeks"], ["last7", "Last 7 days"], ["thisweek", "This week"], ["nextweek", "Next week"], ["lastweek", "Last week"]];
+/* week by week: w0 = this week (Mon-Sun), w1 = next week ... up to 12 weeks ahead, w-1 / w-2 = the weeks just gone */
+const rvWeekLabel = o => o === 0 ? "This week" : o === 1 ? "Next week" : o === -1 ? "Last week" : o > 1 ? "In " + o + " weeks" : (-o) + " weeks ago";
+const RV_PRESETS = [["next7", "Next 7 days"], ["next14", "Next 14 days"], ["last7", "Last 7 days"]]
+  .concat(Array.from({ length: 15 }, (_, i) => { const o = i - 2; return ["w" + o, rvWeekLabel(o)]; }));
+const rvOld = { thisweek:"w0", nextweek:"w1", lastweek:"w-1" };
+if (rvOld[RV.preset]) RV.preset = rvOld[RV.preset];
+if (!RV_PRESETS.some(p => p[0] === RV.preset)) RV.preset = "w0";
 function rvRange(preset){
   const t = today(), wd = (new Date(t + "T12:00:00Z").getUTCDay() + 6) % 7, mon = addDays(t, -wd);
   switch (preset || RV.preset) {
     case "next14": return [t, addDays(t, 13)];
-    case "next28": return [t, addDays(t, 27)];
     case "last7": return [addDays(t, -7), addDays(t, -1)];
-    case "thisweek": return [mon, addDays(mon, 6)];
-    case "nextweek": return [addDays(mon, 7), addDays(mon, 13)];
-    case "lastweek": return [addDays(mon, -7), addDays(mon, -1)];
-    default: return [t, addDays(t, 6)];
+    case "next7": return [t, addDays(t, 6)];
+    default: { const k = String(preset || RV.preset), o = /^w-?\d+$/.test(k) ? parseInt(k.slice(1), 10) : 0; return [addDays(mon, o * 7), addDays(mon, o * 7 + 6)]; }
   }
 }
 /* "Mon 9 – Sun 15 Nov" (or "Mon 26 Oct – Sun 1 Nov" across a month end) */
@@ -178,7 +181,7 @@ function rvPaint(){
   const depts = D ? D.departments : [];
   if (D && RV.dept !== "all" && !depts.includes(RV.dept)) RV.dept = "all";
   const bar = `<div class="pagehead"><h2>Rota review</h2><span class="hint">The rota from Planday next to what the house needs each day</span></div>
-    <div class="rv-bar"><div class="f"><label for="rv_preset">Show</label><select id="rv_preset">${RV_PRESETS.map(([k, l]) => `<option value="${k}"${k === RV.preset ? " selected" : ""}>${esc(rvPresetLabel(k, l))}</option>`).join("")}</select></div>
+    <div class="rv-bar"><div class="f"><label for="rv_preset">Show</label><div style="display:flex; gap:6px; align-items:center"><button class="btn small ghost" id="rv_wprev" title="Previous week" aria-label="Previous week">&lsaquo;</button><select id="rv_preset">${RV_PRESETS.map(([k, l]) => `<option value="${k}"${k === RV.preset ? " selected" : ""}>${esc(rvPresetLabel(k, l))}</option>`).join("")}</select><button class="btn small ghost" id="rv_wnext" title="Next week" aria-label="Next week">&rsaquo;</button></div></div>
       ${D ? `<div class="f"><label for="rv_dept">Department</label><select id="rv_dept"><option value="all"${RV.dept === "all" ? " selected" : ""}>All departments</option>${depts.map(n => `<option value="${esc(n)}"${RV.dept === n ? " selected" : ""}>${esc(deptLabel(n))}</option>`).join("")}</select></div>` : ""}
       <div class="f"><label>&nbsp;</label><button class="btn small ghost" id="rv_fold">${["need", "usual", "rota", "cost", "check", "flags", "day"].every(k => RV.shut[k]) ? "Open all sections" : "Fold all sections"}</button></div>
       <div class="f"><label>&nbsp;</label><button class="btn small" id="rv_refresh"${RV.busy ? " disabled" : ""}>${RV.busy ? "Loading…" : "Refresh from Planday"}</button></div></div>`;
@@ -271,6 +274,8 @@ function rvDetail(d){
 }
 function wire(){
   const p = $("#rv_preset"); if (p) p.onchange = () => { RV.preset = p.value; try { localStorage.setItem("rota_review_preset", RV.preset); } catch(e){} RV.data = null; RV.sel = ""; viewReview(); };
+  const wk = d => { const m = /^w(-?\d+)$/.exec(RV.preset), o = m ? parseInt(m[1], 10) : (RV.preset === "last7" ? -1 : 0), n = Math.max(-2, Math.min(12, o + d)); RV.preset = "w" + n; try { localStorage.setItem("rota_review_preset", RV.preset); } catch(e){} RV.data = null; RV.sel = ""; viewReview(); };
+  const wpv = $("#rv_wprev"), wnx = $("#rv_wnext"); if (wpv) wpv.onclick = () => wk(-1); if (wnx) wnx.onclick = () => wk(1);
   const dp = $("#rv_dept"); if (dp) dp.onchange = () => { RV.dept = dp.value; rvPaint(); const x = $("#rv_dept"); if (x) x.focus(); };
   const dp2 = $("#rv_dept2"); if (dp2) dp2.onchange = () => { RV.dept = dp2.value; rvPaint(); const x = $("#rv_dept2"); if (x) x.focus(); };
   // change the day from the day card itself, staying where you are on the page
