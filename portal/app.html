@@ -522,7 +522,7 @@ body.hkmode #app{padding-bottom:40px}
       <div class="gatemsg" id="gvIntro" style="color:var(--ink);margin:0 0 12px"></div>
       <div id="gvTabs" style="display:flex;gap:6px;margin:0 0 14px"></div>
       <div id="gv_pk" hidden>
-        <div class="gatemsg" style="color:var(--ink);margin:0 0 10px">Use your fingerprint, face, Windows Hello or screen lock. If your phone shows a QR code, close it and choose another way.</div>
+        <div class="gatemsg" style="color:var(--ink);margin:0 0 10px">Use your fingerprint, face, Windows Hello or screen lock. If your phone shows a QR code, close it and choose Email code: you can create a passkey on this phone once you're in.</div>
         <button id="gvPkBtn" type="button">Use passkey</button>
       </div>
       <div id="gv_totp" hidden>
@@ -739,6 +739,18 @@ body.hkmode #app{padding-bottom:40px}
 <div class="welcome-veil" id="noticePop" role="dialog" aria-modal="true" aria-labelledby="npTitle" hidden>
   <div class="welcome-card" id="noticePopCard"></div>
 </div>
+<!-- Offered after signing in on a phone or computer that has no passkey of its own yet. -->
+<div class="welcome-veil" id="pkOffer" role="dialog" aria-modal="true" aria-labelledby="pkoTitle" hidden>
+  <div class="welcome-card">
+    <div class="welcome-top"><div class="eyebrow">Your account</div><h2 id="pkoTitle">Create a passkey on this device</h2></div>
+    <div class="welcome-body">
+      <p>A passkey lets you confirm it's you with your fingerprint, face or screen lock instead of waiting for an emailed code each time you sign in.</p>
+      <p>Tap <strong>Create passkey</strong>, then use your fingerprint, face or screen lock when the phone asks.</p>
+      <div class="gateerr" id="pkoErr"></div>
+    </div>
+    <div class="welcome-foot"><button type="button" id="pkoNo" style="background:#fff;color:var(--sage);border:1px solid var(--sage)">Not now</button> <button type="button" id="pkoYes">Create passkey</button></div>
+  </div>
+</div>
 <script>
 /* ==================================================================
    Staff Portal — one login for every in-house app.
@@ -861,7 +873,34 @@ function completeSignIn(d){
   S.secOn = d.idle_minutes !== undefined;                 // the server knows about passkeys; an older server does not send this
   startIdle(d.idle_minutes);
   enterApp();
+  setTimeout(offerPasskey, 1500);
 }
+/* A device that has no passkey of its own (nothing remembered for this person in this browser) is offered one straight after a fresh sign-in.
+   "Not now" asks again after a week. The same thing is always available under Security & passkeys. */
+const PKO_LS = "bhb_pkoffer_v1";
+function pkoEmail(){ return String((S.user && S.user.email) || SEC.email || "").toLowerCase(); }
+function offerPasskey(){
+  const em = pkoEmail();
+  if(!S.token || !em || !S.secOn || S.hk || framed || !pkOK() || pkCredGet(em)) return;
+  try{ const m = JSON.parse(localStorage.getItem(PKO_LS) || "{}") || {}; if(m[em] > Date.now()) return; }catch(e){}
+  $("#pkoErr").textContent = ""; $("#pkoYes").disabled = false;
+  $("#pkOffer").hidden = false;
+}
+$("#pkoNo").addEventListener("click", ()=>{
+  try{ const m = JSON.parse(localStorage.getItem(PKO_LS) || "{}") || {}; m[pkoEmail()] = Date.now() + 7 * 86400000; localStorage.setItem(PKO_LS, JSON.stringify(m)); }catch(e){}
+  $("#pkOffer").hidden = true;
+});
+$("#pkoYes").addEventListener("click", async ()=>{
+  $("#pkoErr").textContent = ""; $("#pkoYes").disabled = true;
+  try{
+    const o = await api("passkey_add_options");
+    const resp = await createPasskey(o.options);
+    await api("passkey_add_verify", { challenge_id: o.challenge_id, response: resp, label: deviceLabel() });
+    pkCredSet(pkoEmail(), resp.id);
+    $("#pkOffer").hidden = true;
+    toast("Passkey created. Next time you can use it to sign in.");
+  }catch(e){ $("#pkoErr").textContent = pkErr(e); $("#pkoYes").disabled = false; }
+});
 function handleLoginReply(d){
   if(d.token){ finishSignIn(d); return; }
   if(d.step === "change_password"){ $("#gcMsg").textContent = d.reason || "Please choose a new password."; $("#gcErr").textContent = ""; $("#gcPw").value = ""; $("#gcPw2").value = ""; gateMode("change"); return; }
@@ -1002,20 +1041,24 @@ function setupVerify(d){
   SEC.methods = { pk: !!m.passkey && pkOK() && !!SEC.opts, totp: !!m.totp, email: m.email !== false };
   const avail = Object.keys(GV_LABELS).filter(k => SEC.methods[k]);
   $("#gvTabs").innerHTML = avail.length > 1 ? avail.map(k => `<button type="button" class="gvtab" data-m="${k}">${GV_LABELS[k]}</button>`).join("") : "";
-  $$("#gvTabs .gvtab").forEach(b => b.addEventListener("click", () => gvShow(b.dataset.m)));
+  $$("#gvTabs .gvtab").forEach(b => b.addEventListener("click", () => { try{ localStorage.setItem("bhb_2fa_pref", b.dataset.m); }catch(e){} gvShow(b.dataset.m); }));
   $("#gvIntro").textContent = avail.length > 1 ? "Choose how you want to confirm it's you." : "";
   $("#gvRemember").checked = false;
-  $("#gvEmailText").textContent = `We'll email a 6-digit code to ${SEC.hint}.`;
+  /* A passkey this person made on another device (a work PC, say) is no use on a phone that has none: asking for it only brings up a QR code.
+     So the passkey is tried first only on a device that has used one; anywhere else the emailed code comes first, and a passkey can be created on this device once they are in. */
+  const hasHere = !!pkCredGet(SEC.email), offerNew = pkOK() && !framed && !hasHere;
+  $("#gvEmailText").textContent = `We'll email a 6-digit code to ${SEC.hint}.` + (offerNew ? " Once you're in, you can create a passkey on this device so you won't need a code next time." : "");
   $("#gvEmailSendRow").hidden = false; $("#gvEmailCodeRow").hidden = true; $("#gvEmailCode").value = ""; $("#gvTotpCode").value = "";
   let last = ""; try{ last = localStorage.getItem("bhb_2fa_pref") || ""; }catch(e){}
+  let first = avail.includes(last) ? last : avail[0];
+  if(first === "pk" && !hasHere){ const alt = avail.find(k => k !== "pk"); if(alt) first = alt; }
   gateMode("verify");
-  gvShow(avail.includes(last) ? last : avail[0]);
+  gvShow(first);
 }
 function gvShow(m){
   SEC.method = m; $("#gvErr").textContent = ""; $("#gvMsg").textContent = "";
   for(const k of ["pk", "totp", "email"]) $("#gv_" + k).hidden = k !== m;
   $$("#gvTabs .gvtab").forEach(b => b.classList.toggle("on", b.dataset.m === m));
-  try{ localStorage.setItem("bhb_2fa_pref", m); }catch(e){}
   if(m === "pk") runPasskey(); else if(m === "totp") $("#gvTotpCode").focus();
 }
 $("#gvPkBtn").addEventListener("click", runPasskey);
@@ -1124,7 +1167,7 @@ function sessionEnded(msg){
   stopIdle(); clearInterval(S.hkT); S.hk = null; document.body.classList.remove("hkmode");
   try{ localStorage.removeItem(LS_TOKEN); }catch(e){}
   S.token = ""; S.user = null; S.portals = []; S.groups = []; S.layout = null; S.editing = false; S.serverLayout = undefined;
-  $("#secPop").hidden = true;
+  $("#secPop").hidden = true; $("#pkOffer").hidden = true;
   closeViewer();
   $("#gpw").value = ""; gateMode("login");
   openGate(msg);
@@ -1187,7 +1230,7 @@ function signOut(){
   stopIdle(); clearInterval(S.hkT); S.hk = null; document.body.classList.remove("hkmode");
   try{ localStorage.removeItem(LS_TOKEN); }catch(e){}
   S.token = ""; S.user = null; S.portals = []; S.groups = []; S.layout = null; S.editing = false; S.serverLayout = undefined;
-  $("#secPop").hidden = true;
+  $("#secPop").hidden = true; $("#pkOffer").hidden = true;
   closeViewer();
   gateMode("login"); $("#gpw").value = "";
   openGate();
@@ -1207,7 +1250,7 @@ async function openSecurity(){
     <h3 style="font-size:16px;margin:0 0 6px">Passkeys</h3>
     <p style="font-size:13px;color:var(--sage-70);margin:0 0 10px">A passkey is your fingerprint, face or screen lock on a phone or computer. It is one way to confirm it's you after your password.</p>
     ${list.length ? list.map(k => `<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--mist)"><div style="flex:1"><b>${esc(k.label || "Passkey")}</b><div style="font-size:12px;color:var(--sage-70)">Added ${when(k.created_at)} · last used ${when(k.last_used_at)}</div></div><button class="btn ghost secRm" data-id="${k.id}" style="padding:5px 10px;font-size:12px">Remove</button></div>`).join("") : `<p style="font-size:13px">No passkeys yet.</p>`}
-    <div style="margin:10px 0 18px">${pkOK() ? `<button class="btn" id="secAdd">Add a passkey on this device</button>` : `<span style="font-size:13px;color:var(--sage-70)">This device can't make passkeys.</span>`}</div>
+    <div style="margin:10px 0 18px">${pkOK() ? `<button class="btn" id="secAdd">Create a passkey on this device</button>` : `<span style="font-size:13px;color:var(--sage-70)">This device can't make passkeys.</span>`}</div>
     <h3 style="font-size:16px;margin:0 0 6px">Authenticator app</h3>
     <p style="font-size:13px;color:var(--sage-70);margin:0 0 10px">An app on your phone (Microsoft Authenticator, Google Authenticator, Authy, 1Password) that shows a new 6-digit code every 30 seconds. You can use it instead of a passkey or an emailed code when you sign in.</p>
     <div style="margin:10px 0 6px">${ts.enabled ? `<span style="font-size:13px">Set up on your account.</span> <button class="btn" id="secTotpRm" style="margin-left:8px">Remove</button>` : `<button class="btn" id="secTotpAdd">Set up an authenticator app</button>`}</div>
@@ -3216,6 +3259,9 @@ function renderInstallScreen(){
         <li>Tap <strong>Add</strong> in the top corner</li>
       </ol>`;
   } else if (p === "android") {
+    if (/SamsungBrowser|; wv\)/i.test(navigator.userAgent || "")) {
+      h += `<div class="notice" style="margin-bottom:10px">You're not in Chrome. Open this page in <strong>Chrome</strong> for this step: an icon added from another browser or from inside another app can fail to install.</div>`;
+    }
     if (deferredInstall) {
       h += `<p>One tap and it's done.</p>
         <button onclick="installNow()">Add to home screen</button>
