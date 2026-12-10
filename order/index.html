@@ -544,7 +544,7 @@ function isCamper(){ return S.channel === "camper"; }
 // Drinks pre-order (Christmas Day and the party nights): the link in the pre-order email, ?preorder=<booking token>. Drinks only, with a Drinks Packages group that only this channel shows,
 // no tray or service charge, paid through SumUp as usual, logged against the booking, and never printed for the kitchen or bar.
 function isPreorder(){ return S.channel === "preorder"; }
-var PREORDER_GROUPS = ["Drinks Packages","Soft & Alcohol Free (pre-order)"];
+var PREORDER_GROUPS = ["Drinks Packages"];   // then the normal groups ("Soft drinks" also holds the pre-order only soft and alcohol free drinks)
 // Stevie D: the ticket already includes drinks, so the pre-order is just "Add arrival shots" (group "Arrival shots", only shown there)
 function isPartyNight(){ return isPreorder() && !!(S.preorder && S.preorder.ctx && S.preorder.ctx.party); }
 function isShotsOnly(){ return isPreorder() && !!(S.preorder && S.preorder.ctx && S.preorder.ctx.shots); }
@@ -667,7 +667,13 @@ async function loadMenu(){
     var rows = await sb("roomservice_menu_items?select=*&menu_scope=eq."+scope+"&"+field+"=eq.true&order=sort_order.asc");
     var sunday = isSundayNow();
     S.menu = (rows || []).filter(function(m){
-      if(isPreorder()) return m.menu_section === "Drinks" && m.drink_group !== "Hot beverages";   // hot drinks are not pre-ordered
+      if(isPreorder()){
+        if(m.menu_section !== "Drinks" || m.drink_group === "Hot beverages") return false;   // hot drinks are not pre-ordered
+        // ONE soft drinks category: the pre-order only soft / alcohol free list is filed under "Soft drinks" with the usual soft drinks. The normal Fruit Shoot is hidden because the pre-order only one has the flavour choice.
+        if(m.drink_group === "Soft & Alcohol Free (pre-order)") m.drink_group = "Soft drinks";
+        if(!m.preorder_only && m.name === "Fruit Shoot") return false;
+        return true;
+      }
       if(m.preorder_only) return false;
       return !m.sunday_only || sunday;
     });
