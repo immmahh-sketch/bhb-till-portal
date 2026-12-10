@@ -703,6 +703,7 @@ async function showCreate(v) {
   v.innerHTML = '<div class="pagehead"><h2>Create a voucher</h2></div><p class="muted">Loading…</p>';
   try { var d = await api("admin.products"); CR.products = d.products; CR.set = d.settings; } catch (e) { v.innerHTML = '<div class="card"><b>' + esc(e.message) + "</b></div>"; return; }
   CR.photo = { path: "../black-friday/img/gift.jpg", data: "" }; CR.group = "ours"; CR.cur = null;
+  ihStopPoll(); IHPAY = null;
   try { if (!CR.gallery) { var gr = await fetch("../gallery/manifest.json"); CR.gallery = (await gr.json()).categories || []; } } catch (e) { CR.gallery = []; }
   api("admin.print_info").then(function (i) { CR.agent = i; }).catch(function () {});
   var prods = CR.products.filter(function (p) { return !p.code_pool; });
@@ -720,9 +721,9 @@ async function showCreate(v) {
       '<div class="f" id="ihshowwrap" style="align-self:end"><label class="chk" style="margin:0 0 6px"><input type="checkbox" id="ihshow"> Show the value on the voucher</label></div></div></div>' +
     '<div class="card"><h3>2. What does it cost?</h3><div class="grid g2"><div class="f"><label for="ihprice">Price paid (£)</label><input id="ihprice" type="number" min="0" max="5000" step="0.01" inputmode="decimal" value="0"></div>' +
       '<div class="f" style="align-self:end"><div class="ihsec"><span class="pill ok" id="ihfree">Free of charge (complimentary)</span></div></div></div>' +
-      '<div class="grid g2 hide" id="ihpaid" style="margin-top:8px"><div class="f"><label for="ihpm">How was it paid for?</label><select id="ihpm"><option value="card_machine">Card reader (SumUp)</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></div>' +
-      '<div class="f"><label for="ihpr">Reference, or how (optional, needed for Other)</label><input id="ihpr" maxlength="60" autocomplete="off"></div></div>' +
-      '<p class="small muted" style="margin:8px 0 0">Leave it at £0 for a prize, compensation or a gift. If you enter a price, take that payment first (card reader, cash or transfer); this records it.</p></div>' +
+      '<div class="grid g2 hide" id="ihpaid" style="margin-top:8px"><div class="f"><label for="ihpm">How was it paid for?</label><select id="ihpm"><option value="card_machine">Card reader (SumUp)</option><option value="link">Card on their phone (QR)</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></div>' +
+      '<div class="f" id="ihprwrap"><label for="ihpr">Reference, or how (optional, needed for Other)</label><input id="ihpr" maxlength="60" autocomplete="off"></div></div>' +
+      '<p class="small muted" id="ihpaynote" style="margin:8px 0 0">Leave it at £0 for a prize, compensation or a gift. If you enter a price, take that payment first (card reader, cash or transfer); this records it. Or choose <b>Card on their phone</b>: you press the button at the bottom, show them a QR code, and the voucher is made when they have paid.</p></div>' +
     '<div class="card"><h3>3. Why is it being made?</h3><p class="small muted" style="margin:0 0 10px">Kept for the records, never printed on the voucher. The GM and stay@ are emailed when one is made.</p><div class="grid g2"><div class="f"><label for="ihreason">Reason</label><select id="ihreason">' +
       IH_REASONS.map(function (r) { return '<option value="' + r[0] + '">' + r[1] + "</option>"; }).join("") + '</select></div><div class="f"><label for="ihnote">Note: who and why</label><input id="ihnote" maxlength="300" placeholder="e.g. Quiz night winner 4 Dec, Table 12 complaint"></div></div></div>' +
     '<div class="card"><h3>4. Who is it for?</h3><div class="grid g2"><div class="f"><label for="ihfor">For (printed on the voucher)</label><input id="ihfor" maxlength="80" placeholder="e.g. Sam Smith"></div>' +
@@ -738,7 +739,7 @@ async function showCreate(v) {
       '<div class="f" style="margin-top:10px"><label for="ihhow">On the back: how to use it</label><textarea id="ihhow" maxlength="500" style="min-height:70px"></textarea></div>' +
       '<div class="f" style="margin-top:10px"><label for="ihterms">Terms and conditions (one per line)</label><textarea id="ihterms" style="min-height:110px"></textarea></div></div>' +
     '<div class="notice bad hide" id="ihmsgbox"></div>' +
-    '<div class="card"><button class="btn" id="ihgo" type="button">Create voucher</button> <span class="small muted" style="margin-left:8px" id="ihsummary"></span></div></div>' +
+    '<div id="ihpaywrap"></div><div class="card"><button class="btn" id="ihgo" type="button">Create voucher</button> <span class="small muted" style="margin-left:8px" id="ihsummary"></span></div></div>' +
     '<div class="ihprev"><div class="card"><h3>Preview</h3><p class="small muted" style="margin:0 0 8px">Front</p><img class="vprev" id="ihpf" alt="Front of the voucher"><p class="small muted" style="margin:8px 0">Back (the code is added when it is made)</p><img class="vprev" id="ihpb" alt="Back of the voucher"><p class="small muted" id="ihpnote" style="margin:8px 0 0"></p></div></div></div>';
   $("#ihterms").value = ihTerms("money"); ihChips(); ihPics(); ihSync(); ihPreview();
 }
@@ -750,6 +751,8 @@ function ihSync() {
   $("#ihshowwrap").classList.toggle("hide", kind === "money");
   $("#ihfree").className = "pill " + (price > 0 ? "warn" : "ok"); $("#ihfree").textContent = price > 0 ? "Paid for: " + gbp(price) : "Free of charge (complimentary)";
   $("#ihpaid").classList.toggle("hide", !(price > 0));
+  var link = price > 0 && ihVal("ihpm") === "link"; $("#ihprwrap").classList.toggle("hide", link);
+  if (!IHPAY) { var go = $("#ihgo"); if (go) go.textContent = link ? "Take payment by card (show QR code)" : "Create voucher"; }
   document.querySelectorAll("[data-ihkind]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.ihkind === kind)); });
 }
 function ihChips() {
@@ -814,7 +817,12 @@ document.addEventListener("click", function (e) {
   var g = e.target.closest("[data-ihgroup]"); if (g) { CR.group = g.dataset.ihgroup; ihChips(); ihPics(); return; }
   var p = e.target.closest("[data-ihpic]"); if (p) { CR.photo = { path: p.dataset.ihpic, data: "" }; ihPics(); ihPreview(); return; }
   if (e.target.id === "ihgo") ihCreate(e.target);
+  if (e.target.id === "ihpaycancel") ihPayCancel();
 });
+async function ihPayCancel() {
+  if (!IHPAY || !confirm("Cancel this card payment? If the customer has not paid, nothing is charged.")) return;
+  try { await api("admin.pay_cancel", { order_id: IHPAY.order_id }); ihPayClose(); ihMsg(""); } catch (err) { var m = $("#ihpaymsg"); if (m) { m.textContent = err.message; m.classList.remove("hide"); } }
+}
 document.addEventListener("input", function (e) {
   if (S.tab !== "create" || !e.target.closest || !e.target.closest("#ihform")) return;
   if (e.target.id === "ihprice" || e.target.id === "ihvalue") ihSync();
@@ -828,19 +836,64 @@ document.addEventListener("change", async function (e) {
   }
   if (e.target.id === "ihprice" || e.target.id === "ihpm") ihSync();
 });
+function ihPayload(f) {
+  return { kind: f.kind, title: f.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, price: Number(f.price || 0), pay_method: f.pay_method, pay_ref: f.pay_ref, reason: f.reason, reason_note: f.reason_note,
+    for_name: f.for_name, from_name: f.from_name, email: f.email, lead: f.lead, how: f.how, conditions: f.conditions, message: f.message, expires_on: f.expires_on, fy: f.fy, photo: CR.photo.data ? { data: CR.photo.data } : { path: CR.photo.path } };
+}
+function ihCurOf(f, v, price) {
+  return { id: v.id, code: v.code, title: v.title, expires_on: v.expires_on, price: price, email: f.email, message: f.message, fresh: true, photo: { path: CR.photo.path, data: CR.photo.data },
+    custom: { kind: f.kind, title: v.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, for: f.for_name, from: f.from_name || "Black Horse Beamish", lead: f.lead, how: f.how, conditions: f.conditions, fy: f.fy, reason: f.reason, reason_note: f.reason_note } };
+}
 async function ihCreate(btn) {
   var f = ihForm(), bad = ihError(f); ihMsg(bad); if (bad) return;
-  var who = f.for_name || "the voucher", what = (f.kind === "money" ? gbp(f.value) + " voucher" : f.title);
-  if (!confirm("Make " + (Number(f.price) > 0 ? "this voucher, taking " + gbp(f.price) : "this voucher free of charge") + "?\n\n" + what + (f.for_name ? " for " + f.for_name : "") + "\nValid until " + day(f.expires_on) + "\nReason: " + (IH_REASONS.filter(function (r) { return r[0] === f.reason; })[0] || [0, ""])[1] + "\n\nThe GM and stay@ will be emailed.")) return;
+  var paying = Number(f.price) > 0 && f.pay_method === "link";
+  var what = (f.kind === "money" ? gbp(f.value) + " voucher" : f.title);
+  if (!confirm((paying ? "Take " + gbp(f.price) + " by card for this voucher?\nA QR code is shown for the customer to scan and pay on their phone. The voucher is only made once the payment has gone through.\n\n" : "Make " + (Number(f.price) > 0 ? "this voucher, taking " + gbp(f.price) : "this voucher free of charge") + "?\n\n") + what + (f.for_name ? " for " + f.for_name : "") + "\nValid until " + day(f.expires_on) + "\nReason: " + (IH_REASONS.filter(function (r) { return r[0] === f.reason; })[0] || [0, ""])[1] + "\n\nThe GM and stay@ will be emailed" + (paying ? " when it is paid." : "."))) return;
+  if (paying) return ihPayStart(f, btn);
   btn.disabled = true; btn.textContent = "Making the voucher…";
   try {
-    var r = await api("admin.create_voucher", { kind: f.kind, title: f.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, price: Number(f.price || 0), pay_method: f.pay_method, pay_ref: f.pay_ref, reason: f.reason, reason_note: f.reason_note,
-      for_name: f.for_name, from_name: f.from_name, email: f.email, lead: f.lead, how: f.how, conditions: f.conditions, message: f.message, expires_on: f.expires_on, fy: f.fy, photo: CR.photo.data ? { data: CR.photo.data } : { path: CR.photo.path } });
-    var cur = { id: r.voucher.id, code: r.voucher.code, title: r.voucher.title, expires_on: r.voucher.expires_on, price: r.voucher.price, email: f.email, message: f.message, fresh: true, photo: { path: CR.photo.path, data: CR.photo.data },
-      custom: { kind: f.kind, title: r.voucher.title, subtitle: f.subtitle, value: Number(f.value || 0), show_value: f.show_value, for: f.for_name, from: f.from_name || "Black Horse Beamish", lead: f.lead, how: f.how, conditions: f.conditions, fy: f.fy, reason: f.reason, reason_note: f.reason_note } };
+    var r = await api("admin.create_voucher", ihPayload(f));
+    var cur = ihCurOf(f, r.voucher, r.voucher.price);
     await ihShow(cur);
     if (f.send && f.email) ihEmail(cur, f.email, f.message);
   } catch (err) { btn.disabled = false; btn.textContent = "Create voucher"; ihMsg(err.message); }
+}
+/* paying for an in-house voucher by SumUp card link: the form is locked, a QR code is shown, the voucher is made when SumUp says it is paid */
+var IHPAY = null, IHPOLL = null;
+function ihStopPoll() { if (IHPOLL) { clearInterval(IHPOLL); IHPOLL = null; } }
+function ihLock(on) { var fm = $("#ihform"); if (!fm) return; fm.querySelectorAll("input,select,textarea,button").forEach(function (x) { if (!x.closest("#ihpaywrap")) x.disabled = on; }); }
+function ihPayClose() { ihStopPoll(); IHPAY = null; var w = $("#ihpaywrap"); if (w) w.innerHTML = ""; ihLock(false); ihSync(); var go = $("#ihgo"); if (go) go.disabled = false; }
+async function ihPayStart(f, btn) {
+  btn.disabled = true; btn.textContent = "Starting the card payment…";
+  try {
+    var r = await api("admin.create_pay_start", ihPayload(f));
+    IHPAY = { order_id: r.order_id, url: r.url, amount: r.amount, f: f, photo: { path: CR.photo.path, data: CR.photo.data } };
+    ihLock(true); btn.textContent = "Waiting for the payment…";
+    $("#ihpaywrap").innerHTML = '<div class="card" id="ihpaypanel"><h3>Take the payment</h3><div class="qrbox"><div id="payqr" aria-label="Payment QR code"></div><div style="flex:1 1 260px"><div class="big">' + gbp(r.amount) + '</div><p style="margin:6px 0">Ask the customer to scan this with their phone camera and pay by card. This page updates by itself when they have paid, and the voucher is made then.</p><p class="small" style="margin:0 0 8px"><b id="ihpaystate">Waiting for the payment…</b></p>' +
+      '<p class="small muted" style="margin:0 0 10px;word-break:break-all">Or send them this link: <a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.url) + '</a></p><button class="btn ghost sm" id="ihpaycancel" type="button">Cancel this payment</button>' +
+      '<p class="small muted" style="margin:10px 0 0">If you leave this page, a payment that comes in later still makes the voucher (it appears on the Vouchers tab, and the GM and stay@ are emailed). Use <b>Artwork and email</b> there to send it to the customer.</p></div></div><div class="notice bad hide" id="ihpaymsg" style="margin-top:12px"></div></div>';
+    showQr(r.url).catch(function (e) { var m = $("#ihpaymsg"); if (m) { m.textContent = e.message; m.classList.remove("hide"); } });
+    $("#ihpaypanel").scrollIntoView({ behavior: "smooth", block: "center" });
+    ihStartPoll();
+  } catch (err) { btn.disabled = false; btn.textContent = "Take payment by card (show QR code)"; ihMsg(err.message); }
+}
+function ihStartPoll() {
+  ihStopPoll(); var n = 0;
+  IHPOLL = setInterval(async function () {
+    if (!IHPAY || S.tab !== "create" || !$("#ihpaypanel")) return ihStopPoll(); n++;
+    try {
+      var r = await api("admin.pay_status", { order_id: IHPAY.order_id });
+      if (r.status === "paid" && r.vouchers && r.vouchers.length) {
+        ihStopPoll(); var p = IHPAY; IHPAY = null;
+        var cur = ihCurOf(p.f, r.vouchers[0], p.amount); cur.photo = p.photo;
+        await ihShow(cur);
+        if (p.f.send && p.f.email) ihEmail(cur, p.f.email, p.f.message);
+        return;
+      }
+      if (r.status === "failed" || r.status === "expired") { ihPayClose(); ihMsg("That card payment did not go through" + (r.status === "expired" ? " (it timed out)" : "") + ". Nothing has been charged and no voucher was made. Try again, or use another way to pay."); return; }
+      var st = $("#ihpaystate"); if (st) st.textContent = (r.status === "paid" ? "Paid. Making the voucher…" : "Waiting for the payment… (" + n * 3 + " seconds)");
+    } catch (e) { /* try again in three seconds */ }
+  }, 3000);
 }
 function ihCardOf(cur) {
   var c = cur.custom;
