@@ -548,7 +548,7 @@ var PREORDER_GROUPS = ["Drinks Packages","Soft & Alcohol Free (pre-order)"];
 // Stevie D: the ticket already includes drinks, so the pre-order is just "Add arrival shots" (group "Arrival shots", only shown there)
 function isPartyNight(){ return isPreorder() && !!(S.preorder && S.preorder.ctx && S.preorder.ctx.party); }
 function isShotsOnly(){ return isPreorder() && !!(S.preorder && S.preorder.ctx && S.preorder.ctx.shots); }
-var PREORDER_DISCOUNT_PCT = 10; // % off the usual drinks menu when pre-ordered (the packages and the pre-order only list keep their own prices); sumup-create-checkout works out the real figure
+var PREORDER_DISCOUNT_PCT = 10; // % off the usual drinks menu when pre-ordered (the packages and the pre-order only list keep their own prices, except items flagged preorder_discount, the cordials); sumup-create-checkout works out the real figure
 function preorderDiscount(lines){
   if(!isPreorder()) return 0;
   var eligible = lines.reduce(function(s,l){ return s + (l.preorderOnly ? 0 : l.unitPrice*l.qty); }, 0);
@@ -1179,7 +1179,7 @@ function addComboToCart(){
       category: _comboItem.category, station: _comboItem.kitchen_station || null,
       unitPrice: unitPrice, qty: 1, variant: label,
       bundleGroup: _comboItem.bundle_group || null, bundleQty: _comboItem.bundle_qty || null, bundlePrice: _comboItem.bundle_price || null,
-      preorderOnly: !!_comboItem.preorder_only
+      preorderOnly: !!_comboItem.preorder_only && !_comboItem.preorder_discount
     };
   }
   saveCart();
@@ -1287,7 +1287,7 @@ function addToCart(item, variant){
       qty: 1,
       variant: variant ? variant.label : null,
       bundleGroup: item.bundle_group || null, bundleQty: item.bundle_qty || null, bundlePrice: item.bundle_price || null,
-      preorderOnly: !!item.preorder_only,
+      preorderOnly: !!item.preorder_only && !item.preorder_discount,
       shot: item.drink_group === "Arrival shots", basePrice: item.price
     };
   }
