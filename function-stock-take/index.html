@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<script src="/shared/auth.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Function Stock Take - Black Horse Beamish</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&family=Cormorant+Garamond:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sage:#4D604F; --sage-70:#7B887C; --sage-10:#EDEFED; --sage-dark:#3F2F28; --bone:#F8F8F8; --celadon:#CCCDB4; --mist:#E7E7E7; --ink:#262626;
+  --attn:#B08D57; --attn-bg:#F7F0E4; --alert:#8C4A3F; --alert-bg:#F6EAE8; --good:#2F5B31; --good-bg:#EDF2ED;
+  --display:"Orpheus Pro","Cormorant Garamond",Georgia,serif; --body:Raleway,"Helvetica Neue",Arial,sans-serif; --radius:10px;
+  --shadow:0 1px 2px rgba(38,38,38,.06),0 8px 24px rgba(38,38,38,.07);
+}
+*{box-sizing:border-box} html,body{margin:0;padding:0}
+body{font-family:var(--body);color:var(--ink);background:var(--bone);font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:var(--display);font-weight:600;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+em,i{font-style:normal}
+#gate{position:fixed;inset:0;background:var(--sage);z-index:500;display:flex;align-items:center;justify-content:center;padding:24px}
+#gate.off{display:none}
+.gatecard{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);max-width:380px;width:100%;padding:30px 26px;text-align:center}
+.gatecard h1{font-size:28px;color:var(--sage)}
+.gatecard a{display:block;margin-top:16px;padding:13px;border-radius:8px;background:var(--sage);color:#fff;text-decoration:none;font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px}
+header.top{background:var(--sage);color:#fff}
+.topin{max-width:900px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:14px}
+.brand{font-family:var(--display);font-size:24px;line-height:1.05}
+.brand small{display:block;font-family:var(--body);font-size:10px;letter-spacing:.18em;text-transform:uppercase;opacity:.8}
+.who{margin-left:auto;font-size:12px;opacity:.9}
+.shell{max-width:900px;margin:0 auto;padding:14px 16px 90px}
+.btn{border:1px solid var(--sage);background:var(--sage);color:#fff;border-radius:10px;padding:10px 18px;cursor:pointer;font-weight:700;font-size:14px;letter-spacing:.06em;text-transform:uppercase;min-height:46px}
+.btn.ghost{background:#fff;color:var(--sage)} .btn.danger{background:#fff;color:var(--alert);border-color:var(--alert)} .btn.small{min-height:36px;padding:6px 12px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:default}
+.card{background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:16px 18px;margin:0 0 14px}
+.card h3{font-size:24px;color:var(--sage);margin-bottom:6px}
+.muted{color:var(--sage-70)} .small{font-size:13px}
+.banner{border-radius:12px;padding:14px 18px;margin:0 0 14px;font-weight:600;border:1px solid var(--celadon);background:var(--good-bg);color:var(--good)}
+.banner.soon{background:var(--attn-bg);border-color:#E6D3AE;color:#6b5328}
+.banner.overdue,.banner.never{background:var(--alert-bg);border-color:#E3BDB6;color:var(--alert)}
+.banner b{font-family:var(--display);font-size:20px;display:block;margin-bottom:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hist{width:100%;border-collapse:collapse}
+.hist th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--sage-70);text-align:left;padding:6px 8px;border-bottom:1px solid var(--mist)}
+.hist td{padding:12px 8px;border-bottom:1px solid var(--mist);vertical-align:middle}
+.hist tr.go{cursor:pointer} .hist tr.go:hover td{background:var(--sage-10)}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:11px;font-weight:700;letter-spacing:.06em;background:var(--sage-10);color:var(--sage)}
+.pill.sug{background:var(--attn-bg);color:#7a5f36;margin-left:6px;text-transform:uppercase;font-size:10px}
+/* ---- counting ---- */
+.bar{position:sticky;top:0;z-index:20;background:var(--bone);padding:8px 0 10px;border-bottom:1px solid var(--mist);margin:0 0 10px}
+.bar .t{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bar input.title{flex:1 1 220px;min-height:44px;border:1px solid var(--celadon);border-radius:8px;padding:6px 10px;font-family:var(--display);font-size:20px;font-weight:600}
+.bar input[type=date]{min-height:44px;border:1px solid var(--celadon);border-radius:8px;padding:6px 10px}
+.prog{height:8px;background:var(--sage-10);border-radius:99px;overflow:hidden;margin:8px 0 2px}
+.prog i{display:block;height:100%;background:var(--sage);transition:width .2s}
+.find{width:100%;min-height:46px;border:1px solid var(--celadon);border-radius:10px;padding:8px 12px;margin:0 0 6px;font-size:16px;background:#fff}
+.grp{margin:16px 0 4px;display:flex;align-items:baseline;gap:10px}
+.grp h3{font-size:22px;color:var(--sage)} .grp .n{color:var(--sage-70);font-size:13px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;background:#fff;border-radius:10px;padding:7px 10px;margin:0 0 6px;box-shadow:0 1px 2px rgba(38,38,38,.05)}
+.line.done{background:#F3F7F3}
+.line .nm{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.line .nm button{border:0;background:transparent;cursor:pointer;color:var(--sage-70);font-size:15px;padding:4px 6px}
+.line .last{font-size:12px;color:var(--sage-70);text-align:right;min-width:58px}
+.line input.q{width:96px;min-height:48px;text-align:center;font-size:22px;font-weight:700;border:2px solid var(--celadon);border-radius:10px;background:#fff}
+.line input.q:focus{border-color:var(--sage);outline:none}
+.line input.q.err{border-color:#C62828}
+.line .x{border:0;background:transparent;cursor:pointer;color:var(--alert);font-size:20px;min-width:40px;min-height:44px}
+.edit{background:#fff;border:2px solid var(--sage);border-radius:10px;padding:10px;margin:0 0 6px}
+.edit .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.edit input{width:100%;min-height:44px;border:1px solid var(--celadon);border-radius:8px;padding:6px 10px}
+.addrow{margin:2px 0 6px}
+.note{font-size:13px;color:var(--sage-70);margin:4px 0 10px}
+.savebar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 0}
+/* ---- a saved count ---- */
+.view td.q{text-align:right;font-weight:800;font-size:18px;white-space:nowrap}
+.view td.d{text-align:right;color:var(--sage-70);white-space:nowrap}
+.up{color:var(--good)} .down{color:var(--alert)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:10px;z-index:700;opacity:0;transition:.2s;pointer-events:none;font-size:15px;max-width:92vw}
+.toast.on{opacity:1;transform:translate(-50%,0)} .toast.bad{background:#C62828}
+.empty{padding:40px 16px;text-align:center;color:var(--sage-70)}
+@media(max-width:560px){ .line{grid-template-columns:minmax(0,1fr) auto auto} .line .last{display:none} .line input.q{width:84px} .edit .two{grid-template-columns:1fr} .brand{font-size:21px} .who{display:none} }
+@media print{ header.top,.noprint,.toast{display:none!important} body{background:#fff} .shell{padding:0} .card{box-shadow:none;padding:0} }
+</style>
+</head>
+<body>
+<div id="gate"><div class="gatecard"><h1>Function Stock Take</h1><p class="muted" style="margin:8px 0 0">This opens from the Staff Portal, which knows who you are and what you can see.</p>
+  <a href="https://app.blackhorsebeamish.co.uk/portal/app.html">Open the Staff Portal</a></div></div>
+<header class="top"><div class="topin"><div class="brand">Function Stock Take<small>Black Horse Beamish</small></div><div class="who" id="whoname"></div></div></header>
+<main class="shell" id="views"><div class="empty">Loading&hellip;</div></main>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const CFG = { URL:"https://safcrtrfdzsnftghibot.supabase.co", KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
+const S = { me:null, due:null, reminder:true, every:3, counts:[], draft:null, cur:null, prev:null, inflight:0, q:"", editId:null, addCat:null };
+const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
+const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fmtDay = ymd => { try { return new Date(ymd + "T12:00:00Z").toLocaleDateString("en-GB", { timeZone:"UTC", day:"numeric", month:"short", year:"numeric" }); } catch(e){ return ymd || ""; } };
+const todayYmd = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
+function toast(msg, bad){ const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toast._t); toast._t = setTimeout(() => { t.className = "toast"; }, bad ? 5500 : 2600); }
+function staffEmail(){ try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } }
+async function call(action, payload){
+  const r = await fetch(CFG.URL + "/functions/v1/stock-take-api", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + CFG.KEY, apikey:CFG.KEY }, body: JSON.stringify({ action, staff_email: staffEmail(), ...(payload || {}) }) });
+  let d = {}; try { d = await r.json(); } catch(e){}
+  if (!r.ok || d.error) { const er = new Error(d.error || ("Request failed (" + r.status + ")")); er.data = d; er.status = r.status; throw er; }
+  return d;
+}
+const canEdit = () => !!(S.me && S.me.edit);
+
+/* ================================================================= the front page */
+function bannerHtml(){
+  const d = S.due; if (!d) return "";
+  if (d.state === "never") return `<div class="banner never"><b>No stock take has been done yet</b>Start the first one below. After that we count every ${S.every} months.</div>`;
+  const last = fmtDay(d.last.counted_on), due = fmtDay(d.due_on), dl = d.days_left;
+  if (d.state === "overdue") return `<div class="banner overdue"><b>Stock take overdue</b>It was due on ${due} (${-dl} day${dl === -1 ? "" : "s"} ago). Last counted on ${last}.</div>`;
+  if (d.state === "soon") return `<div class="banner soon"><b>Stock take due ${dl === 0 ? "today" : "in " + dl + " day" + (dl === 1 ? "" : "s")}</b>Due on ${due}. Last counted on ${last}.</div>`;
+  return `<div class="banner"><b>Stock take up to date</b>Last counted on ${last}. The next one is due on ${due}.</div>`;
+}
+async function viewHome(){
+  S.view = "home"; S.cur = null; S.editId = null; S.addCat = null; window.scrollTo(0, 0);
+  $("#views").innerHTML = `<div class="empty">Loading&hellip;</div>`;
+  try { const d = await call("counts.list"); S.counts = d.counts; S.draft = d.draft; S.due = d.due; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}<br><br><span class="muted">Open this from the Staff Portal so it knows who you are.</span></div>`; return; }
+  const dr = S.draft;
+  $("#views").innerHTML = `${bannerHtml()}
+    <div class="card">
+      ${dr ? `<h3>A stock take is in progress</h3><p class="muted" style="margin:0 0 10px">${esc(dr.title || "Stock take")}: ${dr.counted} of ${dr.lines} lines counted. Started by ${esc(dr.started_by || "someone")}. It is saved as you go, and anyone with edit rights can carry on.</p>
+        ${canEdit() ? `<button class="btn" id="goDraft">Carry on counting</button>` : `<span class="muted small">You can look but not count.</span>`}`
+      : `<h3>Count what we have</h3><p class="muted" style="margin:0 0 10px">A new stock take starts from our list of furniture, cutlery, glassware, linen, sashes and decorations. Put a number against each line, rename, add or delete lines as you go, then save it to log the count.</p>
+        ${canEdit() ? `<button class="btn" id="startNew">Start new stock take</button>` : `<span class="muted small">You can look but not start one. Ask the GM for edit rights on Function Stock Take.</span>`}`}
+    </div>
+    <div class="card"><h3>Past stock takes</h3>
+      ${S.counts.length ? `<table class="hist"><thead><tr><th>Counted on</th><th>Counted by</th><th>Lines</th><th></th></tr></thead><tbody>${S.counts.map(c => `<tr class="go" data-id="${esc(c.id)}"><td><b>${esc(fmtDay(c.counted_on))}</b><div class="muted small">${esc(c.title || "")}</div></td><td>${esc(c.saved_by || "")}</td><td>${c.counted} of ${c.lines}</td><td><button class="btn small ghost">Open</button></td></tr>`).join("")}</tbody></table>` : `<p class="muted" style="margin:0">Nothing saved yet. Your first count will appear here.</p>`}
+    </div>
+    <div class="card"><h3>Reminders</h3>
+      <label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" id="remSw" ${S.reminder ? "checked" : ""} ${canEdit() ? "" : "disabled"} style="width:22px;height:22px"><span>Email everyone with edit rights each week when a stock take is overdue (every ${S.every} months)</span></label>
+      ${canEdit() ? `<p style="margin:10px 0 0"><button class="btn ghost small" id="remTest">Send me a test reminder</button></p>` : ""}</div>`;
+  if ($("#startNew")) $("#startNew").onclick = startNew;
+  if ($("#goDraft")) $("#goDraft").onclick = () => openCount(dr.id);
+  $$("tr.go").forEach(r => r.onclick = () => openCount(r.dataset.id));
+  if ($("#remSw")) $("#remSw").onchange = async e => { try { const r = await call("settings.set", { reminder_email: e.target.checked }); S.reminder = r.reminder_email; toast(r.reminder_email ? "Weekly reminders on." : "Weekly reminders off."); } catch(x){ toast(x.message, true); e.target.checked = !e.target.checked; } };
+  if ($("#remTest")) $("#remTest").onclick = async () => { try { const r = await call("reminder.test"); toast("Test reminder sent to " + r.sent_to + "."); } catch(x){ toast(x.message, true); } };
+}
+async function startNew(){
+  const b = $("#startNew"); if (b) b.disabled = true;
+  try { const d = await call("count.start"); S.cur = d.count; S.prev = d.previous; if (d.existing) toast("A stock take was already in progress: carrying on with it."); openEditor(); }
+  catch(e){ toast(e.message, true); if (b) b.disabled = false; }
+}
+async function openCount(id){
+  try { const d = await call("count.get", { id }); S.cur = d.count; S.prev = d.previous; } catch(e){ toast(e.message, true); return; }
+  if (S.cur.status === "draft") { if (canEdit()) openEditor(); else { toast("This stock take is still being counted.", true); S.cur = null; } } else openSaved();
+}
+
+/* ================================================================= counting */
+const groups = () => { const g = []; for (const l of S.cur.lines) { let x = g.find(y => y.name.toLowerCase() === l.category.toLowerCase()); if (!x) g.push(x = { name:l.category, lines:[] }); x.lines.push(l); } return g; };
+const prevQty = l => S.prev && S.prev.qty ? S.prev.qty[String(l.name).toLowerCase()] : undefined;
+function lineHtml(l){
+  if (S.editId === l.id) return `<div class="edit" data-line="${esc(l.id)}"><div class="two"><input data-f="name" value="${esc(l.name)}" maxlength="80" placeholder="Name"><input data-f="cat" list="cats" value="${esc(l.category)}" maxlength="40" placeholder="Group"></div>
+    <div class="row"><button class="btn small" data-act="renameSave">Save</button><button class="btn small ghost" data-act="renameCancel">Cancel</button></div></div>`;
+  const p = prevQty(l);
+  return `<div class="line${l.qty != null ? " done" : ""}" data-line="${esc(l.id)}"><div class="nm">${esc(l.name)}${l.suggested ? `<span class="pill sug">suggested</span>` : ""} <button data-act="edit" title="Rename" aria-label="Rename ${esc(l.name)}">&#9998;</button></div>
+    <div class="last">${p != null ? "last: " + p : ""}</div>
+    <input class="q" type="number" inputmode="numeric" min="0" step="1" value="${l.qty == null ? "" : l.qty}" placeholder="-" aria-label="Number of ${esc(l.name)}">
+    <button class="x" data-act="del" title="Delete this line" aria-label="Delete ${esc(l.name)}">&#10005;</button></div>`;
+}
+function linesHtml(){
+  const f = S.q.trim().toLowerCase(); let html = "";
+  for (const g of groups()) {
+    const ls = f ? g.lines.filter(l => (l.name + " " + g.name).toLowerCase().includes(f)) : g.lines;
+    if (f && !ls.length) continue;
+    html += `<div class="grp"><h3>${esc(g.name)}</h3><span class="n">${g.lines.filter(l => l.qty != null).length} of ${g.lines.length} counted</span></div>${ls.map(lineHtml).join("")}`;
+    html += S.addCat === g.name ? addFormHtml(g.name) : `<div class="addrow"><button class="btn small ghost" data-act="add" data-cat="${esc(g.name)}">+ Add a line to ${esc(g.name)}</button></div>`;
+  }
+  if (f && !html) html = `<div class="empty">No line matches "${esc(S.q)}". <button class="btn small ghost" data-act="addFromSearch">Add it as a new line</button></div>`;
+  return html;
+}
+function addFormHtml(cat){
+  return `<div class="edit" data-add="1"><div class="two"><input data-f="name" maxlength="80" placeholder="Name of the new line" value="${esc(S.q && !cat ? S.q : "")}"><input data-f="cat" list="cats" maxlength="40" placeholder="Group" value="${esc(cat || "")}"></div>
+    <div class="row"><button class="btn small" data-act="addSave">Add line</button><button class="btn small ghost" data-act="addCancel">Cancel</button></div></div>`;
+}
+function openEditor(){
+  S.view = "edit"; S.q = ""; S.editId = null; S.addCat = null; window.scrollTo(0, 0);
+  const c = S.cur;
+  $("#views").innerHTML = `<div class="bar"><div class="t"><button class="btn small ghost" id="back">&larr; Back</button><input class="title" id="ttl" value="${esc(c.title || "")}" maxlength="120" aria-label="Title"><input type="date" id="cdate" value="${esc(c.counted_on || todayYmd())}" max="${todayYmd()}" aria-label="Counted on"></div>
+    <div class="prog"><i id="progBar"></i></div><div class="row small muted"><span id="progTxt"></span><span style="margin-left:auto" id="saveTxt">All changes saved</span></div></div>
+    <input class="find" id="find" placeholder="Find a line..." autocomplete="off">
+    <div class="note">Put a number against every line, and 0 where we have none. A blank line is saved as not counted. Lines marked <span class="pill sug">suggested</span> came from what our wedding and event quotes offer: delete any we do not hold. Rename, add or delete lines as you need; the next stock take starts from the list as you save it.</div>
+    <datalist id="cats">${groups().map(g => `<option value="${esc(g.name)}">`).join("")}</datalist>
+    <div id="lines">${linesHtml()}</div>
+    <div class="addrow" style="margin-top:14px"><button class="btn small ghost" data-act="addGroup">+ Add a line in a new group</button></div>
+    <div class="card" style="margin-top:14px"><h3>Note</h3><textarea id="cnote" rows="2" maxlength="1000" placeholder="Anything to remember about this count (optional)" style="width:100%;border:1px solid var(--celadon);border-radius:8px;padding:8px 10px">${esc(c.note || "")}</textarea></div>
+    <div class="savebar"><button class="btn" id="saveCount">Save stock take</button><button class="btn danger" id="discard">Discard this stock take</button></div>`;
+  progress(); bindEditor();
+}
+function progress(){
+  const ls = S.cur.lines, n = ls.filter(l => l.qty != null).length;
+  const bar = $("#progBar"), tx = $("#progTxt"); if (bar) bar.style.width = (ls.length ? Math.round(100 * n / ls.length) : 0) + "%"; if (tx) tx.textContent = n + " of " + ls.length + " lines counted";
+  const st = $("#saveTxt"); if (st) st.textContent = S.inflight ? "Saving..." : "All changes saved";
+}
+function redrawLines(){ const el = $("#lines"); if (el) el.innerHTML = linesHtml(); const dl = $("#cats"); if (dl) dl.innerHTML = groups().map(g => `<option value="${esc(g.name)}">`).join(""); progress(); }
+async function send(ops){
+  S.inflight++; progress();
+  try { const r = await call("draft.patch", { id:S.cur.id, ops }); S.cur.version = r.version; return r; }
+  catch(e){ toast(e.message, true); throw e; }
+  finally { S.inflight--; progress(); }
+}
+async function resync(){ try { const d = await call("count.get", { id:S.cur.id }); S.cur = d.count; S.prev = d.previous; redrawLines(); } catch(e){} }
+function bindEditor(){
+  $("#back").onclick = () => { if (S.inflight) { toast("Saving: one moment."); return; } viewHome(); };
+  $("#ttl").onchange = e => send([{ op:"meta", title:e.target.value }]).then(() => { S.cur.title = e.target.value; }).catch(() => {});
+  $("#cdate").onchange = e => send([{ op:"meta", counted_on:e.target.value }]).then(() => { S.cur.counted_on = e.target.value; }).catch(() => { e.target.value = S.cur.counted_on; });
+  $("#cnote").onchange = e => send([{ op:"meta", note:e.target.value }]).then(() => { S.cur.note = e.target.value; }).catch(() => {});
+  $("#find").oninput = e => { S.q = e.target.value; redrawLines(); };
+  $("#saveCount").onclick = saveCount; $("#discard").onclick = discardCount;
+  const host = $("#views");
+  host.onchange = e => {
+    const inp = e.target.closest("input.q"); if (!inp) return;
+    const id = inp.closest("[data-line]").dataset.line, l = S.cur.lines.find(x => x.id === id); if (!l) return;
+    const v = inp.value.trim(), qty = v === "" ? null : Math.round(Number(v));
+    if (qty != null && (!Number.isFinite(qty) || qty < 0)) { inp.classList.add("err"); toast("Type a whole number, 0 or more.", true); return; }
+    inp.classList.remove("err"); const was = l.qty; l.qty = qty; if (qty != null) l.suggested = false;
+    inp.closest(".line").classList.toggle("done", qty != null); inp.value = qty == null ? "" : qty; progress();
+    const sug = inp.closest(".line").querySelector(".sug"); if (sug && qty != null) sug.remove();
+    send([{ op:"qty", id, qty }]).catch(() => { l.qty = was; inp.value = was == null ? "" : was; inp.classList.add("err"); progress(); });
+  };
+  host.onkeydown = e => { if (e.key === "Enter" && e.target.matches("input.q")) { e.preventDefault(); const all = $$("input.q"), i = all.indexOf(e.target); e.target.blur(); if (all[i + 1]) all[i + 1].focus(); } };
+  host.onclick = async e => {
+    const b = e.target.closest("[data-act]"); if (!b) return; const act = b.dataset.act, row = b.closest("[data-line]");
+    if (act === "edit") { S.editId = row.dataset.line; redrawLines(); const n = $(".edit input[data-f=name]"); if (n) { n.focus(); n.select(); } }
+    else if (act === "renameCancel") { S.editId = null; redrawLines(); }
+    else if (act === "renameSave") {
+      const box = b.closest(".edit"), id = box.dataset.line, name = box.querySelector("[data-f=name]").value, cat = box.querySelector("[data-f=cat]").value;
+      try { await send([{ op:"rename", id, name, category:cat }]); } catch(x){ return; } await resync(); S.editId = null; redrawLines();
+    }
+    else if (act === "del") {
+      const id = row.dataset.line, l = S.cur.lines.find(x => x.id === id); if (!l) return;
+      if (!confirm("Delete \"" + l.name + "\" from this stock take? It will not be on the next one either.")) return;
+      try { await send([{ op:"delete", id }]); S.cur.lines = S.cur.lines.filter(x => x.id !== id); redrawLines(); } catch(x){}
+    }
+    else if (act === "add") { S.addCat = b.dataset.cat; S.editId = null; redrawLines(); const n = $(".edit[data-add] input[data-f=name]"); if (n) n.focus(); }
+    else if (act === "addGroup") { S.addCat = ""; S.q = ""; const f = $("#find"); if (f) f.value = ""; redrawLines(); const el = $("#lines"); el.insertAdjacentHTML("beforeend", addFormHtml("")); const n = el.querySelector(".edit[data-add] input[data-f=name]"); if (n) { n.focus(); n.scrollIntoView({ block:"center" }); } }
+    else if (act === "addFromSearch") { const el = $("#lines"); el.insertAdjacentHTML("beforeend", addFormHtml("")); const n = el.querySelector(".edit[data-add] input[data-f=name]"); if (n) n.focus(); }
+    else if (act === "addCancel") { S.addCat = null; redrawLines(); }
+    else if (act === "addSave") {
+      const box = b.closest(".edit"), name = box.querySelector("[data-f=name]").value, cat = box.querySelector("[data-f=cat]").value;
+      try { const r = await send([{ op:"add", name, category:cat }]); S.cur.lines.push(...r.added); await resync(); S.addCat = null; S.q = ""; const f = $("#find"); if (f) f.value = ""; redrawLines(); toast("Added " + (r.added[0] ? r.added[0].name : "the line") + "."); } catch(x){}
+    }
+  };
+}
+async function saveCount(){
+  if (S.inflight) { toast("Saving: try again in a moment."); return; }
+  await resync();
+  const blank = S.cur.lines.filter(l => l.qty == null).length;
+  if (blank && !confirm(blank + " line" + (blank === 1 ? " has" : "s have") + " no number. They will be saved as not counted. Save the stock take anyway?")) return;
+  if (!blank && !confirm("Save this stock take? Once saved it is logged and cannot be changed.")) return;
+  const b = $("#saveCount"); b.disabled = true;
+  try { const r = await call("count.save", { id:S.cur.id, counted_on:$("#cdate").value }); S.due = r.due; toast("Stock take saved."); await openCount(r.count.id); }
+  catch(e){ toast(e.message, true); b.disabled = false; }
+}
+async function discardCount(){
+  if (!confirm("Discard this stock take and everything counted so far? This cannot be undone.")) return;
+  try { await call("count.discard", { id:S.cur.id }); toast("Stock take discarded."); viewHome(); } catch(e){ toast(e.message, true); }
+}
+
+/* ================================================================= a saved count */
+function openSaved(){
+  S.view = "saved"; window.scrollTo(0, 0);
+  const c = S.cur, p = S.prev;
+  const delta = l => { const pv = p && p.qty ? p.qty[String(l.name).toLowerCase()] : undefined; if (l.qty == null) return ""; if (!p) return ""; if (pv === undefined) return `<span class="muted">new</span>`; const d = l.qty - pv; return d === 0 ? `<span class="muted">same</span>` : `<span class="${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d}</span>`; };
+  const total = c.lines.filter(l => l.qty != null).length;
+  $("#views").innerHTML = `<div class="row noprint" style="margin:0 0 10px"><button class="btn small ghost" id="back">&larr; All stock takes</button><span style="margin-left:auto"></span><button class="btn small ghost" id="csv">Download CSV</button><button class="btn small ghost" id="prn">Print</button></div>
+    <div class="card view"><h3>${esc(c.title || "Stock take")}</h3>
+      <p class="muted" style="margin:0 0 6px">Counted on ${esc(fmtDay(c.counted_on))}. Saved by ${esc(c.saved_by || "")}. ${total} of ${c.lines.length} lines counted.${p ? ` Compared with the count of ${esc(fmtDay(p.counted_on))}.` : " This is the first count, so there is nothing to compare with yet."}</p>
+      ${c.note ? `<p style="margin:0 0 10px"><b>Note:</b> ${esc(c.note)}</p>` : ""}
+      <table class="hist"><thead><tr><th>Item</th><th style="text-align:right">Count</th><th style="text-align:right">${p ? "Change" : ""}</th></tr></thead><tbody>
+      ${groups().map(g => `<tr><td colspan="3" style="background:var(--sage-10);font-family:var(--display);font-size:18px;color:var(--sage);font-weight:700">${esc(g.name)}</td></tr>${g.lines.map(l => `<tr><td>${esc(l.name)}${l.note ? `<div class="muted small">${esc(l.note)}</div>` : ""}</td><td class="q">${l.qty == null ? `<span class="muted">not counted</span>` : l.qty}</td><td class="d">${delta(l)}</td></tr>`).join("")}`).join("")}
+      </tbody></table></div>`;
+  $("#back").onclick = viewHome; $("#prn").onclick = () => window.print();
+  $("#csv").onclick = () => {
+    const cell = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const rows = [["Group", "Item", "Count", "Previous count", "Counted on"]].concat(c.lines.map(l => { const pv = p && p.qty ? p.qty[String(l.name).toLowerCase()] : ""; return [l.category, l.name, l.qty == null ? "" : l.qty, pv === undefined ? "" : pv, c.counted_on]; }));
+    const blob = new Blob(["﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n")], { type:"text/csv" }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "function-stock-take-" + c.counted_on + ".csv"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  };
+}
+
+/* ================================================================= start-up */
+async function boot(){
+  let d; try { d = await call("bootstrap"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}<br><br><span class="muted">Open this from the Staff Portal so it knows who you are.</span></div>`; return; }
+  S.me = d.me; S.due = d.due; S.reminder = d.reminder_email; S.every = d.every_months; $("#whoname").textContent = S.me.name;
+  viewHome();
+  /* while a count is being made, pick up what someone else has changed (their numbers, new lines) every half minute, unless you are in the middle of typing */
+  setInterval(async () => {
+    if (S.view !== "edit" || !S.cur || S.inflight || document.hidden || S.editId || S.addCat != null) return;
+    if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+    try { const d2 = await call("count.get", { id:S.cur.id }); if (d2.count.version !== S.cur.version && S.view === "edit") { S.cur = d2.count; S.prev = d2.previous; redrawLines(); } } catch(e){}
+  }, 30000);
+}
+(function(){ if (staffEmail()) { $("#gate").classList.add("off"); boot(); } })();
+</script>
+</body>
+</html>
