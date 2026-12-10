@@ -124,11 +124,14 @@ function form(job) {
   var adding = !job;
   var d = drawer(
     "<h2>" + (adding ? "Add a job" : "Edit job") + "</h2>" +
-    '<p class="lead">' + (adding ? "Paste the Indeed link and press Read link to fill the details in, then check them." : "Change anything, then Save. The website updates within a minute or two.") + "</p>" +
-    '<div class="readbox"><div class="f" style="margin:0 0 8px"><label for="f_url">Indeed link</label><div class="row"><input id="f_url" type="url" placeholder="https://uk.indeed.com/job/..." value="' + esc(j.indeed_url || "") + '"><button class="btn" id="readlink" type="button">Read link</button></div>' +
+    '<p class="lead">' + (adding ? "Paste the Indeed link, then copy the advert from Indeed and the details below fill in for you. Check them, then save." : "Change anything, then Save. The website updates within a minute or two.") + "</p>" +
+    '<div class="readbox"><div class="f" style="margin:0 0 8px"><label for="f_url">Indeed link</label><div class="row"><input id="f_url" type="url" placeholder="https://uk.indeed.com/job/..." value="' + esc(j.indeed_url || "") + '"><button class="btn ghost" id="openindeed" type="button">Open on Indeed</button></div>' +
     '<div class="hint">The website’s Apply button goes to this link.</div></div>' +
-    '<div id="readmsg"></div>' +
-    '<div id="pastebox" hidden><div class="f" style="margin:8px 0"><label for="f_paste">Paste the Indeed page here</label><textarea id="f_paste" placeholder="Open the job on Indeed, press Ctrl+A then Ctrl+C, and paste here (Ctrl+V)"></textarea></div><button class="btn ghost" id="readtext" type="button">Read pasted text</button></div></div>' +
+    (adding ? "" : '<button class="btn ghost sm" id="refill" type="button">Fill in again from Indeed</button>') +
+    '<div id="fillbox"' + (adding ? "" : " hidden") + '><p class="hint" style="margin:8px 0 10px;font-size:13px"><b>1.</b> Press Open on Indeed. <b>2.</b> On the Indeed page press Ctrl+A, then Ctrl+C. <b>3.</b> Come back here and press Paste from clipboard.</p>' +
+    '<div class="acts"><button class="btn" id="pasteclip" type="button">Paste from clipboard</button></div>' +
+    '<div class="f" style="margin:12px 0 8px"><label for="f_paste">Or paste the page here yourself</label><textarea id="f_paste" placeholder="Paste the copied Indeed page here (Ctrl+V)"></textarea></div><button class="btn ghost sm" id="readtext" type="button">Read pasted text</button></div>' +
+    '<div id="readmsg"></div></div>' +
     '<div class="grid"><div class="f"><label for="f_title">Job title</label><input id="f_title" type="text" maxlength="160" value="' + esc(j.title || "") + '"></div>' +
     '<div class="f"><label for="f_status">Show on website</label><select id="f_status"><option value="live"' + (j.status === "live" ? " selected" : "") + '>Live: shown on the Careers page</option><option value="hidden"' + (j.status === "hidden" ? " selected" : "") + ">Hidden: kept here only</option></select></div>" +
     '<div class="f"><label for="f_pay">Pay</label><input id="f_pay" type="text" maxlength="160" placeholder="e.g. £27,000 to £30,000 a year" value="' + esc(j.pay || "") + '"></div>' +
@@ -154,26 +157,43 @@ function form(job) {
     if (f.benefits && f.benefits.length) $("#f_ben", d).value = f.benefits.join("\n");
   }
   $("#cancel", d).onclick = function () { d.remove(); };
-  $("#readlink", d).onclick = async function () {
-    var url = $("#f_url", d).value.trim();
-    if (!url) { msg("Paste the Indeed link first.", "bad"); return; }
-    var b = this; b.disabled = true; msg("Reading the link…");
+  // Indeed will not let our server read its pages, so the person copies the advert in their own browser and we tidy what they copied.
+  var waiting = false, lastRead = "";
+  function isIndeed(u) { return /^https:\/\/([a-z0-9-]+\.)*indeed\.(com|co\.uk)\//i.test(u); }
+  async function readCopied(text) {
+    text = String(text || "");
+    if (text.trim().length < 120) { msg("That does not look like the whole Indeed page yet. On the Indeed page press Ctrl+A, then Ctrl+C, and try again.", "bad"); return false; }
+    if (text === lastRead) { msg("Already read. Check the details below, then save.", "good"); return true; }
+    $("#f_paste", d).value = text; msg("Reading it… this takes a few seconds.");
     try {
-      var r = await api("read_link", { url: url });
-      if (r.url) $("#f_url", d).value = r.url;
-      if (r.blocked) { msg(esc(r.message), "bad"); $("#pastebox", d).hidden = false; $("#f_paste", d).focus(); }
-      else { fill(r.fields || {}, r.url); $("#pastebox", d).hidden = true; msg("Read. Check the details below, then save.", "good"); }
-    } catch (e) { msg(esc(e.message), "bad"); $("#pastebox", d).hidden = false; }
+      var r = await api("read_text", { text: text, url: $("#f_url", d).value.trim() });
+      fill(r.fields || {}, r.url); lastRead = text; waiting = false;
+      msg("Read. Check the details below, then save.", "good"); return true;
+    } catch (e) { msg(esc(e.message), "bad"); return false; }
+  }
+  if (!adding) $("#refill", d).onclick = function () { this.hidden = true; $("#fillbox", d).hidden = false; };
+  $("#openindeed", d).onclick = function () {
+    var u = $("#f_url", d).value.trim();
+    if (!isIndeed(u)) { msg("Paste the Indeed link into the box first. It should start with https:// and contain indeed.com or indeed.co.uk.", "bad"); return; }
+    window.open(u, "_blank", "noopener"); waiting = true; $("#fillbox", d).hidden = false;
+    msg("The job is open in a new tab. Press Ctrl+A then Ctrl+C there, then come back to this page.");
+  };
+  $("#pasteclip", d).onclick = async function () {
+    var b = this; b.disabled = true;
+    try { await readCopied(await navigator.clipboard.readText()); }
+    catch (e) { msg("This browser would not let the page look at what you copied. Paste it into the box below (Ctrl+V) and press Read pasted text.", "bad"); $("#f_paste", d).focus(); }
     b.disabled = false;
   };
-  $("#readtext", d).onclick = async function () {
-    var text = $("#f_paste", d).value;
-    if (text.trim().length < 120) { msg("Paste the whole Indeed page first.", "bad"); return; }
-    var b = this; b.disabled = true; msg("Reading the pasted text… this takes a few seconds.");
-    try { var r = await api("read_text", { text: text, url: $("#f_url", d).value.trim() }); fill(r.fields || {}, r.url); msg("Read. Check the details below, then save.", "good"); $("#pastebox", d).hidden = true; }
-    catch (e) { msg(esc(e.message), "bad"); }
-    b.disabled = false;
-  };
+  $("#readtext", d).onclick = async function () { var b = this; b.disabled = true; await readCopied($("#f_paste", d).value); b.disabled = false; };
+  // once the clipboard has been allowed, coming back from the Indeed tab fills the form with no further click
+  window.addEventListener("focus", async function onBack() {
+    if (!document.body.contains(d)) { window.removeEventListener("focus", onBack); return; }
+    if (!waiting) return;
+    try {
+      var p = navigator.permissions && await navigator.permissions.query({ name: "clipboard-read" });
+      if (p && p.state === "granted") { var t = await navigator.clipboard.readText(); if (t && t.trim().length >= 120) await readCopied(t); }
+    } catch (e) { /* the button still works */ }
+  });
   $("#save", d).onclick = async function () {
     var b = this; b.disabled = true;
     var ok = await save({
