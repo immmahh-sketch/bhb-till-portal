@@ -157,7 +157,7 @@ function openAsset(a){
   var m = showModal('<h2>' + (edit ? "Edit " + esc(a.name) : "Add " + esc(def.noun)) + '</h2>' + ROW +
     fld(temp ? "Room or area" : "Area", '<input data-f="grp"' + INP + ' list="lbaGrp2" value="' + escA(edit ? a.group_name || "" : "") + '" placeholder="' + (temp ? "Room 5" : "Ground floor, Kitchen, Marquee…") + '"><datalist id="lbaGrp2">' + groupsList().map(function(g){ return '<option value="' + escA(g) + '">'; }).join("") + '</datalist>', 220) +
     fld(temp ? "Outlet" : "Where it is", '<input data-f="name"' + INP + ' value="' + escA(edit ? a.name : "") + '" placeholder="' + (temp ? "Hot water sink tap" : "Reception, by the front door") + '">', 260) + '</div>' + ROW +
-    (temp ? fld("Lowest passing (°C)", '<input data-f="min" type="number" step="0.1"' + INP + ' value="' + escA(edit && a.min_c != null ? a.min_c : "") + '">', 140) + fld("Highest passing (°C)", '<input data-f="max" type="number" step="0.1"' + INP + ' value="' + escA(edit && a.max_c != null ? a.max_c : "") + '">', 140)
+    (temp ? fld("Lowest passing (°C)", '<input data-f="min" data-temp type="number" step="0.1"' + INP + ' value="' + escA(edit && a.min_c != null ? a.min_c : "") + '">', 140) + fld("Highest passing (°C)", '<input data-f="max" data-temp type="number" step="0.1"' + INP + ' value="' + escA(edit && a.max_c != null ? a.max_c : "") + '">', 140)
           : fld(A.book === "extinguisher" ? "Type" : "Details", '<input data-f="detail"' + INP + ' value="' + escA(edit ? a.detail || "" : "") + '" placeholder="' + (A.book === "extinguisher" ? "CO2 2kg, water 9L, foam…" : (A.book === "fire_door" ? "FD30, FD60…" : "")) + '">', 200) +
             fld("Serial or asset number", '<input data-f="serial"' + INP + ' value="' + escA(edit ? a.serial || "" : "") + '">', 160) +
             fld("Service or survey due", '<input data-f="due" type="date"' + INP + ' value="' + escA(edit && a.service_due ? String(a.service_due).slice(0, 10) : "") + '">', 160)) +
@@ -191,7 +191,7 @@ function openHistory(a){
   var m = showModal('<h2>' + esc(lbGroupOf(a)) + ' – ' + esc(a.name) + '</h2><p class="muted" style="margin:2px 0 10px">' + (temp ? "Needs " + escA(limitText(a)) + ". " : "") + 'Every check recorded for this ' + esc(def.noun) + ', newest first.</p>' +
     '<div class="card"><b>Record a check</b><span class="muted"> (for an older paper record, or one done at the panel)</span>' + ROW +
     fld("Date and time", '<input data-f="when" type="datetime-local"' + INP + '>', 200) +
-    (temp ? fld("Temperature (°C)", '<input data-f="val" type="number" step="0.1"' + INP + '>', 120) : fld("Result", '<select data-f="res"' + INP + '><option value="pass">Pass</option><option value="fail">Fail</option></select>', 120)) +
+    (temp ? fld("Temperature (°C)", '<input data-f="val" data-temp type="number" step="0.1"' + INP + '>', 120) : fld("Result", '<select data-f="res"' + INP + '><option value="pass">Pass</option><option value="fail">Fail</option></select>', 120)) +
     fld("Done by", '<input data-f="by"' + INP + ' value="' + escA(adminName()) + '">', 160) + fld("Note", '<input data-f="note"' + INP + '>', 220) + '</div>' +
     '<div class="addbar"><button class="primary" data-a="rec">Save this record</button><span class="muted" data-r="msg"></span></div></div>' +
     (rows.length ? '<div class="tablewrap"><table><thead><tr><th>Date</th><th>By</th><th>Result</th><th>Note</th></tr></thead><tbody>' +

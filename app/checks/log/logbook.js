@@ -102,7 +102,7 @@ function lbDrawBook(){
           (fi.next ? " · next guest arrives " + dn(fi.next) : "") + (last ? " · last flushed " + esc(fmtDT(last.checked_at)) + " by " + esc(last.checked_by || "someone") : " · never flushed");
       }
       html += '<div class="lbrow" data-a="' + a.id + '"><div class="top"><div class="nm"><b>' + esc(a.name) + '</b><span>' + sub + '</span>' + (pill ? ' <span class="pill ' + pill + '" style="margin-left:6px">' + esc(st.label) + '</span>' : '') + '</div>' +
-        (temp ? '<input type="number" step="0.1" inputmode="decimal" placeholder="°C">' : (flush ? '<div class="pf"><button type="button" data-v="pass">Flushed</button></div>' : '<div class="pf"><button type="button" data-v="pass">Pass</button><button type="button" data-v="fail">Fail</button></div>')) +
+        (temp ? '<input type="number" step="0.1" data-temp inputmode="decimal" placeholder="°C">' : (flush ? '<div class="pf"><button type="button" data-v="pass">Flushed</button></div>' : '<div class="pf"><button type="button" data-v="pass">Pass</button><button type="button" data-v="fail">Fail</button></div>')) +
         '</div><div class="fix hidden"><textarea placeholder="' + (temp ? "Out of range: what did you do about it? (required)" : "What is wrong, and what did you do about it? (required)") + '"></textarea></div></div>';
     });
     html += '</div></div>';

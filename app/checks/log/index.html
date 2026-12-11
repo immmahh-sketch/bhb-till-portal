@@ -73,7 +73,7 @@
   .yn button+button{margin-left:8px}
   .yn button.sel-yes{background:#2f6d3d;border-color:#2f6d3d;color:#fff}
   .yn button.sel-no{background:#96402f;border-color:#96402f;color:#fff}
-  .q input[type=text],.q input[type=number],.q textarea{width:100%;padding:11px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1}
+  .q input[type=text],.q input[type=number],.q input[data-temp],.q textarea{width:100%;padding:11px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1}
   .q textarea{min-height:70px}
   .rangehint{font-size:11px;color:#5c6b52;margin-top:6px}
   .flagwarn{font-size:12px;color:#96402f;font-weight:700;margin-top:6px}
@@ -145,7 +145,9 @@
   .lbrow .nm{-webkit-flex:1;flex:1;min-width:0;padding-right:10px}
   .lbrow .nm b{display:block;font-size:14px}
   .lbrow .nm span{font-size:12px;color:rgba(0,0,0,.55)}
-  .lbrow input[type=number]{width:96px;padding:10px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1;font-size:16px}
+  .q input[data-temp],.fld input[data-temp]{width:calc(100% - 60px)}
+  .tline input[data-temp],.lbrow input[data-temp]{width:96px}
+  .lbrow input[type=number],.lbrow input[data-temp]{width:96px;padding:10px;border:1px solid rgba(26,26,26,.2);border-radius:8px;background:#f7f6f1;font-size:16px}
   .lbrow.bad input{border-color:#96402f;background:#f5e0da}
   .lbrow .pf{display:-webkit-flex;display:flex}
   .lbrow .pf button{padding:9px 14px;border-radius:9px;border:1.5px solid rgba(26,26,26,.25);font-weight:800;font-size:13px;margin-left:6px}
@@ -238,7 +240,8 @@
 <div id="toast"></div>
 
 <script src="../shared.js?v=20261208b"></script>
-<script src="logbook.js?v=20261208b"></script>
+<script src="../tempinput.js?v=1"></script>
+<script src="logbook.js?v=20261211"></script>
 <script>
 "use strict";
 var S = { templates: [], items: {}, sections: {}, reopens: [], extras: [], runsByKey: {}, name: "" };
@@ -440,7 +443,7 @@ function renderInput(it){
     if(it.pass_max!=null && it.pass_min==null) hint = 'Should be ' + it.pass_max + '°C or below';
     else if(it.pass_min!=null && it.pass_max==null) hint = 'Should be ' + it.pass_min + '°C or above';
     else if(it.pass_min!=null && it.pass_max!=null) hint = 'Should be between ' + it.pass_min + '°C and ' + it.pass_max + '°C';
-    return '<input type="number" step="0.1" data-field="value" placeholder="°C">' + (hint?'<div class="rangehint">'+hint+'</div>':'') + '<div class="flagwarn hidden">Outside the expected range — will be flagged</div>';
+    return '<input type="number" step="0.1" data-temp data-field="value" placeholder="°C">' + (hint?'<div class="rangehint">'+hint+'</div>':'') + '<div class="flagwarn hidden">Outside the expected range — will be flagged</div>';
   }
   if(it.input_type==="photo") return '<div class="photoRow"><input type="file" accept="image/*" capture="environment" data-field="photo"><img class="hidden"></div>';
   return '';
@@ -479,7 +482,7 @@ function wireInputs(){
       var inp = q.querySelector("input");
       var warn = q.querySelector(".flagwarn");
       inp.addEventListener("input", function(){
-        q.setAttribute("data-value", inp.value);
+        q.setAttribute("data-value", inp.value==="-" ? "" : inp.value);
         updateSecCounts();
         if(!it) return;
         var n = parseFloat(inp.value);
@@ -674,7 +677,7 @@ function openTempForm(kind){
     function line(a){
       var i = list.indexOf(a);
       var done = TP.today.filter(function(x){ return x.appliance_id===a.id && x.check_type==="fridge_freezer"; })[0];
-      return '<div class="tline" data-i="' + i + '"><div class="tl"><b>' + esc(a.name) + '</b><span>' + esc(a.location||"") + (a.location?" · ":"") + (tempLimits(a) || "no limit set") + (done ? ' · <span class="okpill">' + (done.ok?"done ":"out ") + done.value_c + '°C</span>' : '') + '</span></div><input type="number" step="0.1" inputmode="decimal" placeholder="°C"></div>' +
+      return '<div class="tline" data-i="' + i + '"><div class="tl"><b>' + esc(a.name) + '</b><span>' + esc(a.location||"") + (a.location?" · ":"") + (tempLimits(a) || "no limit set") + (done ? ' · <span class="okpill">' + (done.ok?"done ":"out ") + done.value_c + '°C</span>' : '') + '</span></div><input type="number" step="0.1" data-temp inputmode="decimal" placeholder="°C"></div>' +
         '<div class="fix hidden" data-fix="' + i + '"><textarea class="cmtbox" placeholder="Out of range: what did you do about it? (required)"></textarea></div>';
     }
     if(mar.length) html += '<h2 class="cat">Kitchen</h2>';
@@ -690,19 +693,19 @@ function openTempForm(kind){
   } else if(kind==="delivery"){
     html += '<div class="fld"><label>Supplier or item</label><input id="tfItem" type="text" placeholder="e.g. Brakes chilled order"></div>' +
       '<div class="fld"><label>Type of delivery</label><select id="tfType"><option value="chilled">Chilled (8°C or below)</option><option value="frozen">Frozen (-15°C or below)</option><option value="other">Other (no limit)</option></select></div>' +
-      '<div class="fld"><label>Temperature °C</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+      '<div class="fld"><label>Temperature °C</label><input id="tfVal" type="number" step="0.1" data-temp inputmode="decimal"></div>';
   } else if(kind==="cooking"){
     html += '<div class="fld"><label>Food item</label><input id="tfItem" type="text" placeholder="e.g. Chicken breast, reheated soup"></div>' +
-      '<div class="fld"><label>Core temperature °C (75°C or above)</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+      '<div class="fld"><label>Core temperature °C (75°C or above)</label><input id="tfVal" type="number" step="0.1" data-temp inputmode="decimal"></div>';
   } else if(kind==="hot_cold_holding"){
     var hold = TP.appliances.filter(function(a){ return a.kind==="hot_hold" || a.kind==="cold_display"; });
     html += '<div class="fld"><label>Item or appliance</label><input id="tfItem" type="text" list="tfAppl" placeholder="e.g. Bain-marie, cold display"><datalist id="tfAppl">' + hold.map(function(a){ return '<option value="' + escAttr(a.name) + '">'; }).join("") + '</datalist></div>' +
       '<div class="fld"><label>Held</label><select id="tfType"><option value="hot">Hot (63°C or above)</option><option value="cold">Cold (8°C or below)</option></select></div>' +
-      '<div class="fld"><label>Temperature °C</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+      '<div class="fld"><label>Temperature °C</label><input id="tfVal" type="number" step="0.1" data-temp inputmode="decimal"></div>';
   } else if(kind==="chilling"){
     html += '<div class="fld"><label>Food item</label><input id="tfItem" type="text" placeholder="e.g. Cooked rice, stock"></div>' +
-      '<div class="fld"><label>Temperature at the start °C (optional)</label><input id="tfStart" type="number" step="0.1" inputmode="decimal"></div>' +
-      '<div class="fld"><label>Temperature at the end °C (8°C or below, within 90 minutes)</label><input id="tfVal" type="number" step="0.1" inputmode="decimal"></div>';
+      '<div class="fld"><label>Temperature at the start °C (optional)</label><input id="tfStart" type="number" step="0.1" data-temp inputmode="decimal"></div>' +
+      '<div class="fld"><label>Temperature at the end °C (8°C or below, within 90 minutes)</label><input id="tfVal" type="number" step="0.1" data-temp inputmode="decimal"></div>';
   }
   if(kind!=="fridge_freezer"){
     html += '<div class="fld hidden" id="tfFixBox"><label>Out of range: what did you do about it? (required)</label><textarea id="tfFix"></textarea></div>';

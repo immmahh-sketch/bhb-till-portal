@@ -23,7 +23,7 @@ var TYPE_CFG = {
 };
 
 /* ---------------- small helpers ---------------- */
-function num(v){ return (v === null || v === undefined || v === "") ? null : Number(v); }
+function num(v){ if(v === null || v === undefined || v === "") return null; var n = Number(v); return isNaN(n) ? null : n; }   // a lone "-" is not a number
 function f1(v){ return String(Math.round(Number(v) * 10) / 10); }
 function limitText(mn, mx){
   mn = num(mn); mx = num(mx);
@@ -377,10 +377,10 @@ function openAdd(presetApp){
       fld("Appliance", '<select data-f="app"' + INP + '></select>', 200, ' data-w="app"') +
       fld("Food item", '<input data-f="item"' + INP + ' maxlength="120">', 220, ' data-w="item"') + '</div>' + ROW +
       fld("Limits to check against", '<select data-f="preset"' + INP + '></select>', 280, ' data-w="preset"') + '</div>' + ROW +
-      fld("Temperature (°C)", '<input data-f="value" type="number" step="0.1"' + INP + '>', 150, ' data-w="value"') +
-      fld("Temperature at the end (°C)", '<input data-f="second" type="number" step="0.1"' + INP + '>', 150, ' data-w="second"') +
-      fld("Lowest allowed (°C)", '<input data-f="min" type="number" step="0.1"' + INP + ' placeholder="No lower limit">', 150) +
-      fld("Highest allowed (°C)", '<input data-f="max" type="number" step="0.1"' + INP + ' placeholder="No upper limit">', 150) + '</div>' + ROW +
+      fld("Temperature (°C)", '<input data-f="value" data-temp type="number" step="0.1"' + INP + '>', 150, ' data-w="value"') +
+      fld("Temperature at the end (°C)", '<input data-f="second" data-temp type="number" step="0.1"' + INP + '>', 150, ' data-w="second"') +
+      fld("Lowest allowed (°C)", '<input data-f="min" data-temp type="number" step="0.1"' + INP + ' placeholder="No lower limit">', 150) +
+      fld("Highest allowed (°C)", '<input data-f="max" data-temp type="number" step="0.1"' + INP + ' placeholder="No upper limit">', 150) + '</div>' + ROW +
       fld("Recorded by", '<input data-f="by"' + INP + ' value="' + escA(adminName()) + '">') + fld("When", '<input data-f="at" type="datetime-local"' + INP + ' value="' + localInput(new Date()) + '">') +
       fld("Note (optional)", '<input data-f="note"' + INP + '>', 260) + '</div>' +
     '<div data-r="verdict" style="font-weight:800;margin:2px 0 10px"></div>' +
@@ -524,8 +524,8 @@ function openAppliance(a){
       fld("Type", '<select data-f="kind"' + INP + '>' + KIND_ORDER.map(function(k){ return '<option value="' + k + '"' + (edit && a.kind === k ? " selected" : "") + '>' + KIND_LBL[k] + '</option>'; }).join("") + '</select>') +
       fld("Set", '<select data-f="area"' + INP + '><option value="Kitchen"' + (!edit || (a.area || 'Kitchen') === 'Kitchen' ? ' selected' : '') + '>Kitchen</option><option value="Marquee"' + (edit && a.area === 'Marquee' ? ' selected' : '') + '>Marquee (only checked around a Marquee function)</option></select>', 200) +
       fld("Where it is", '<input data-f="loc"' + INP + ' placeholder="Main kitchen, Bar, Cellar…" value="' + escA(edit ? a.location || "" : "") + '">') + '</div>' + ROW +
-      fld("Lowest allowed (°C)", '<input data-f="min" type="number" step="0.1"' + INP + ' placeholder="No lower limit" value="' + escA(edit && a.min_c !== null && a.min_c !== undefined ? a.min_c : "") + '">', 150) +
-      fld("Highest allowed (°C)", '<input data-f="max" type="number" step="0.1"' + INP + ' placeholder="No upper limit" value="' + escA(edit && a.max_c !== null && a.max_c !== undefined ? a.max_c : "") + '">', 150) + '</div>' +
+      fld("Lowest allowed (°C)", '<input data-f="min" data-temp type="number" step="0.1"' + INP + ' placeholder="No lower limit" value="' + escA(edit && a.min_c !== null && a.min_c !== undefined ? a.min_c : "") + '">', 150) +
+      fld("Highest allowed (°C)", '<input data-f="max" data-temp type="number" step="0.1"' + INP + ' placeholder="No upper limit" value="' + escA(edit && a.max_c !== null && a.max_c !== undefined ? a.max_c : "") + '">', 150) + '</div>' +
     '<div data-r="hint" class="muted" style="margin:0 0 10px"></div>' +
     '<label style="display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin:0 0 10px;font-weight:700"><input type="checkbox" data-f="active"' + (!edit || a.active ? " checked" : "") + ' style="width:20px;height:20px;margin-right:8px">In use (staff can record against it)</label>' +
     '<div class="addbar"><button class="primary" data-a="save">' + (edit ? "Save changes" : "Add this appliance") + '</button><button data-a="cancel">Cancel</button><span class="muted" data-r="msg"></span></div>');
