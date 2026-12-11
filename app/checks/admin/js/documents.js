@@ -38,10 +38,9 @@ function tagChip(t, on){
   return '<span style="display:inline-block;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:700;margin:2px 4px 0 0;'+(on?'background:#141414;color:#fff':'background:#ece9df;color:#444')+'">'+esc(t)+'</span>';
 }
 /* ---------- choosing the file: scan it with the camera (straightened, black and white, same scanner as the petty cash receipts) or upload one ---------- */
-var PICK_HINT = "Scan it lying flat and it is straightened and saved as a black and white copy. For more than one page, scan each page in turn and they are joined into one PDF. Or upload a photo or file you already have.";
+var PICK_HINT = "Take a photo of each page: the edges are found for you, and when you press Done you can check the whole document and fix any page. Several pages are joined into one PDF. Or upload a photo or file you already have.";
 function pickerHtml(p){
-  return '<input type="file" id="'+p+'Scan" accept="image/*" capture="environment" data-scan="document" hidden>' +
-    '<input type="file" id="'+p+'Up" hidden><div id="'+p+'Box" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px"></div>';
+  return '<input type="file" id="'+p+'Up" hidden><div id="'+p+'Box" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px"></div>';
 }
 /* a photo from the library can be huge (or HEIC): redraw it as a JPEG no wider than 2000px; PDFs and other files go as they are, up to 20 MB */
 function prepareUpload(file){
@@ -135,7 +134,14 @@ function pagesToPdf(files){
 /* The picker holds the pages scanned or photographed so far (one file, or several joined into one PDF), or a single PDF/other file that was uploaded. */
 function makePicker(p){
   var st = { pages:[], single:null, urls:[] };      // pages: [{ file, scanned }]
-  var scanIn = $(p+"Scan"), upIn = $(p+"Up"), box = $(p+"Box");
+  var upIn = $(p+"Up"), box = $(p+"Box");
+  /* the batch scanner (docbatch.js): take all the photos, then check and fix them as one document */
+  function openBatch(start){
+    if(!window.DocBatch || !window.DocScan){ toast("The scanner could not load. Use Upload a photo or file instead"); return; }
+    window.DocBatch.open(st.single ? [] : st.pages, { start:start }).then(function(res){
+      if(res){ st.single = null; st.pages = res; draw(); }
+    });
+  }
   function revoke(){ st.urls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} }); st.urls = []; }
   function url(f){ try{ var u = URL.createObjectURL(f); st.urls.push(u); return u; }catch(e){ return ""; } }
   function btn(id, label){ return '<button type="button" id="'+p+id+'">'+label+'</button>'; }
@@ -143,7 +149,7 @@ function makePicker(p){
     revoke();
     if(!st.pages.length && !st.single){
       box.innerHTML = btn("ScanBtn","Scan the document") + btn("UpBtn","Upload a photo or file") + '<span class="muted" style="font-size:12px">'+PICK_HINT+'</span>';
-      $(p+"ScanBtn").onclick = function(){ scanIn.click(); };
+      $(p+"ScanBtn").onclick = function(){ openBatch("capture"); };
       $(p+"UpBtn").onclick = function(){ upIn.click(); };
       return;
     }
@@ -163,8 +169,9 @@ function makePicker(p){
         '<button type="button" data-pg="'+i+'" data-rm="1" style="padding:0 7px;font-size:12px" aria-label="Remove page">&times;</button></span>';
     });
     box.innerHTML = h + '<div style="flex-basis:100%"></div><span class="pill valid">'+(n===1 ? (st.pages[0].scanned ? "Document scanned" : "Photo attached") : n+" pages, saved as one PDF")+'</span>' +
-      btn("Again", n===1 ? "Scan another page" : "Scan another page") + btn("Another","Add a photo or file") + btn("Del", n===1 ? "Remove" : "Start again");
-    $(p+"Again").onclick = function(){ scanIn.click(); };
+      btn("Check","Check and fix pages") + btn("Again","Scan another page") + btn("Another","Add a photo or file") + btn("Del", n===1 ? "Remove" : "Start again");
+    $(p+"Check").onclick = function(){ openBatch("review"); };
+    $(p+"Again").onclick = function(){ openBatch("capture"); };
     $(p+"Another").onclick = function(){ upIn.click(); };
     $(p+"Del").onclick = function(){ st.pages = []; draw(); };
     Array.prototype.forEach.call(box.querySelectorAll("button[data-pg]"), function(b){
@@ -176,17 +183,11 @@ function makePicker(p){
       };
     });
   }
-  /* the scanner (docscan.js) straightens a chosen photo, then lets the change through; cancelling it leaves whatever was there */
-  scanIn.addEventListener("change", function(){
-    var f = scanIn.files && scanIn.files[0]; scanIn.value = "";
-    if(f){ st.single = null; st.pages.push({ file:f, scanned:true }); }
-    draw();
-  });
   upIn.addEventListener("change", function(){
     var f = upIn.files && upIn.files[0]; if(!f) return;
     prepareUpload(f).then(function(ready){
       upIn.value = ""; if(!ready) return;
-      if(/^image\//i.test(ready.type)){ st.single = null; st.pages.push({ file:ready, scanned:false }); }       // a photo is another page
+      if(/^image\//i.test(ready.type)){ st.single = null; st.pages.push({ file:ready, scanned:false, orig:null }); }       // a photo is another page
       else { st.pages = []; st.single = ready; }                                                               // a PDF or other file goes up as it is
       draw();
     });
@@ -194,7 +195,7 @@ function makePicker(p){
   draw();
   return {
     count:function(){ return st.single ? 1 : st.pages.length; },
-    clear:function(){ st.pages = []; st.single = null; scanIn.value = ""; upIn.value = ""; draw(); },
+    clear:function(){ st.pages = []; st.single = null; upIn.value = ""; draw(); },
     /* Promise of the file to save: the file as it is, one scanned page named after the document, or all pages joined into a PDF named after the document */
     fileFor:function(title){
       var safe = String(title||"document").replace(/[^a-zA-Z0-9 ._()-]/g,"").slice(0,60) || "document";

@@ -7,7 +7,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = 'v4';
+  const VERSION = 'v4b';   // v4 + corners/rot/onResult options on scan(), and auto() for batch scanning (Checks Admin copy only)
   const MAX_SRC = 2600;
   const MAX_OUT = 2200;
   const PAD = 26;
@@ -486,7 +486,7 @@
       document.documentElement.style.overflow = 'hidden';
 
       let pts = null, autoFound = false;
-      let scale = 1, mode = 'adjust', result = null, bw = true, dragging = -1;
+      let scale = 1, mode = 'adjust', result = null, bw = true, dragging = -1, rotCount = 0;
       const cv = el('canvas');
       const ctx = cv.getContext('2d');
 
@@ -584,6 +584,7 @@
             const h = src.height;
             pts = pts.map(p => [h - p[1], p[0]]);
             src = rotateCanvas(src);
+            rotCount = (rotCount + 1) % 4;
             layout();
           }),
           btn('Use original photo', () => done(file)),
@@ -620,6 +621,7 @@
           lab,
           btn('Use this scan', () => {
             const type = bw ? 'image/png' : 'image/jpeg';
+            if (opts.onResult) { try { opts.onResult({ pts: pts.map(p => [p[0], p[1]]), rot: rotCount, bw }); } catch (e) { /* the caller's problem */ } }
             result.toBlob(b => {
               if (!b) { done(file); return; }
               done(new File([b], (opts.name || 'scan') + '-' + stamp() + (bw ? '.png' : '.jpg'), { type }));
@@ -638,8 +640,14 @@
       setTimeout(() => {
         loadCanvas(file).then(c => {
           src = c;
-          try { pts = detectCorners(src); } catch (err) { console.error('DocScan detect', err); pts = guess(src.width, src.height); }
-          autoFound = !!pts.auto;
+          // re-editing a page that was scanned before: start from the corners and turn it had
+          for (let i = 0; i < (opts.rot || 0); i++) src = rotateCanvas(src);
+          rotCount = (opts.rot || 0) % 4;
+          if (opts.corners) { pts = opts.corners.map(p => [p[0], p[1]]); autoFound = true; }
+          else {
+            try { pts = detectCorners(src); } catch (err) { console.error('DocScan detect', err); pts = guess(src.width, src.height); }
+            autoFound = !!pts.auto;
+          }
           showAdjust();
         }).catch(err => {
           console.error('DocScan load', err);
@@ -650,6 +658,21 @@
         });
       }, 30);
     });
+  }
+
+  // Straighten and clean up a photo without asking anything: finds the corners itself. Resolves { file, pts, rot, found }.
+  // found is false when the page edges could not be seen (the whole photo is used), so the caller can flag the page to be checked.
+  async function auto(file, opts) {
+    opts = opts || {};
+    const src = await loadCanvas(file);
+    let pts;
+    try { pts = detectCorners(src); } catch (err) { console.error('DocScan detect', err); pts = guess(src.width, src.height); }
+    const found = !!pts.auto;
+    const img = warp(src, pts);
+    if (!img) throw new Error('Could not straighten that photo');
+    const blob = await new Promise(res => toCanvas(blackAndWhite(img)).toBlob(res, 'image/png'));
+    if (!blob) throw new Error('Could not save that scan');
+    return { file: new File([blob], (opts.name || 'scan') + '-' + stamp() + '.png', { type: 'image/png' }), pts: pts.map(p => [p[0], p[1]]), rot: 0, found };
   }
 
   // Auto-attach: <input type="file" data-scan> offers the scanner for any photo chosen.
@@ -681,5 +704,5 @@
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }, true);
 
-  global.DocScan = { version: VERSION,  scan, detectCorners, warp, blackAndWhite };
+  global.DocScan = { version: VERSION,  scan, auto, injectCss, detectCorners, warp, blackAndWhite };
 })(window);
