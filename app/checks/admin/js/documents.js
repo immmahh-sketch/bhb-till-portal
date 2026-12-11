@@ -38,7 +38,7 @@ function tagChip(t, on){
   return '<span style="display:inline-block;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:700;margin:2px 4px 0 0;'+(on?'background:#141414;color:#fff':'background:#ece9df;color:#444')+'">'+esc(t)+'</span>';
 }
 /* ---------- choosing the file: scan it with the camera (straightened, black and white, same scanner as the petty cash receipts) or upload one ---------- */
-var PICK_HINT = "Scan it lying flat and it is straightened and saved as a black and white copy, or upload a photo or file you already have.";
+var PICK_HINT = "Scan it lying flat and it is straightened and saved as a black and white copy. For more than one page, scan each page in turn and they are joined into one PDF. Or upload a photo or file you already have.";
 function pickerHtml(p){
   return '<input type="file" id="'+p+'Scan" accept="image/*" capture="environment" data-scan="document" hidden>' +
     '<input type="file" id="'+p+'Up" hidden><div id="'+p+'Box" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px"></div>';
@@ -73,42 +73,142 @@ function prepareUpload(file){
     r.readAsDataURL(file);
   });
 }
+/* ---------- several pages become one PDF ---------- */
+function strBytes(t){ var u = new Uint8Array(t.length); for(var i=0;i<t.length;i++) u[i] = t.charCodeAt(i) & 255; return u; }
+function loadImg(file){
+  return new Promise(function(resolve, reject){
+    var url; try{ url = URL.createObjectURL(file); }catch(e){ reject(new Error("could not read a page")); return; }
+    var im = new Image();
+    im.onload = function(){ resolve({ im:im, url:url }); };
+    im.onerror = function(){ try{ URL.revokeObjectURL(url); }catch(e){} reject(new Error("could not read a page")); };
+    im.src = url;
+  });
+}
+/* every page is redrawn as a JPEG (no wider than 2000px) and placed on its own page, A4 wide */
+function pageJpeg(file){
+  return loadImg(file).then(function(r){
+    var im = r.im, k = Math.min(1, 2000/Math.max(im.width, im.height)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(im.width*k)); c.height = Math.max(1, Math.round(im.height*k));
+    var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    try{ URL.revokeObjectURL(r.url); }catch(e){}
+    return new Promise(function(resolve, reject){
+      if(!c.toBlob){ reject(new Error("this browser can't join pages")); return; }
+      c.toBlob(function(b){
+        if(!b){ reject(new Error("could not read a page")); return; }
+        var fr = new FileReader();
+        fr.onload = function(){ resolve({ bytes:new Uint8Array(fr.result), w:c.width, h:c.height }); };
+        fr.onerror = function(){ reject(new Error("could not read a page")); };
+        fr.readAsArrayBuffer(b);
+      }, "image/jpeg", 0.88);
+    });
+  });
+}
+function pagesToPdf(files){
+  var chain = Promise.resolve(), pages = [];
+  files.forEach(function(f){ chain = chain.then(function(){ return pageJpeg(f); }).then(function(pg){ pages.push(pg); }); });
+  return chain.then(function(){
+    var parts = [], pos = 0, offs = [];
+    function put(x){ var u = typeof x==="string" ? strBytes(x) : x; parts.push(u); pos += u.length; }
+    function obj(n, body){ offs[n] = pos; put(n+" 0 obj\n"+body+"\nendobj\n"); }
+    put("%PDF-1.4\n");
+    var n = pages.length, kids = [];
+    for(var i=0;i<n;i++) kids.push((3+i*3)+" 0 R");
+    obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    obj(2, "<< /Type /Pages /Kids ["+kids.join(" ")+"] /Count "+n+" >>");
+    pages.forEach(function(pg, i){
+      var pw = 595, ph = Math.round(595*pg.h/pg.w*100)/100, base = 3+i*3;
+      obj(base, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pw+" "+ph+"] /Resources << /XObject << /Im0 "+(base+2)+" 0 R >> >> /Contents "+(base+1)+" 0 R >>");
+      var cs = "q "+pw+" 0 0 "+ph+" 0 0 cm /Im0 Do Q";
+      obj(base+1, "<< /Length "+cs.length+" >>\nstream\n"+cs+"\nendstream");
+      offs[base+2] = pos;
+      put((base+2)+" 0 obj\n<< /Type /XObject /Subtype /Image /Width "+pg.w+" /Height "+pg.h+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+pg.bytes.length+" >>\nstream\n");
+      put(pg.bytes); put("\nendstream\nendobj\n");
+    });
+    var total = 3+n*3, xref = pos;
+    var x = "xref\n0 "+total+"\n0000000000 65535 f \n";
+    for(var j=1;j<total;j++){ var o = String(offs[j]); while(o.length<10) o = "0"+o; x += o+" 00000 n \n"; }
+    put(x+"trailer\n<< /Size "+total+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n");
+    return new Blob(parts, { type:"application/pdf" });
+  });
+}
+
+/* The picker holds the pages scanned or photographed so far (one file, or several joined into one PDF), or a single PDF/other file that was uploaded. */
 function makePicker(p){
-  var st = { file:null, scanned:false, url:"" };
+  var st = { pages:[], single:null, urls:[] };      // pages: [{ file, scanned }]
   var scanIn = $(p+"Scan"), upIn = $(p+"Up"), box = $(p+"Box");
+  function revoke(){ st.urls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} }); st.urls = []; }
+  function url(f){ try{ var u = URL.createObjectURL(f); st.urls.push(u); return u; }catch(e){ return ""; } }
+  function btn(id, label){ return '<button type="button" id="'+p+id+'">'+label+'</button>'; }
   function draw(){
-    if(st.url){ try{ URL.revokeObjectURL(st.url); }catch(e){} st.url = ""; }
-    if(!st.file){
-      box.innerHTML = '<button type="button" id="'+p+'ScanBtn">Scan the document</button><button type="button" id="'+p+'UpBtn">Upload a photo or file</button><span class="muted" style="font-size:12px">'+PICK_HINT+'</span>';
+    revoke();
+    if(!st.pages.length && !st.single){
+      box.innerHTML = btn("ScanBtn","Scan the document") + btn("UpBtn","Upload a photo or file") + '<span class="muted" style="font-size:12px">'+PICK_HINT+'</span>';
       $(p+"ScanBtn").onclick = function(){ scanIn.click(); };
       $(p+"UpBtn").onclick = function(){ upIn.click(); };
       return;
     }
-    var f = st.file, isImg = /^image\//i.test(f.type);
-    try{ st.url = URL.createObjectURL(f); }catch(e){ st.url = ""; }
-    var shown = isImg && st.url ? '<img src="'+escA(st.url)+'" alt="The document" style="height:84px;border:1px solid #ccc;border-radius:6px;vertical-align:middle">' : '<span class="pill none">'+esc(f.name||"file")+'</span>';
-    box.innerHTML = (st.url ? '<a href="'+escA(st.url)+'" target="_blank">'+shown+'</a>' : shown) +
-      '<span class="pill valid">'+(st.scanned ? "Document scanned" : "File attached")+'</span>' +
-      '<button type="button" id="'+p+'Again">Scan again</button><button type="button" id="'+p+'Another">Upload another</button><button type="button" id="'+p+'Del">Remove</button>';
+    if(st.single){
+      box.innerHTML = '<a href="'+escA(url(st.single))+'" target="_blank"><span class="pill none">'+esc(st.single.name||"file")+'</span></a><span class="pill valid">File attached</span>' + btn("Another","Replace it") + btn("Del","Remove");
+      $(p+"Another").onclick = function(){ upIn.click(); };
+      $(p+"Del").onclick = function(){ st.single = null; draw(); };
+      return;
+    }
+    var n = st.pages.length, h = "";
+    st.pages.forEach(function(pg, i){
+      var u = url(pg.file);
+      h += '<span style="display:inline-block;text-align:center;margin:0 6px 6px 0"><a href="'+escA(u)+'" target="_blank"><img src="'+escA(u)+'" alt="Page '+(i+1)+'" style="height:84px;border:1px solid #ccc;border-radius:6px;display:block"></a>' +
+        '<span class="muted" style="font-size:11px">Page '+(i+1)+'</span><br>' +
+        (i>0 ? '<button type="button" data-pg="'+i+'" data-mv="-1" style="padding:0 7px;font-size:12px" aria-label="Move earlier">&larr;</button>' : "") +
+        (i<n-1 ? '<button type="button" data-pg="'+i+'" data-mv="1" style="padding:0 7px;font-size:12px" aria-label="Move later">&rarr;</button>' : "") +
+        '<button type="button" data-pg="'+i+'" data-rm="1" style="padding:0 7px;font-size:12px" aria-label="Remove page">&times;</button></span>';
+    });
+    box.innerHTML = h + '<div style="flex-basis:100%"></div><span class="pill valid">'+(n===1 ? (st.pages[0].scanned ? "Document scanned" : "Photo attached") : n+" pages, saved as one PDF")+'</span>' +
+      btn("Again", n===1 ? "Scan another page" : "Scan another page") + btn("Another","Add a photo or file") + btn("Del", n===1 ? "Remove" : "Start again");
     $(p+"Again").onclick = function(){ scanIn.click(); };
     $(p+"Another").onclick = function(){ upIn.click(); };
-    $(p+"Del").onclick = function(){ st.file = null; st.scanned = false; scanIn.value = ""; upIn.value = ""; draw(); };
+    $(p+"Del").onclick = function(){ st.pages = []; draw(); };
+    Array.prototype.forEach.call(box.querySelectorAll("button[data-pg]"), function(b){
+      b.onclick = function(){
+        var i = +b.getAttribute("data-pg");
+        if(b.getAttribute("data-rm")){ st.pages.splice(i, 1); }
+        else { var j = i + (+b.getAttribute("data-mv")); var t = st.pages[i]; st.pages[i] = st.pages[j]; st.pages[j] = t; }
+        draw();
+      };
+    });
   }
   /* the scanner (docscan.js) straightens a chosen photo, then lets the change through; cancelling it leaves whatever was there */
-  scanIn.addEventListener("change", function(){ var f = scanIn.files && scanIn.files[0]; if(f){ st.file = f; st.scanned = true; upIn.value = ""; } draw(); });
+  scanIn.addEventListener("change", function(){
+    var f = scanIn.files && scanIn.files[0]; scanIn.value = "";
+    if(f){ st.single = null; st.pages.push({ file:f, scanned:true }); }
+    draw();
+  });
   upIn.addEventListener("change", function(){
     var f = upIn.files && upIn.files[0]; if(!f) return;
-    prepareUpload(f).then(function(ready){ upIn.value = ""; if(!ready) return; st.file = ready; st.scanned = false; scanIn.value = ""; draw(); });
+    prepareUpload(f).then(function(ready){
+      upIn.value = ""; if(!ready) return;
+      if(/^image\//i.test(ready.type)){ st.single = null; st.pages.push({ file:ready, scanned:false }); }       // a photo is another page
+      else { st.pages = []; st.single = ready; }                                                               // a PDF or other file goes up as it is
+      draw();
+    });
   });
   draw();
   return {
-    get:function(){ return st.file; },
-    clear:function(){ st.file = null; st.scanned = false; scanIn.value = ""; upIn.value = ""; draw(); },
-    /* the file to save: a scanned page is named after the document instead of "document.png" */
+    count:function(){ return st.single ? 1 : st.pages.length; },
+    clear:function(){ st.pages = []; st.single = null; scanIn.value = ""; upIn.value = ""; draw(); },
+    /* Promise of the file to save: the file as it is, one scanned page named after the document, or all pages joined into a PDF named after the document */
     fileFor:function(title){
-      var f = st.file; if(!f || !st.scanned) return f;
-      var ext = /png/i.test(f.type) ? "png" : /jpe?g/i.test(f.type) ? "jpg" : "png";
-      try{ return new File([f], String(title||"document").replace(/[^a-zA-Z0-9 ._()-]/g,"").slice(0,60)+"."+ext, { type:f.type||"image/png" }); }catch(e){ return f; }
+      var safe = String(title||"document").replace(/[^a-zA-Z0-9 ._()-]/g,"").slice(0,60) || "document";
+      if(st.single) return Promise.resolve(st.single);
+      if(!st.pages.length) return Promise.resolve(null);
+      if(st.pages.length===1){
+        var f = st.pages[0].file;
+        if(!st.pages[0].scanned) return Promise.resolve(f);
+        var ext = /png/i.test(f.type) ? "png" : /jpe?g/i.test(f.type) ? "jpg" : "png";
+        try{ return Promise.resolve(new File([f], safe+"."+ext, { type:f.type||"image/png" })); }catch(e){ return Promise.resolve(f); }
+      }
+      return pagesToPdf(st.pages.map(function(x){ return x.file; })).then(function(blob){
+        try{ return new File([blob], safe+".pdf", { type:"application/pdf" }); }catch(e){ blob.name = safe+".pdf"; return blob; }
+      });
     }
   };
 }
@@ -545,15 +645,17 @@ function openManageTypes(){
 /* ---------- add ---------- */
 function addDocument(){
   var title = trim($("dxTitle").value);
-  var f = DS.addPick ? DS.addPick.fileFor(title) : null;
   if(!$("dxCat").value){ toast("Choose the type of document (add one with + New type)"); return; }
-  if(!f || !title){ toast("Scan or choose a file and enter a title"); return; }
-  var btn = $("dxUpload"); btn.disabled = true; btn.textContent = "Uploading…";
+  if(!DS.addPick || !DS.addPick.count() || !title){ toast("Scan or choose a file and enter a title"); return; }
+  var btn = $("dxUpload"); btn.disabled = true; btn.textContent = DS.addPick.count()>1 ? "Joining the pages…" : "Uploading…";
   var tags = parseTags($("dxTags").value), folder = trim($("dxFolder").value);
   var issued = $("dxIssued").value || (DS.addAuto && DS.addAuto.used() ? ymd(new Date()) : "");     // automatic expiry with no issue date counts from today, so record today as the issue date
-  var row = { category:$("dxCat").value, title:title, file_name:f.name, folder:folder||null, tags:tags.length?tags:null,
+  var row = { category:$("dxCat").value, title:title, folder:folder||null, tags:tags.length?tags:null,
     issued_date:issued||null, expiry_date:$("dxExpiry").value||null, uploaded_by:adminName(), version:1, archived:false };
-  uploadFile(f).then(function(url){
+  DS.addPick.fileFor(title).then(function(f){
+    row.file_name = f.name; btn.textContent = "Uploading…";
+    return uploadFile(f);
+  }).then(function(url){
     row.file_url = url;
     return sb("compliance_documents", { method:"POST", prefer:"return=minimal", body:[row] });
   }).then(function(){
@@ -681,12 +783,14 @@ function openNewVersion(id){
   var na = wireAuto(function(){ return d.category; }, $("nvIssued"), $("nvExpiry"), $("nvAuto")); na.refresh();
   $("nvCancel").onclick = function(){ m.remove(); };
   $("nvSave").onclick = function(){
-    var f = npk.fileFor(d.title);
-    if(!f){ toast("Scan or choose the new file"); return; }
-    var btn = $("nvSave"); btn.disabled = true; btn.textContent = "Uploading…";
+    if(!npk.count()){ toast("Scan or choose the new file"); return; }
+    var btn = $("nvSave"); btn.disabled = true; btn.textContent = npk.count()>1 ? "Joining the pages…" : "Uploading…";
     var row = { category:d.category, title:d.title, folder:d.folder||null, tags:tagsOf(d).length?tagsOf(d):null, version:nv, replaces_id:d.id, archived:false,
-      file_name:f.name, issued_date:$("nvIssued").value||(na.used() ? ymd(new Date()) : null), expiry_date:$("nvExpiry").value||null, uploaded_by:adminName() };
-    uploadFile(f).then(function(url){
+      issued_date:$("nvIssued").value||(na.used() ? ymd(new Date()) : null), expiry_date:$("nvExpiry").value||null, uploaded_by:adminName() };
+    npk.fileFor(d.title).then(function(f){
+      row.file_name = f.name; btn.textContent = "Uploading…";
+      return uploadFile(f);
+    }).then(function(url){
       row.file_url = url;
       return sb("compliance_documents", { method:"POST", prefer:"return=representation", body:[row] });
     }).then(function(){
