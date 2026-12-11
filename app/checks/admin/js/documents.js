@@ -146,30 +146,91 @@ function wireAuto(getCat, issEl, expEl, hintEl){
   expEl.onchange = expEl.oninput = function(){ st.manual = true; st.set = false; refresh(); };
   return { refresh:refresh, reset:function(){ st.manual = false; st.set = false; hintEl.textContent = ""; }, used:function(){ return st.set && !st.manual; } };
 }
+/* Categories (Fire Safety, Water Safety...) hold the types. compliance_documents.category stays the TYPE name, so the category of a document is found through its type. */
+var CATS = [];
+function catNameOfType(t){
+  var k = String(t||"").toLowerCase();
+  for(var i=0;i<TYPES.length;i++){
+    if(String(TYPES[i].name).toLowerCase()!==k) continue;
+    for(var j=0;j<CATS.length;j++){ if(CATS[j].id===TYPES[i].category_id) return CATS[j].name; }
+    return "Other";
+  }
+  return "Other";
+}
+function groupNames(){
+  if(!CATS.length) return [];
+  var names = CATS.map(function(c){ return c.name; });
+  if(names.indexOf("Other")<0) names.push("Other");
+  return names;
+}
+function typesIn(group){
+  var out = [];
+  TYPES.forEach(function(t){ if(catNameOfType(t.name)===group && String(t.name).toLowerCase()!=="other") out.push(t.name); });
+  TYPES.forEach(function(t){ if(String(t.name).toLowerCase()==="other" && catNameOfType(t.name)===group) out.push(t.name); });
+  return out;
+}
 function applyTypes(rows){
   if(rows && rows.length) TYPES = rows;
   if(typeof DOC_CATS==="undefined" || !rows || !rows.length) return;
   var names = [], seen = {};
-  rows.forEach(function(r){ var n = trim(r.name), k = n.toLowerCase(); if(n && !seen[k]){ seen[k] = 1; names.push(n); } });
-  var oi = -1; names.forEach(function(n, i){ if(n.toLowerCase()==="other") oi = i; });
-  var other = oi>=0 ? names.splice(oi, 1)[0] : "Other";
-  names.push(other);
+  function add(n){ var k = String(n).toLowerCase(); if(n && !seen[k]){ seen[k] = 1; names.push(n); } }
+  if(CATS.length) groupNames().forEach(function(g){ typesIn(g).forEach(function(n){ if(n.toLowerCase()!=="other") add(n); }); });
+  rows.forEach(function(r){ var n = trim(r.name); if(n.toLowerCase()!=="other") add(n); });
+  names.push("Other");
   DOC_CATS.length = 0; names.forEach(function(n){ DOC_CATS.push(n); });
 }
 function loadTypes(){
-  /* valid_months may not exist yet if its migration hasn't run: fall back to names only */
-  return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months&order=sort_order.asc,name.asc")
-    .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order&order=sort_order.asc,name.asc"); })
-    .then(applyTypes).catch(function(){});
+  /* the newer columns/tables may not exist yet if their migrations haven't run: fall back step by step */
+  return sbAll("compliance_doc_categories?select=id,name,sort_order&order=sort_order.asc,name.asc").catch(function(){ return []; }).then(function(c){
+    CATS = c || [];
+    return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months,category_id&order=sort_order.asc,name.asc")
+      .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months&order=sort_order.asc,name.asc"); })
+      .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order&order=sort_order.asc,name.asc"); });
+  }).then(applyTypes).catch(function(){});
 }
-function fillTypeSelect(sel, want){
-  if(!sel) return;
-  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
-  sel.innerHTML = cats.map(function(c){ return '<option value="'+escA(c)+'">'+esc(c)+'</option>'; }).join("");
-  if(want && cats.indexOf(want)>=0) sel.value = want;
+function optsHtml(list, sel){ return list.map(function(c){ return '<option value="'+escA(c)+'"'+(c===sel?" selected":"")+'>'+esc(c)+'</option>'; }).join(""); }
+/* a Category select and the Type select under it; the type list follows the category. Without categories (table not there) only the type list is used. */
+function fillPair(gEl, tEl, wantType, wantGroup){
+  if(!tEl) return;
+  var names = groupNames(), g = "";
+  if(gEl){
+    gEl.style.display = names.length ? "" : "none";
+    var cur = wantGroup || (wantType ? catNameOfType(wantType) : "") || gEl.value;
+    gEl.innerHTML = optsHtml(names, names.indexOf(cur)>=0 ? cur : names[0]);
+    g = names.length ? gEl.value : "";
+  }
+  var list = g ? typesIn(g) : ((typeof DOC_CATS!=="undefined") ? DOC_CATS.slice() : []);
+  if(wantType && list.indexOf(wantType)<0 && catNameOfType(wantType)===g || (wantType && !g && list.indexOf(wantType)<0)) list.push(wantType);
+  tEl.innerHTML = list.length ? optsHtml(list, wantType) : '<option value="">(no types in this category yet: use + New type)</option>';
+  if(wantType && list.indexOf(wantType)>=0) tEl.value = wantType;
+}
+function fillAddSelects(wantType, wantGroup){ fillPair($("dxGroup"), $("dxCat"), wantType, wantGroup); }
+/* the filter above the table: every category, then its types under it */
+function fillFilter(){
+  var sel = $("dxfCat"); if(!sel) return;
+  var groups = groupNames(), h = '<option value="">All categories and types</option>', inList = {};
+  (typeof DOC_CATS!=="undefined" ? DOC_CATS : []).forEach(function(c){ inList[c] = 1; });
+  if(groups.length){
+    groups.forEach(function(g){
+      var ts = typesIn(g);
+      h += '<optgroup label="'+escA(g)+'"><option value="cat:'+escA(g)+'">Everything in '+esc(g)+'</option>' + ts.map(function(t){ return '<option value="'+escA(t)+'">'+esc(t)+'</option>'; }).join("") + '</optgroup>';
+    });
+  } else {
+    h += optsHtml(typeof DOC_CATS!=="undefined" ? DOC_CATS : [], "");
+  }
+  var extra = [];
+  DS.docs.forEach(function(d){ if(d.category && !inList[d.category] && extra.indexOf(d.category)<0) extra.push(d.category); });
+  if(extra.length) h += '<optgroup label="Not in the list">'+extra.map(function(t){ return '<option value="'+escA(t)+'">'+esc(t)+'</option>'; }).join("")+'</optgroup>';
+  if(sel._sig!==h){ sel._sig = h; sel.innerHTML = h; }
+  sel.value = DS.cat; if(sel.value!==DS.cat){ DS.cat = ""; sel.value = ""; }
+}
+function docMatchesCat(d){
+  if(!DS.cat) return true;
+  if(DS.cat.indexOf("cat:")===0) return catNameOfType(d.category)===DS.cat.slice(4);
+  return d.category===DS.cat;
 }
 function load(){
-  return loadTypes().then(function(){ return sbAll("compliance_documents?select=*&order=title.asc"); }).then(function(rows){ DS.docs = rows || []; fillTypeSelect($("dxCat"), $("dxCat") && $("dxCat").value); });
+  return loadTypes().then(function(){ return sbAll("compliance_documents?select=*&order=title.asc"); }).then(function(rows){ DS.docs = rows || []; if($("dxCat")) fillAddSelects($("dxCat").value); });
 }
 function reloadAndDraw(){
   var tk = DS.token;
@@ -181,16 +242,16 @@ function kvRow(k, v){ return '<div class="kv"><span class="muted" style="font-si
 function render(box){
   DS.box = box; DS.token++;
   var tk = DS.token;
-  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
-  var catOptsAdd = cats.map(function(c){ return '<option value="'+escA(c)+'">'+esc(c)+'</option>'; }).join("");
   box.innerHTML =
     '<h2 class="pagetitle">Compliance documents</h2>' +
     '<p class="muted" style="margin:0 0 12px">The certificates, service records and policies the venue has to keep. Click a tile to see only those; file them in folders and tag them to find them quickly.</p>' +
     '<div id="dxTiles"><div class="card muted">Loading…</div></div>' +
     '<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Add a document</h3><div class="addbar">' +
-      '<select id="dxCat">'+catOptsAdd+'</select>' +
+      '<select id="dxGroup" title="Category" aria-label="Category"></select>' +
+      '<select id="dxCat" title="Type of document" aria-label="Type of document"></select>' +
       '<button type="button" id="dxNewType" title="Add a type of document that is not in the list" style="'+SM+'">+ New type</button>' +
-      '<button type="button" id="dxManage" title="Set how many months each type lasts" style="'+SM+'">Manage types</button>' +
+      '<button type="button" id="dxNewCat" title="Add a category such as Water Safety" style="'+SM+'">+ New category</button>' +
+      '<button type="button" id="dxManage" title="Move types between categories and set how many months each lasts" style="'+SM+'">Manage types</button>' +
       '<input id="dxTitle" placeholder="Title (e.g. Annual fire alarm service)" style="min-width:220px">' +
       '<input id="dxFolder" list="dxFolderList" placeholder="Folder (optional)" style="min-width:150px">' +
       '<input id="dxTags" placeholder="Tags, separated by commas" style="min-width:180px">' +
@@ -204,18 +265,21 @@ function render(box){
     '<div class="card"><div class="muted" style="font-weight:700;margin-bottom:6px">Folders</div><div id="dxFolders"></div>' +
       '<div id="dxTagsWrap" class="hidden"><div class="muted" style="font-weight:700;margin:8px 0 6px">Tags</div><div id="dxTagRow"></div></div></div>' +
     '<div class="card"><div class="addbar">' +
-      '<select id="dxfCat"><option value="">All types of document</option></select>' +
+      '<select id="dxfCat"><option value="">All categories and types</option></select>' +
       '<input id="dxfQ" placeholder="Search title, folder or tag…" style="min-width:200px">' +
       '<label class="muted" style="display:inline-flex;align-items:center"><input type="checkbox" id="dxArch" style="width:18px;height:18px;margin-right:6px"> Show archived</label>' +
       '<span class="muted" id="dxCount"></span>' +
       '<span id="dxClr"></span>' +
       '<button id="dxCsv">Download CSV</button>' +
     '</div></div>' +
-    '<div class="tablewrap"><table><thead><tr><th>Category</th><th>Title</th><th>Status</th><th>Issued</th><th>Expires</th><th>File</th><th></th></tr></thead><tbody id="dxBody"></tbody></table></div>';
+    '<div class="tablewrap"><table><thead><tr><th>Type</th><th>Title</th><th>Status</th><th>Issued</th><th>Expires</th><th>File</th><th></th></tr></thead><tbody id="dxBody"></tbody></table></div>';
 
   $("dxfQ").value = DS.q; $("dxArch").checked = DS.showArch;
   $("dxUpload").onclick = addDocument;
   $("dxNewType").onclick = function(){ openNewType(); };
+  $("dxNewCat").onclick = function(){ openNewCategory(); };
+  fillAddSelects();
+  $("dxGroup").onchange = function(){ fillAddSelects(); DS.addAuto.refresh(); };
   $("dxManage").onclick = function(){ openManageTypes(); };
   DS.addPick = makePicker("dx");
   DS.addAuto = wireAuto(function(){ return $("dxCat").value; }, $("dxIssued"), $("dxExpiry"), $("dxAuto"));
@@ -229,7 +293,7 @@ function render(box){
     var act = el.getAttribute("data-act"), id = el.getAttribute("data-id"), v = el.getAttribute("data-v");
     if(act==="tile"){ DS.status = (DS.status===v ? "" : v); draw(); }
     else if(act==="clr"){ DS.status = ""; draw(); }
-    else if(act==="miss"){ $("dxCat").value = v; DS.addAuto.refresh(); $("dxTitle").focus(); }
+    else if(act==="miss"){ fillAddSelects(v); DS.addAuto.refresh(); $("dxTitle").focus(); }
     else if(act==="folder"){ DS.folder = v; DS.fname = el.getAttribute("data-n") || ""; draw(); }
     else if(act==="tag"){ DS.tag = (DS.tag===v ? "" : v); draw(); }
     else if(act==="open") openDetail(id);
@@ -303,21 +367,19 @@ function draw(){
   }).join("");
 
   /* category filter: usual list plus any other category already in use */
-  var allCats = cats.slice();
-  DS.docs.forEach(function(d){ if(d.category && allCats.indexOf(d.category)<0) allCats.push(d.category); });
-  setOptions($("dxfCat"), allCats, DS.cat, "All types of document");
+  fillFilter();
   $("dxClr").innerHTML = DS.status ? '<button class="linkbtn" data-act="clr">show every status</button>' : "";
 
   /* rows */
   var q = (DS.q||"").toLowerCase(), rows = [];
   pool.forEach(function(d){
     if(DS.status && docState(d)!==DS.status) return;
-    if(DS.cat && d.category!==DS.cat) return;
+    if(!docMatchesCat(d)) return;
     if(DS.folder==="none" && d.folder) return;
     if(DS.folder==="name" && d.folder!==DS.fname) return;
     if(DS.tag){ var ok = false; tagsOf(d).forEach(function(t){ if(t.toLowerCase()===DS.tag.toLowerCase()) ok = true; }); if(!ok) return; }
     if(q){
-      var hay = ((d.title||"")+" "+(d.folder||"")+" "+(d.category||"")+" "+tagsOf(d).join(" ")).toLowerCase();
+      var hay = ((d.title||"")+" "+(d.folder||"")+" "+(d.category||"")+" "+catNameOfType(d.category)+" "+tagsOf(d).join(" ")).toLowerCase();
       if(hay.indexOf(q) < 0) return;
     }
     rows.push(d);
@@ -331,7 +393,7 @@ function draw(){
     if(d.folder) sub += '<div class="muted">Folder: '+esc(d.folder)+'</div>';
     var tg = tagsOf(d).map(function(t){ return tagChip(t, false); }).join("");
     if(tg) sub += '<div>'+tg+'</div>';
-    h += '<tr'+(d.archived?' style="opacity:.65"':'')+'><td>'+esc(d.category)+'</td>' +
+    h += '<tr'+(d.archived?' style="opacity:.65"':'')+'><td>'+esc(d.category)+(CATS.length ? '<div class="muted" style="font-size:12px">'+esc(catNameOfType(d.category))+'</div>' : "")+'</td>' +
       '<td style="min-width:170px"><button class="linkbtn" data-act="open" data-id="'+escA(d.id)+'">'+esc(d.title)+'</button>'+((d.version||1)>1?' <b>v'+esc(d.version)+'</b>':'')+sub+'</td>' +
       '<td>'+pill+'</td><td>'+esc(fmtDate(d.issued_date))+'</td><td>'+esc(fmtDate(d.expiry_date))+'</td>' +
       '<td>'+(d.file_url?'<a href="'+escA(safeUrl(d.file_url))+'" target="_blank">View</a>':'—')+'</td>' +
@@ -350,10 +412,41 @@ function draw(){
   $("dxCount").textContent = rows.length + " document" + (rows.length===1?"":"s");
 }
 
-/* ---------- add a type of document ---------- */
-function openNewType(){
+/* ---------- add a category, a type of document ---------- */
+function openNewCategory(){
+  var h = '<h2>Add a category</h2><div class="card" style="margin-top:10px"><p class="muted" style="margin:0 0 10px">A heading the types of document sit under, for example "Water Safety". You can add its types straight after.</p>' +
+    '<div class="filters" style="display:block"><label>Name<input id="ncName" maxlength="40" placeholder="e.g. Water Safety" style="width:100%"></label></div>' +
+    '<div class="addbar"><button class="primary" id="ncSave">Add category</button><button id="ncCancel">Cancel</button></div></div>';
+  var m = showModal(h);
+  $("ncName").focus();
+  $("ncCancel").onclick = function(){ m.remove(); };
+  var save = function(){
+    var name = trim($("ncName").value).replace(/\s+/g, " ");
+    if(!name){ toast("Type a name for it"); return; }
+    var dup = null; groupNames().forEach(function(g){ if(g.toLowerCase()===name.toLowerCase()) dup = g; });
+    if(dup){ m.remove(); fillAddSelects("", dup); toast('"'+dup+'" is already a category'); return; }
+    var btn = $("ncSave"); btn.disabled = true; btn.textContent = "Adding…";
+    sb("compliance_doc_categories?select=sort_order&sort_order=lt.9000&order=sort_order.desc&limit=1").then(function(r){
+      var next = (r && r.length ? Number(r[0].sort_order) || 0 : 0) + 10;
+      return sb("compliance_doc_categories", { method:"POST", prefer:"return=minimal", body:[{ name:name, sort_order:next, created_by:adminName() }] });
+    }).then(function(){ return loadTypes(); }).then(function(){
+      m.remove(); fillAddSelects("", name); draw(); toast('Added "'+name+'". Now add its first type');
+      openNewType(name);
+    }).catch(function(e){
+      var t = String(e && e.message || e);
+      toast(/duplicate|unique|409/i.test(t) ? "That category already exists" : "Couldn't add it: "+t);
+      btn.disabled = false; btn.textContent = "Add category";
+    });
+  };
+  $("ncSave").onclick = save;
+  $("ncName").onkeydown = function(e){ if(e.key==="Enter" || e.keyCode===13) save(); };
+}
+function openNewType(group){
+  var groups = groupNames(), g0 = group || ($("dxGroup") && $("dxGroup").value) || "";
   var h = '<h2>Add a type of document</h2><div class="card" style="margin-top:10px"><p class="muted" style="margin:0 0 10px">For a certificate or record that is not in the list, for example "Legionella risk assessment" or "Lift inspection (LOLER)". It joins the list for everyone and shows under "Not uploaded yet" until the first one is filed.</p>' +
-    '<div class="filters" style="display:block"><label>Name<input id="ntName" maxlength="60" placeholder="e.g. Legionella risk assessment" style="width:100%"></label>' +
+    '<div class="filters" style="display:block">' +
+    (groups.length ? '<label>Category<select id="ntGroup" style="width:100%">'+optsHtml(groups, g0)+'</select></label>' : "") +
+    '<label>Name<input id="ntName" maxlength="60" placeholder="e.g. Legionella risk assessment" style="width:100%"></label>' +
     '<label>Expires automatically after (months, optional)<input id="ntMonths" type="number" min="1" max="120" step="1" placeholder="e.g. 6 for a fire drill" style="width:140px"></label>' +
     '<p class="muted" style="margin:0 0 6px;font-size:12px">When a document of this type is filed, its expiry date is set to the issue date plus this many months, and it is flagged as due 30 days before. Leave it blank if the date is different each time.</p></div>' +
     '<div class="addbar"><button class="primary" id="ntSave">Add to the list</button><button id="ntCancel">Cancel</button></div></div>';
@@ -366,15 +459,19 @@ function openNewType(){
     if(name.length>60){ toast("Please keep the name under 60 characters"); return; }
     var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [], dup = null;
     cats.forEach(function(c){ if(c.toLowerCase()===name.toLowerCase()) dup = c; });
-    if(dup){ m.remove(); fillTypeSelect($("dxCat"), dup); toast('"'+dup+'" is already in the list'); return; }
+    if(dup){ m.remove(); fillAddSelects(dup); toast('"'+dup+'" is already in the list (under '+catNameOfType(dup)+')'); return; }
     var months = trim($("ntMonths").value), mn = months ? Number(months) : null;
     if(months && (!/^\d+$/.test(months) || mn<1 || mn>120)){ toast("Months must be a whole number from 1 to 120"); return; }
+    var gname = $("ntGroup") ? $("ntGroup").value : "", gid = null;
+    CATS.forEach(function(c){ if(c.name===gname) gid = c.id; });
     var btn = $("ntSave"); btn.disabled = true; btn.textContent = "Adding…";
     sb("compliance_doc_types?select=sort_order&sort_order=lt.9000&order=sort_order.desc&limit=1").then(function(r){
       var next = (r && r.length ? Number(r[0].sort_order) || 0 : 0) + 10;
-      return sb("compliance_doc_types", { method:"POST", prefer:"return=minimal", body:[{ name:name, sort_order:next, valid_months:mn, created_by:adminName() }] });
+      var row = { name:name, sort_order:next, valid_months:mn, created_by:adminName() };
+      if(gid) row.category_id = gid;
+      return sb("compliance_doc_types", { method:"POST", prefer:"return=minimal", body:[row] });
     }).then(function(){ return loadTypes(); }).then(function(){
-      m.remove(); fillTypeSelect($("dxCat"), name); if(DS.addAuto) DS.addAuto.refresh(); draw(); toast('Added "'+name+'". Now choose the file to upload');
+      m.remove(); fillAddSelects(name, gname||undefined); if(DS.addAuto) DS.addAuto.refresh(); draw(); toast('Added "'+name+'". Now choose the file to upload');
     }).catch(function(e){
       var t = String(e && e.message || e);
       toast(/duplicate|unique|409/i.test(t) ? "That type is already in the list" : "Couldn't add it: "+t);
@@ -385,31 +482,63 @@ function openNewType(){
   $("ntName").onkeydown = function(e){ if(e.key==="Enter" || e.keyCode===13) save(); };
 }
 
-/* ---------- how long each type lasts ---------- */
+/* ---------- manage: category names, which category each type sits under, how long each type lasts ---------- */
 function openManageTypes(){
-  var rows = TYPES.filter(function(t){ return String(t.name).toLowerCase()!=="other"; });
-  var h = '<h2>How long each type lasts</h2><p class="muted" style="margin:4px 0 10px">Set the months a document of each type stays valid. When one is filed with an issue date, its expiry date is filled in for you (issue date plus the months) and it is flagged as due 30 days before. Leave a type blank if the date is different each time. This only affects documents filed or edited from now on.</p>' +
-    '<div class="card">'+(rows.length ? rows.map(function(t){
-      return '<div class="addbar" style="align-items:center"><span style="flex:1;min-width:200px;font-weight:600">'+esc(t.name)+'</span><label class="muted">Months <input class="mtMonths" data-id="'+escA(t.id)+'" data-was="'+escA(t.valid_months||"")+'" type="number" min="1" max="120" step="1" value="'+escA(t.valid_months||"")+'" style="width:90px"></label></div>';
-    }).join("") : '<p class="muted">The list of types could not be loaded.</p>') +
-    '<div class="addbar"><button class="primary" id="mtSave">Save</button><button id="mtCancel">Cancel</button></div></div>';
+  var groups = groupNames();
+  var h = '<h2>Categories and types</h2><p class="muted" style="margin:4px 0 10px">Rename a category, move a type to a different category, and set the months a document of each type stays valid. When one is filed with an issue date its expiry date is filled in (issue date plus the months) and it is flagged as due 30 days before. Leave months blank if the date is different each time. Changes apply to documents filed or edited from now on; documents already on file keep their dates.</p>';
+  if(!TYPES.length) h += '<div class="card"><p class="muted">The list of types could not be loaded.</p></div>';
+  groups.forEach(function(g){
+    var cat = null; CATS.forEach(function(c){ if(c.name===g) cat = c; });
+    var ts = TYPES.filter(function(t){ return catNameOfType(t.name)===g && String(t.name).toLowerCase()!=="other"; });
+    h += '<div class="card"><div class="addbar" style="align-items:center">' +
+      (cat && g!=="Other" ? '<input class="mtCatName" data-id="'+escA(cat.id)+'" data-was="'+escA(cat.name)+'" value="'+escA(cat.name)+'" maxlength="40" style="font-weight:700;min-width:200px">' : '<b style="min-width:200px">'+esc(g)+'</b>') +
+      (cat && g!=="Other" && !ts.length ? '<button type="button" class="del mtCatDel" data-id="'+escA(cat.id)+'" data-n="'+escA(cat.name)+'" style="'+SM+'">Delete empty category</button>' : "") + '</div>' +
+      (ts.length ? ts.map(function(t){
+        return '<div class="addbar" style="align-items:center"><span style="flex:1;min-width:200px">'+esc(t.name)+'</span>' +
+          (groups.length ? '<select class="mtGroup" data-id="'+escA(t.id)+'" data-was="'+escA(g)+'">'+optsHtml(groups, g)+'</select>' : "") +
+          '<label class="muted">Months <input class="mtMonths" data-id="'+escA(t.id)+'" data-was="'+escA(t.valid_months||"")+'" type="number" min="1" max="120" step="1" value="'+escA(t.valid_months||"")+'" style="width:80px"></label></div>';
+      }).join("") : '<p class="muted" style="margin:0;font-size:13px">No types here yet.</p>') + '</div>';
+  });
+  h += '<div class="addbar"><button class="primary" id="mtSave">Save</button><button id="mtCancel">Cancel</button></div>';
   var m = showModal(h);
   $("mtCancel").onclick = function(){ m.remove(); };
+  Array.prototype.forEach.call(m.querySelectorAll(".mtCatDel"), function(b){
+    b.onclick = function(){
+      if(!confirm('Delete the empty category "'+b.getAttribute("data-n")+'"?')) return;
+      sb("compliance_doc_categories?id=eq."+b.getAttribute("data-id"), { method:"DELETE" })
+        .then(function(){ return loadTypes(); }).then(function(){ m.remove(); fillAddSelects($("dxCat") && $("dxCat").value); draw(); toast("Deleted"); openManageTypes(); })
+        .catch(function(e){ toast("Couldn't delete it: "+(e && e.message || e)); });
+    };
+  });
   $("mtSave").onclick = function(){
-    var changes = [], bad = false;
-    Array.prototype.forEach.call(document.querySelectorAll(".mtMonths"), function(el){
+    var ops = [], bad = false, names = {};
+    Array.prototype.forEach.call(m.querySelectorAll(".mtCatName"), function(el){
+      var v = trim(el.value).replace(/\s+/g, " "), was = el.getAttribute("data-was");
+      if(!v){ bad = "A category needs a name"; return; }
+      if(names[v.toLowerCase()]){ bad = "Two categories have the same name"; return; } names[v.toLowerCase()] = 1;
+      if(v!==was) ops.push({ path:"compliance_doc_categories?id=eq."+el.getAttribute("data-id"), body:{ name:v } });
+    });
+    var byId = {}; TYPES.forEach(function(t){ byId[t.id] = { months:null, gid:undefined }; });
+    var typeChange = {};
+    Array.prototype.forEach.call(m.querySelectorAll(".mtMonths"), function(el){
       var v = trim(el.value), was = el.getAttribute("data-was");
       if(v===was) return;
-      if(v && (!/^\d+$/.test(v) || +v<1 || +v>120)){ bad = true; return; }
-      changes.push({ id:el.getAttribute("data-id"), months: v ? Number(v) : null });
+      if(v && (!/^\d+$/.test(v) || +v<1 || +v>120)){ bad = "Months must be a whole number from 1 to 120, or blank"; return; }
+      (typeChange[el.getAttribute("data-id")] = typeChange[el.getAttribute("data-id")] || {}).valid_months = v ? Number(v) : null;
     });
-    if(bad){ toast("Months must be a whole number from 1 to 120, or blank"); return; }
-    if(!changes.length){ m.remove(); return; }
+    Array.prototype.forEach.call(m.querySelectorAll(".mtGroup"), function(el){
+      if(el.value===el.getAttribute("data-was")) return;
+      var gid = null; CATS.forEach(function(c){ if(c.name===el.value) gid = c.id; });
+      (typeChange[el.getAttribute("data-id")] = typeChange[el.getAttribute("data-id")] || {}).category_id = gid;
+    });
+    if(bad){ toast(bad); return; }
+    Object.keys(typeChange).forEach(function(id){ ops.push({ path:"compliance_doc_types?id=eq."+id, body:typeChange[id] }); });
+    if(!ops.length){ m.remove(); return; }
     var btn = $("mtSave"); btn.disabled = true; btn.textContent = "Saving…";
     var chain = Promise.resolve();
-    changes.forEach(function(c){ chain = chain.then(function(){ return sb("compliance_doc_types?id=eq."+c.id, { method:"PATCH", prefer:"return=minimal", body:{ valid_months:c.months } }); }); });
-    chain.then(function(){ return loadTypes(); }).then(function(){ m.remove(); if(DS.addAuto) DS.addAuto.refresh(); toast("Saved"); })
-      .catch(function(e){ toast("Couldn't save: "+(e && e.message || e)); btn.disabled = false; btn.textContent = "Save"; });
+    ops.forEach(function(o){ chain = chain.then(function(){ return sb(o.path, { method:"PATCH", prefer:"return=minimal", body:o.body }); }); });
+    chain.then(function(){ return loadTypes(); }).then(function(){ m.remove(); fillAddSelects($("dxCat") && $("dxCat").value); if(DS.addAuto) DS.addAuto.refresh(); draw(); toast("Saved"); })
+      .catch(function(e){ var t = String(e && e.message || e); toast(/duplicate|unique|409/i.test(t) ? "Two categories can't have the same name" : "Couldn't save: "+t); btn.disabled = false; btn.textContent = "Save"; });
   };
 }
 
@@ -417,6 +546,7 @@ function openManageTypes(){
 function addDocument(){
   var title = trim($("dxTitle").value);
   var f = DS.addPick ? DS.addPick.fileFor(title) : null;
+  if(!$("dxCat").value){ toast("Choose the type of document (add one with + New type)"); return; }
   if(!f || !title){ toast("Scan or choose a file and enter a title"); return; }
   var btn = $("dxUpload"); btn.disabled = true; btn.textContent = "Uploading…";
   var tags = parseTags($("dxTags").value), folder = trim($("dxFolder").value);
@@ -465,7 +595,7 @@ function openDetail(id){
   var s = docState(d);
   var h = '<h2>'+esc(d.title)+((d.version||1)>1?' <span class="muted" style="font-size:15px">v'+esc(d.version)+'</span>':'')+'</h2>' +
     '<div class="detail" style="margin-top:10px">' +
-    kvRow("Category", esc(d.category)) + kvRow("Folder", d.folder ? esc(d.folder) : "Unfiled") +
+    (CATS.length ? kvRow("Category", esc(catNameOfType(d.category))) : "") + kvRow("Type", esc(d.category)) + kvRow("Folder", d.folder ? esc(d.folder) : "Unfiled") +
     kvRow("Tags", tagsOf(d).length ? tagsOf(d).map(function(t){ return tagChip(t,false); }).join("") : "None") +
     kvRow("Status", d.archived ? '<span class="pill none">Archived</span>' : '<span class="pill '+(s==="soon"?"expiring":s)+'">'+esc(STATE_LBL[s])+'</span>') +
     kvRow("Issued", esc(fmtDate(d.issued_date))) + kvRow("Expires", esc(fmtDate(d.expiry_date))) +
@@ -503,12 +633,11 @@ function openDetail(id){
 
 function openEdit(id){
   var d = byId(id); if(!d) return;
-  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS.slice() : [];
-  if(d.category && cats.indexOf(d.category)<0) cats.push(d.category);
   var h = '<h2>Edit document</h2><div class="card" style="margin-top:10px">' +
     '<div class="filters" style="display:block">' +
     '<label>Title<input id="exTitle" value="'+escA(d.title)+'" style="width:100%"></label>' +
-    '<label>Category<select id="exCat" style="width:100%">'+cats.map(function(c){ return '<option'+(c===d.category?" selected":"")+' value="'+escA(c)+'">'+esc(c)+'</option>'; }).join("")+'</select></label>' +
+    '<label>Category<select id="exGroup" style="width:100%"></select></label>' +
+    '<label>Type of document<select id="exCat" style="width:100%"></select></label>' +
     '<label>Folder<input id="exFolder" list="dxFolderList" value="'+escA(d.folder||"")+'" placeholder="Leave blank for Unfiled" style="width:100%"></label>' +
     '<label>Tags (separated by commas)<input id="exTags" value="'+escA(tagsOf(d).join(", "))+'" style="width:100%"></label>' +
     '<label>Issued<input id="exIssued" type="date" value="'+escA(d.issued_date||"")+'"></label>' +
@@ -518,10 +647,12 @@ function openEdit(id){
     '<p class="muted" style="margin:0 0 10px">To change the file itself, use New version so the old one is kept.</p>' +
     '<div class="addbar"><button class="primary" id="exSave">Save</button><button id="exCancel">Cancel</button></div></div>';
   var m = showModal(h);
+  fillPair($("exGroup"), $("exCat"), d.category);
   /* nothing changes until the issue date or the type is changed: fixing a title must not move the expiry */
   var ea = wireAuto(function(){ return $("exCat").value; }, $("exIssued"), $("exExpiry"), $("exAuto"));
   var eaOn = function(){ ea.refresh(); };
   $("exIssued").addEventListener("change", eaOn); $("exCat").onchange = eaOn;
+  $("exGroup").onchange = function(){ fillPair($("exGroup"), $("exCat"), ""); eaOn(); };
   $("exCancel").onclick = function(){ m.remove(); };
   $("exSave").onclick = function(){
     var title = trim($("exTitle").value);
@@ -568,9 +699,9 @@ function openNewVersion(id){
 
 /* ---------- CSV ---------- */
 function exportCsv(){
-  var rows = [["Category","Title","Version","Folder","Tags","Status","Archived","Issued","Expires","File"]];
+  var rows = [["Category","Type","Title","Version","Folder","Tags","Status","Archived","Issued","Expires","File"]];
   DS.visible.forEach(function(d){
-    rows.push([d.category, d.title, d.version||1, d.folder||"", tagsOf(d).join("; "), STATE_LBL[docState(d)], d.archived?"Yes":"No", d.issued_date||"", d.expiry_date||"", d.file_url||""]);
+    rows.push([catNameOfType(d.category), d.category, d.title, d.version||1, d.folder||"", tagsOf(d).join("; "), STATE_LBL[docState(d)], d.archived?"Yes":"No", d.issued_date||"", d.expiry_date||"", d.file_url||""]);
   });
   csvDownload("compliance-documents-"+ymd(new Date())+".csv", rows);
 }
