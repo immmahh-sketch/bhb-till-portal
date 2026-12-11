@@ -40,8 +40,28 @@ function tagChip(t, on){
 function uploadFile(f){
   return sbUpload("compliance", uid()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_"), f, f.type||"application/octet-stream");
 }
+/* the types of document are a list in the database (compliance_doc_types) that can be added to from this page; "Other" always stays last.
+   If the table isn't there yet the built-in list in the page is used. DOC_CATS is changed in place because the page's own code reads it too. */
+function applyTypes(rows){
+  if(typeof DOC_CATS==="undefined" || !rows || !rows.length) return;
+  var names = [], seen = {};
+  rows.forEach(function(r){ var n = trim(r.name), k = n.toLowerCase(); if(n && !seen[k]){ seen[k] = 1; names.push(n); } });
+  var oi = -1; names.forEach(function(n, i){ if(n.toLowerCase()==="other") oi = i; });
+  var other = oi>=0 ? names.splice(oi, 1)[0] : "Other";
+  names.push(other);
+  DOC_CATS.length = 0; names.forEach(function(n){ DOC_CATS.push(n); });
+}
+function loadTypes(){
+  return sbAll("compliance_doc_types?select=name,sort_order&order=sort_order.asc,name.asc").then(applyTypes).catch(function(){});
+}
+function fillTypeSelect(sel, want){
+  if(!sel) return;
+  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
+  sel.innerHTML = cats.map(function(c){ return '<option value="'+escA(c)+'">'+esc(c)+'</option>'; }).join("");
+  if(want && cats.indexOf(want)>=0) sel.value = want;
+}
 function load(){
-  return sbAll("compliance_documents?select=*&order=title.asc").then(function(rows){ DS.docs = rows || []; });
+  return loadTypes().then(function(){ return sbAll("compliance_documents?select=*&order=title.asc"); }).then(function(rows){ DS.docs = rows || []; fillTypeSelect($("dxCat"), $("dxCat") && $("dxCat").value); });
 }
 function reloadAndDraw(){
   var tk = DS.token;
@@ -61,6 +81,7 @@ function render(box){
     '<div id="dxTiles"><div class="card muted">Loading…</div></div>' +
     '<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Add a document</h3><div class="addbar">' +
       '<select id="dxCat">'+catOptsAdd+'</select>' +
+      '<button type="button" id="dxNewType" title="Add a type of document that is not in the list" style="'+SM+'">+ New type</button>' +
       '<input id="dxTitle" placeholder="Title (e.g. Annual fire alarm service)" style="min-width:220px">' +
       '<input id="dxFolder" list="dxFolderList" placeholder="Folder (optional)" style="min-width:150px">' +
       '<input id="dxTags" placeholder="Tags, separated by commas" style="min-width:180px">' +
@@ -84,6 +105,7 @@ function render(box){
 
   $("dxfQ").value = DS.q; $("dxArch").checked = DS.showArch;
   $("dxUpload").onclick = addDocument;
+  $("dxNewType").onclick = function(){ openNewType(); };
   $("dxfCat").onchange = function(){ DS.cat = this.value; draw(); };
   $("dxfQ").oninput = function(){ DS.q = this.value; draw(); };
   $("dxArch").onchange = function(){ DS.showArch = this.checked; draw(); };
@@ -110,7 +132,8 @@ function render(box){
 }
 /* once a minute: pull fresh data and redraw the lists only (the add form and any open pop-up are left alone) */
 function refresh(box){
-  if(!DS.box || DS.box!==box || !$("dxBody")) return;
+  /* landing straight on this tab draws the page's built-in fallback before this file has loaded: take over from it on the first refresh */
+  if(!DS.box || DS.box!==box || !$("dxBody")){ render(box); return; }
   reloadAndDraw().catch(function(){});
 }
 
@@ -211,6 +234,37 @@ function draw(){
   }
   $("dxBody").innerHTML = h;
   $("dxCount").textContent = rows.length + " document" + (rows.length===1?"":"s");
+}
+
+/* ---------- add a type of document ---------- */
+function openNewType(){
+  var h = '<h2>Add a type of document</h2><div class="card" style="margin-top:10px"><p class="muted" style="margin:0 0 10px">For a certificate or record that is not in the list, for example "Legionella risk assessment" or "Lift inspection (LOLER)". It joins the list for everyone and shows under "Not uploaded yet" until the first one is filed.</p>' +
+    '<div class="filters" style="display:block"><label>Name<input id="ntName" maxlength="60" placeholder="e.g. Legionella risk assessment" style="width:100%"></label></div>' +
+    '<div class="addbar"><button class="primary" id="ntSave">Add to the list</button><button id="ntCancel">Cancel</button></div></div>';
+  var m = showModal(h);
+  $("ntName").focus();
+  $("ntCancel").onclick = function(){ m.remove(); };
+  var save = function(){
+    var name = trim($("ntName").value).replace(/\s+/g, " ");
+    if(!name){ toast("Type a name for it"); return; }
+    if(name.length>60){ toast("Please keep the name under 60 characters"); return; }
+    var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [], dup = null;
+    cats.forEach(function(c){ if(c.toLowerCase()===name.toLowerCase()) dup = c; });
+    if(dup){ m.remove(); fillTypeSelect($("dxCat"), dup); toast('"'+dup+'" is already in the list'); return; }
+    var btn = $("ntSave"); btn.disabled = true; btn.textContent = "Adding…";
+    sb("compliance_doc_types?select=sort_order&sort_order=lt.9000&order=sort_order.desc&limit=1").then(function(r){
+      var next = (r && r.length ? Number(r[0].sort_order) || 0 : 0) + 10;
+      return sb("compliance_doc_types", { method:"POST", prefer:"return=minimal", body:[{ name:name, sort_order:next, created_by:adminName() }] });
+    }).then(function(){ return loadTypes(); }).then(function(){
+      m.remove(); fillTypeSelect($("dxCat"), name); draw(); toast('Added "'+name+'". Now choose the file to upload');
+    }).catch(function(e){
+      var t = String(e && e.message || e);
+      toast(/duplicate|unique|409/i.test(t) ? "That type is already in the list" : "Couldn't add it: "+t);
+      btn.disabled = false; btn.textContent = "Add to the list";
+    });
+  };
+  $("ntSave").onclick = save;
+  $("ntName").onkeydown = function(e){ if(e.key==="Enter" || e.keyCode===13) save(); };
 }
 
 /* ---------- add ---------- */
