@@ -219,6 +219,12 @@ function uploadFile(f){
 /* the types of document are a list in the database (compliance_doc_types) that can be added to from this page; "Other" always stays last.
    If the table isn't there yet the built-in list in the page is used. DOC_CATS is changed in place because the page's own code reads it too. */
 var TYPES = [];
+/* a type marked "not needed here" is not chased under "Not uploaded yet" (required = false) */
+function isRequired(name){
+  var k = String(name||"").toLowerCase();
+  for(var i=0;i<TYPES.length;i++){ if(String(TYPES[i].name).toLowerCase()===k) return TYPES[i].required !== false; }
+  return true;
+}
 function monthsFor(cat){
   var k = String(cat||"").toLowerCase();
   for(var i=0;i<TYPES.length;i++){ if(String(TYPES[i].name).toLowerCase()===k) return Number(TYPES[i].valid_months) || 0; }
@@ -284,7 +290,8 @@ function loadTypes(){
   /* the newer columns/tables may not exist yet if their migrations haven't run: fall back step by step */
   return sbAll("compliance_doc_categories?select=id,name,sort_order&order=sort_order.asc,name.asc").catch(function(){ return []; }).then(function(c){
     CATS = c || [];
-    return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months,category_id&order=sort_order.asc,name.asc")
+    return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months,category_id,required&order=sort_order.asc,name.asc")
+      .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months,category_id&order=sort_order.asc,name.asc"); })
       .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months&order=sort_order.asc,name.asc"); })
       .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order&order=sort_order.asc,name.asc"); });
   }).then(applyTypes).catch(function(){});
@@ -394,6 +401,7 @@ function render(box){
     var act = el.getAttribute("data-act"), id = el.getAttribute("data-id"), v = el.getAttribute("data-v");
     if(act==="tile"){ DS.status = (DS.status===v ? "" : v); draw(); }
     else if(act==="clr"){ DS.status = ""; draw(); }
+    else if(act==="missopen") openOutstanding();
     else if(act==="miss"){ fillAddSelects(v); DS.addAuto.refresh(); $("dxTitle").focus(); }
     else if(act==="folder"){ DS.folder = v; DS.fname = el.getAttribute("data-n") || ""; draw(); }
     else if(act==="tag"){ DS.tag = (DS.tag===v ? "" : v); draw(); }
@@ -427,13 +435,14 @@ function draw(){
   var counts = { expired:0, soon:0, valid:0, none:0 }, have = {};
   active.forEach(function(d){ counts[docState(d)]++; have[d.category] = 1; });
   var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
-  var missing = cats.filter(function(c){ return c!=="Other" && !have[c]; });
+  var tracked = cats.filter(function(c){ return c!=="Other" && isRequired(c); });
+  var missing = tracked.filter(function(c){ return !have[c]; });
   var th = '<div class="tiles">';
   ["expired","soon","valid","none"].forEach(function(s){
     th += '<button class="tile'+(DS.status===s?" sel":"")+'" data-act="tile" data-v="'+s+'" style="border-top-color:'+STATE_COL[s]+'"><div class="n">'+counts[s]+'</div><div class="l">'+STATE_LBL[s]+'</div></button>';
   });
-  th += '<div class="tile static" style="border-top-color:#9a7b3c"><div class="n">'+missing.length+'</div><div class="l">Not uploaded yet</div><div class="s">of the '+Math.max(cats.length-1,0)+' usual certificates</div></div></div>';
-  if(missing.length) th += '<div class="card"><b>Not uploaded yet</b> <span class="muted">— click one to start an upload for it</span><div class="chips" style="margin-top:8px">'+missing.map(function(c){ return '<span data-act="miss" data-v="'+escA(c)+'">'+esc(c)+'</span>'; }).join("")+'</div></div>';
+  th += '<button class="tile" data-act="missopen" title="See what is outstanding, and mark what you do not need" style="border-top-color:#9a7b3c"><div class="n">'+missing.length+'</div><div class="l">Not uploaded yet</div><div class="s">of the '+tracked.length+' usual certificates. Click to go through them</div></button></div>';
+  if(missing.length) th += '<div class="card"><b>Not uploaded yet</b> <span class="muted">— click one to start an upload for it, or <button class="linkbtn" data-act="missopen">go through the list</button> to mark any you do not need</span><div class="chips" style="margin-top:8px">'+missing.map(function(c){ return '<span data-act="miss" data-v="'+escA(c)+'">'+esc(c)+'</span>'; }).join("")+'</div></div>';
   if(archivedCount && !DS.showArch) th += '<p class="muted" style="margin:0 0 8px">'+archivedCount+' archived document'+(archivedCount===1?"":"s")+' hidden. Tick "Show archived" to see '+(archivedCount===1?"it":"them")+'.</p>';
   $("dxTiles").innerHTML = th;
 
@@ -581,6 +590,40 @@ function openNewType(group){
   };
   $("ntSave").onclick = save;
   $("ntName").onkeydown = function(e){ if(e.key==="Enter" || e.keyCode===13) save(); };
+}
+
+/* ---------- what is outstanding: add it, or say it is not needed here ---------- */
+function openOutstanding(){
+  var have = {};
+  DS.docs.forEach(function(d){ if(!d.archived) have[d.category] = 1; });
+  var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [];
+  var out = cats.filter(function(c){ return c!=="Other" && isRequired(c) && !have[c]; });
+  var off = cats.filter(function(c){ return c!=="Other" && !isRequired(c); });
+  function typeId(n){ var k = String(n).toLowerCase(); for(var i=0;i<TYPES.length;i++){ if(String(TYPES[i].name).toLowerCase()===k) return TYPES[i].id; } return ""; }
+  var can = TYPES.length > 0 && TYPES.some(function(t){ return t.required !== undefined; });
+  function row(n, isOff){
+    return '<div class="addbar" style="align-items:center"><span style="flex:1;min-width:200px"><b>'+esc(n)+'</b>'+(CATS.length ? ' <span class="muted" style="font-size:12px">'+esc(catNameOfType(n))+'</span>' : "")+'</span>' +
+      (isOff ? '<button type="button" data-oa="need" data-n="'+escA(n)+'">Needed after all</button>' :
+        '<button type="button" class="primary" data-oa="add" data-n="'+escA(n)+'">Add a document</button>' + (can ? '<button type="button" data-oa="skip" data-n="'+escA(n)+'">Not needed here</button>' : "")) + '</div>';
+  }
+  var h = '<h2>What is outstanding</h2><p class="muted" style="margin:4px 0 10px">The certificates and records the venue is expected to hold that have no document on file. Add the document, or mark it <b>Not needed here</b> to stop it showing as outstanding. Nothing already filed is touched, and you can bring a type back at any time.</p>' +
+    '<div class="card">' + (out.length ? out.map(function(n){ return row(n, false); }).join("") : '<p class="muted" style="margin:0">Nothing is outstanding.</p>') + '</div>' +
+    (off.length ? '<div class="card"><div class="muted" style="font-weight:700;margin-bottom:6px">Marked not needed here ('+off.length+')</div>' + off.map(function(n){ return row(n, true); }).join("") + '</div>' : "") +
+    (can ? "" : '<p class="muted">Marking a type as not needed needs the latest database update, which has not been applied yet.</p>') +
+    '<div class="addbar"><button id="oaClose">Close</button></div>';
+  var m = showModal(h);
+  $("oaClose").onclick = function(){ m.remove(); };
+  Array.prototype.forEach.call(m.querySelectorAll("button[data-oa]"), function(b){
+    b.onclick = function(){
+      var act = b.getAttribute("data-oa"), n = b.getAttribute("data-n");
+      if(act==="add"){ m.remove(); fillAddSelects(n); if(DS.addAuto) DS.addAuto.refresh(); if($("dxTitle")){ try{ $("dxTitle").scrollIntoView(); }catch(e){} $("dxTitle").focus(); } return; }
+      var id = typeId(n); if(!id){ toast("Could not find that type"); return; }
+      b.disabled = true;
+      sb("compliance_doc_types?id=eq."+id, { method:"PATCH", prefer:"return=minimal", body:{ required: act==="need" } })
+        .then(function(){ return loadTypes(); }).then(function(){ m.remove(); draw(); toast(act==="need" ? '"'+n+'" is back on the list' : '"'+n+'" will not be chased'); openOutstanding(); })
+        .catch(function(e){ toast("Couldn't save: "+(e && e.message || e)); b.disabled = false; });
+    };
+  });
 }
 
 /* ---------- manage: category names, which category each type sits under, how long each type lasts ---------- */
