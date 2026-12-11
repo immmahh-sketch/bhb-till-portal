@@ -37,12 +37,117 @@ function setOptions(sel, items, value, firstLabel){
 function tagChip(t, on){
   return '<span style="display:inline-block;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:700;margin:2px 4px 0 0;'+(on?'background:#141414;color:#fff':'background:#ece9df;color:#444')+'">'+esc(t)+'</span>';
 }
+/* ---------- choosing the file: scan it with the camera (straightened, black and white, same scanner as the petty cash receipts) or upload one ---------- */
+var PICK_HINT = "Scan it lying flat and it is straightened and saved as a black and white copy, or upload a photo or file you already have.";
+function pickerHtml(p){
+  return '<input type="file" id="'+p+'Scan" accept="image/*" capture="environment" data-scan="document" hidden>' +
+    '<input type="file" id="'+p+'Up" hidden><div id="'+p+'Box" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px"></div>';
+}
+/* a photo from the library can be huge (or HEIC): redraw it as a JPEG no wider than 2000px; PDFs and other files go as they are, up to 20 MB */
+function prepareUpload(file){
+  return new Promise(function(resolve){
+    var big = file.size > 20*1024*1024;
+    function keep(){ if(big){ toast("That file is over 20 MB. Please use a smaller one."); resolve(null); } else resolve(file); }
+    var isImg = /^image\//i.test(file.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(file.name||"");
+    if(!isImg || !window.FileReader){ keep(); return; }
+    var r = new FileReader();
+    r.onerror = function(){ keep(); };
+    r.onload = function(){
+      var im = new Image();
+      im.onerror = function(){ keep(); };
+      im.onload = function(){
+        try{
+          var k = Math.min(1, 2000/Math.max(im.width, im.height)), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(im.width*k)); c.height = Math.max(1, Math.round(im.height*k));
+          var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+          if(!c.toBlob){ keep(); return; }
+          c.toBlob(function(b){
+            if(!b){ keep(); return; }
+            var nm = String(file.name||"photo").replace(/\.[^.]*$/, "") + ".jpg";
+            try{ resolve(new File([b], nm, { type:"image/jpeg" })); }catch(e){ keep(); }
+          }, "image/jpeg", 0.85);
+        }catch(e){ keep(); }
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+function makePicker(p){
+  var st = { file:null, scanned:false, url:"" };
+  var scanIn = $(p+"Scan"), upIn = $(p+"Up"), box = $(p+"Box");
+  function draw(){
+    if(st.url){ try{ URL.revokeObjectURL(st.url); }catch(e){} st.url = ""; }
+    if(!st.file){
+      box.innerHTML = '<button type="button" id="'+p+'ScanBtn">Scan the document</button><button type="button" id="'+p+'UpBtn">Upload a photo or file</button><span class="muted" style="font-size:12px">'+PICK_HINT+'</span>';
+      $(p+"ScanBtn").onclick = function(){ scanIn.click(); };
+      $(p+"UpBtn").onclick = function(){ upIn.click(); };
+      return;
+    }
+    var f = st.file, isImg = /^image\//i.test(f.type);
+    try{ st.url = URL.createObjectURL(f); }catch(e){ st.url = ""; }
+    var shown = isImg && st.url ? '<img src="'+escA(st.url)+'" alt="The document" style="height:84px;border:1px solid #ccc;border-radius:6px;vertical-align:middle">' : '<span class="pill none">'+esc(f.name||"file")+'</span>';
+    box.innerHTML = (st.url ? '<a href="'+escA(st.url)+'" target="_blank">'+shown+'</a>' : shown) +
+      '<span class="pill valid">'+(st.scanned ? "Document scanned" : "File attached")+'</span>' +
+      '<button type="button" id="'+p+'Again">Scan again</button><button type="button" id="'+p+'Another">Upload another</button><button type="button" id="'+p+'Del">Remove</button>';
+    $(p+"Again").onclick = function(){ scanIn.click(); };
+    $(p+"Another").onclick = function(){ upIn.click(); };
+    $(p+"Del").onclick = function(){ st.file = null; st.scanned = false; scanIn.value = ""; upIn.value = ""; draw(); };
+  }
+  /* the scanner (docscan.js) straightens a chosen photo, then lets the change through; cancelling it leaves whatever was there */
+  scanIn.addEventListener("change", function(){ var f = scanIn.files && scanIn.files[0]; if(f){ st.file = f; st.scanned = true; upIn.value = ""; } draw(); });
+  upIn.addEventListener("change", function(){
+    var f = upIn.files && upIn.files[0]; if(!f) return;
+    prepareUpload(f).then(function(ready){ upIn.value = ""; if(!ready) return; st.file = ready; st.scanned = false; scanIn.value = ""; draw(); });
+  });
+  draw();
+  return {
+    get:function(){ return st.file; },
+    clear:function(){ st.file = null; st.scanned = false; scanIn.value = ""; upIn.value = ""; draw(); },
+    /* the file to save: a scanned page is named after the document instead of "document.png" */
+    fileFor:function(title){
+      var f = st.file; if(!f || !st.scanned) return f;
+      var ext = /png/i.test(f.type) ? "png" : /jpe?g/i.test(f.type) ? "jpg" : "png";
+      try{ return new File([f], String(title||"document").replace(/[^a-zA-Z0-9 ._()-]/g,"").slice(0,60)+"."+ext, { type:f.type||"image/png" }); }catch(e){ return f; }
+    }
+  };
+}
 function uploadFile(f){
   return sbUpload("compliance", uid()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_"), f, f.type||"application/octet-stream");
 }
 /* the types of document are a list in the database (compliance_doc_types) that can be added to from this page; "Other" always stays last.
    If the table isn't there yet the built-in list in the page is used. DOC_CATS is changed in place because the page's own code reads it too. */
+var TYPES = [];
+function monthsFor(cat){
+  var k = String(cat||"").toLowerCase();
+  for(var i=0;i<TYPES.length;i++){ if(String(TYPES[i].name).toLowerCase()===k) return Number(TYPES[i].valid_months) || 0; }
+  return 0;
+}
+function pad2(n){ return (n<10?"0":"")+n; }
+/* ymd + n months, keeping the day of the month (31 Aug + 6 months = 28 Feb, not 3 Mar) */
+function addMonths(v, n){
+  var p = String(v).split("-"); if(p.length!==3) return "";
+  var m0 = (+p[1]-1)+n, y = +p[0]+Math.floor(m0/12), m = ((m0%12)+12)%12;
+  var last = new Date(Date.UTC(y, m+1, 0)).getUTCDate();
+  return y+"-"+pad2(m+1)+"-"+pad2(Math.min(+p[2], last));
+}
+function monthsWord(n){ return n+" month"+(n===1?"":"s"); }
+/* Fills "Expires" from the issue date plus the type's months, until someone types a date into Expires by hand. Returns { refresh, reset, auto }. */
+function wireAuto(getCat, issEl, expEl, hintEl){
+  var st = { manual:false, set:false };
+  function refresh(){
+    var n = monthsFor(getCat());
+    if(!n){ st.set = false; hintEl.textContent = ""; return; }
+    var iss = issEl.value;
+    if(!st.manual){ expEl.value = addMonths(iss || ymd(new Date()), n); st.set = true; }
+    hintEl.textContent = st.manual ? "Expiry date set by hand. This type is normally "+monthsWord(n)+"." : "Expires automatically "+monthsWord(n)+" after "+(iss ? "the issue date" : "today (no issue date given)")+". It shows as due 30 days before. Change the date to override.";
+  }
+  issEl.onchange = issEl.oninput = function(){ refresh(); };
+  expEl.onchange = expEl.oninput = function(){ st.manual = true; st.set = false; refresh(); };
+  return { refresh:refresh, reset:function(){ st.manual = false; st.set = false; hintEl.textContent = ""; }, used:function(){ return st.set && !st.manual; } };
+}
 function applyTypes(rows){
+  if(rows && rows.length) TYPES = rows;
   if(typeof DOC_CATS==="undefined" || !rows || !rows.length) return;
   var names = [], seen = {};
   rows.forEach(function(r){ var n = trim(r.name), k = n.toLowerCase(); if(n && !seen[k]){ seen[k] = 1; names.push(n); } });
@@ -52,7 +157,10 @@ function applyTypes(rows){
   DOC_CATS.length = 0; names.forEach(function(n){ DOC_CATS.push(n); });
 }
 function loadTypes(){
-  return sbAll("compliance_doc_types?select=name,sort_order&order=sort_order.asc,name.asc").then(applyTypes).catch(function(){});
+  /* valid_months may not exist yet if its migration hasn't run: fall back to names only */
+  return sbAll("compliance_doc_types?select=id,name,sort_order,valid_months&order=sort_order.asc,name.asc")
+    .catch(function(){ return sbAll("compliance_doc_types?select=id,name,sort_order&order=sort_order.asc,name.asc"); })
+    .then(applyTypes).catch(function(){});
 }
 function fillTypeSelect(sel, want){
   if(!sel) return;
@@ -82,12 +190,14 @@ function render(box){
     '<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Add a document</h3><div class="addbar">' +
       '<select id="dxCat">'+catOptsAdd+'</select>' +
       '<button type="button" id="dxNewType" title="Add a type of document that is not in the list" style="'+SM+'">+ New type</button>' +
+      '<button type="button" id="dxManage" title="Set how many months each type lasts" style="'+SM+'">Manage types</button>' +
       '<input id="dxTitle" placeholder="Title (e.g. Annual fire alarm service)" style="min-width:220px">' +
       '<input id="dxFolder" list="dxFolderList" placeholder="Folder (optional)" style="min-width:150px">' +
       '<input id="dxTags" placeholder="Tags, separated by commas" style="min-width:180px">' +
       '<label class="muted">Issued <input id="dxIssued" type="date"></label>' +
       '<label class="muted">Expires <input id="dxExpiry" type="date"></label>' +
-      '<input id="dxFile" type="file">' +
+      '<span class="muted" id="dxAuto" style="font-size:12px;flex-basis:100%"></span>' +
+      '<div style="flex-basis:100%">'+pickerHtml("dx")+'</div>' +
       '<button class="primary" id="dxUpload">Upload</button>' +
     '</div></div>' +
     '<datalist id="dxFolderList"></datalist>' +
@@ -106,6 +216,10 @@ function render(box){
   $("dxfQ").value = DS.q; $("dxArch").checked = DS.showArch;
   $("dxUpload").onclick = addDocument;
   $("dxNewType").onclick = function(){ openNewType(); };
+  $("dxManage").onclick = function(){ openManageTypes(); };
+  DS.addPick = makePicker("dx");
+  DS.addAuto = wireAuto(function(){ return $("dxCat").value; }, $("dxIssued"), $("dxExpiry"), $("dxAuto"));
+  $("dxCat").onchange = function(){ DS.addAuto.refresh(); };
   $("dxfCat").onchange = function(){ DS.cat = this.value; draw(); };
   $("dxfQ").oninput = function(){ DS.q = this.value; draw(); };
   $("dxArch").onchange = function(){ DS.showArch = this.checked; draw(); };
@@ -115,7 +229,7 @@ function render(box){
     var act = el.getAttribute("data-act"), id = el.getAttribute("data-id"), v = el.getAttribute("data-v");
     if(act==="tile"){ DS.status = (DS.status===v ? "" : v); draw(); }
     else if(act==="clr"){ DS.status = ""; draw(); }
-    else if(act==="miss"){ $("dxCat").value = v; $("dxTitle").focus(); }
+    else if(act==="miss"){ $("dxCat").value = v; DS.addAuto.refresh(); $("dxTitle").focus(); }
     else if(act==="folder"){ DS.folder = v; DS.fname = el.getAttribute("data-n") || ""; draw(); }
     else if(act==="tag"){ DS.tag = (DS.tag===v ? "" : v); draw(); }
     else if(act==="open") openDetail(id);
@@ -239,7 +353,9 @@ function draw(){
 /* ---------- add a type of document ---------- */
 function openNewType(){
   var h = '<h2>Add a type of document</h2><div class="card" style="margin-top:10px"><p class="muted" style="margin:0 0 10px">For a certificate or record that is not in the list, for example "Legionella risk assessment" or "Lift inspection (LOLER)". It joins the list for everyone and shows under "Not uploaded yet" until the first one is filed.</p>' +
-    '<div class="filters" style="display:block"><label>Name<input id="ntName" maxlength="60" placeholder="e.g. Legionella risk assessment" style="width:100%"></label></div>' +
+    '<div class="filters" style="display:block"><label>Name<input id="ntName" maxlength="60" placeholder="e.g. Legionella risk assessment" style="width:100%"></label>' +
+    '<label>Expires automatically after (months, optional)<input id="ntMonths" type="number" min="1" max="120" step="1" placeholder="e.g. 6 for a fire drill" style="width:140px"></label>' +
+    '<p class="muted" style="margin:0 0 6px;font-size:12px">When a document of this type is filed, its expiry date is set to the issue date plus this many months, and it is flagged as due 30 days before. Leave it blank if the date is different each time.</p></div>' +
     '<div class="addbar"><button class="primary" id="ntSave">Add to the list</button><button id="ntCancel">Cancel</button></div></div>';
   var m = showModal(h);
   $("ntName").focus();
@@ -251,12 +367,14 @@ function openNewType(){
     var cats = (typeof DOC_CATS!=="undefined") ? DOC_CATS : [], dup = null;
     cats.forEach(function(c){ if(c.toLowerCase()===name.toLowerCase()) dup = c; });
     if(dup){ m.remove(); fillTypeSelect($("dxCat"), dup); toast('"'+dup+'" is already in the list'); return; }
+    var months = trim($("ntMonths").value), mn = months ? Number(months) : null;
+    if(months && (!/^\d+$/.test(months) || mn<1 || mn>120)){ toast("Months must be a whole number from 1 to 120"); return; }
     var btn = $("ntSave"); btn.disabled = true; btn.textContent = "Adding…";
     sb("compliance_doc_types?select=sort_order&sort_order=lt.9000&order=sort_order.desc&limit=1").then(function(r){
       var next = (r && r.length ? Number(r[0].sort_order) || 0 : 0) + 10;
-      return sb("compliance_doc_types", { method:"POST", prefer:"return=minimal", body:[{ name:name, sort_order:next, created_by:adminName() }] });
+      return sb("compliance_doc_types", { method:"POST", prefer:"return=minimal", body:[{ name:name, sort_order:next, valid_months:mn, created_by:adminName() }] });
     }).then(function(){ return loadTypes(); }).then(function(){
-      m.remove(); fillTypeSelect($("dxCat"), name); draw(); toast('Added "'+name+'". Now choose the file to upload');
+      m.remove(); fillTypeSelect($("dxCat"), name); if(DS.addAuto) DS.addAuto.refresh(); draw(); toast('Added "'+name+'". Now choose the file to upload');
     }).catch(function(e){
       var t = String(e && e.message || e);
       toast(/duplicate|unique|409/i.test(t) ? "That type is already in the list" : "Couldn't add it: "+t);
@@ -267,21 +385,50 @@ function openNewType(){
   $("ntName").onkeydown = function(e){ if(e.key==="Enter" || e.keyCode===13) save(); };
 }
 
+/* ---------- how long each type lasts ---------- */
+function openManageTypes(){
+  var rows = TYPES.filter(function(t){ return String(t.name).toLowerCase()!=="other"; });
+  var h = '<h2>How long each type lasts</h2><p class="muted" style="margin:4px 0 10px">Set the months a document of each type stays valid. When one is filed with an issue date, its expiry date is filled in for you (issue date plus the months) and it is flagged as due 30 days before. Leave a type blank if the date is different each time. This only affects documents filed or edited from now on.</p>' +
+    '<div class="card">'+(rows.length ? rows.map(function(t){
+      return '<div class="addbar" style="align-items:center"><span style="flex:1;min-width:200px;font-weight:600">'+esc(t.name)+'</span><label class="muted">Months <input class="mtMonths" data-id="'+escA(t.id)+'" data-was="'+escA(t.valid_months||"")+'" type="number" min="1" max="120" step="1" value="'+escA(t.valid_months||"")+'" style="width:90px"></label></div>';
+    }).join("") : '<p class="muted">The list of types could not be loaded.</p>') +
+    '<div class="addbar"><button class="primary" id="mtSave">Save</button><button id="mtCancel">Cancel</button></div></div>';
+  var m = showModal(h);
+  $("mtCancel").onclick = function(){ m.remove(); };
+  $("mtSave").onclick = function(){
+    var changes = [], bad = false;
+    Array.prototype.forEach.call(document.querySelectorAll(".mtMonths"), function(el){
+      var v = trim(el.value), was = el.getAttribute("data-was");
+      if(v===was) return;
+      if(v && (!/^\d+$/.test(v) || +v<1 || +v>120)){ bad = true; return; }
+      changes.push({ id:el.getAttribute("data-id"), months: v ? Number(v) : null });
+    });
+    if(bad){ toast("Months must be a whole number from 1 to 120, or blank"); return; }
+    if(!changes.length){ m.remove(); return; }
+    var btn = $("mtSave"); btn.disabled = true; btn.textContent = "Saving…";
+    var chain = Promise.resolve();
+    changes.forEach(function(c){ chain = chain.then(function(){ return sb("compliance_doc_types?id=eq."+c.id, { method:"PATCH", prefer:"return=minimal", body:{ valid_months:c.months } }); }); });
+    chain.then(function(){ return loadTypes(); }).then(function(){ m.remove(); if(DS.addAuto) DS.addAuto.refresh(); toast("Saved"); })
+      .catch(function(e){ toast("Couldn't save: "+(e && e.message || e)); btn.disabled = false; btn.textContent = "Save"; });
+  };
+}
+
 /* ---------- add ---------- */
 function addDocument(){
-  var f = $("dxFile").files && $("dxFile").files[0];
   var title = trim($("dxTitle").value);
-  if(!f || !title){ toast("Choose a file and enter a title"); return; }
+  var f = DS.addPick ? DS.addPick.fileFor(title) : null;
+  if(!f || !title){ toast("Scan or choose a file and enter a title"); return; }
   var btn = $("dxUpload"); btn.disabled = true; btn.textContent = "Uploading…";
   var tags = parseTags($("dxTags").value), folder = trim($("dxFolder").value);
+  var issued = $("dxIssued").value || (DS.addAuto && DS.addAuto.used() ? ymd(new Date()) : "");     // automatic expiry with no issue date counts from today, so record today as the issue date
   var row = { category:$("dxCat").value, title:title, file_name:f.name, folder:folder||null, tags:tags.length?tags:null,
-    issued_date:$("dxIssued").value||null, expiry_date:$("dxExpiry").value||null, uploaded_by:adminName(), version:1, archived:false };
+    issued_date:issued||null, expiry_date:$("dxExpiry").value||null, uploaded_by:adminName(), version:1, archived:false };
   uploadFile(f).then(function(url){
     row.file_url = url;
     return sb("compliance_documents", { method:"POST", prefer:"return=minimal", body:[row] });
   }).then(function(){
     toast("Document uploaded");
-    if($("dxTitle")){ $("dxTitle").value = ""; $("dxFolder").value = ""; $("dxTags").value = ""; $("dxIssued").value = ""; $("dxExpiry").value = ""; $("dxFile").value = ""; }
+    if($("dxTitle")){ $("dxTitle").value = ""; $("dxFolder").value = ""; $("dxTags").value = ""; $("dxIssued").value = ""; $("dxExpiry").value = ""; DS.addPick.clear(); DS.addAuto.reset(); DS.addAuto.refresh(); }
     return reloadAndDraw();
   }).catch(function(e){ toast("Upload failed: "+e.message); }).then(function(){ var b = $("dxUpload"); if(b){ b.disabled = false; b.textContent = "Upload"; } });
 }
@@ -366,10 +513,15 @@ function openEdit(id){
     '<label>Tags (separated by commas)<input id="exTags" value="'+escA(tagsOf(d).join(", "))+'" style="width:100%"></label>' +
     '<label>Issued<input id="exIssued" type="date" value="'+escA(d.issued_date||"")+'"></label>' +
     '<label>Expires<input id="exExpiry" type="date" value="'+escA(d.expiry_date||"")+'"></label>' +
+    '<div class="muted" id="exAuto" style="font-size:12px;margin:-4px 0 8px"></div>' +
     '</div>' +
     '<p class="muted" style="margin:0 0 10px">To change the file itself, use New version so the old one is kept.</p>' +
     '<div class="addbar"><button class="primary" id="exSave">Save</button><button id="exCancel">Cancel</button></div></div>';
   var m = showModal(h);
+  /* nothing changes until the issue date or the type is changed: fixing a title must not move the expiry */
+  var ea = wireAuto(function(){ return $("exCat").value; }, $("exIssued"), $("exExpiry"), $("exAuto"));
+  var eaOn = function(){ ea.refresh(); };
+  $("exIssued").addEventListener("change", eaOn); $("exCat").onchange = eaOn;
   $("exCancel").onclick = function(){ m.remove(); };
   $("exSave").onclick = function(){
     var title = trim($("exTitle").value);
@@ -388,18 +540,21 @@ function openNewVersion(id){
   var h = '<h2>New version of "'+esc(d.title)+'"</h2>' +
     '<p class="muted" style="margin:4px 0 10px">This adds v'+nv+' with the same type, folder and tags, and archives v'+esc(d.version||1)+'. The old file stays in the version history.</p>' +
     '<div class="card"><div class="filters" style="display:block">' +
-    '<label>New file<input id="nvFile" type="file" style="width:100%"></label>' +
+    '<label>New file</label>'+pickerHtml("nv") +
     '<label>Issued<input id="nvIssued" type="date"></label>' +
-    '<label>Expires<input id="nvExpiry" type="date"></label></div>' +
+    '<label>Expires<input id="nvExpiry" type="date"></label>' +
+    '<div class="muted" id="nvAuto" style="font-size:12px;margin:-4px 0 8px"></div></div>' +
     '<div class="addbar"><button class="primary" id="nvSave">Upload v'+nv+'</button><button id="nvCancel">Cancel</button></div></div>';
   var m = showModal(h);
+  var npk = makePicker("nv");
+  var na = wireAuto(function(){ return d.category; }, $("nvIssued"), $("nvExpiry"), $("nvAuto")); na.refresh();
   $("nvCancel").onclick = function(){ m.remove(); };
   $("nvSave").onclick = function(){
-    var f = $("nvFile").files && $("nvFile").files[0];
-    if(!f){ toast("Choose the new file"); return; }
+    var f = npk.fileFor(d.title);
+    if(!f){ toast("Scan or choose the new file"); return; }
     var btn = $("nvSave"); btn.disabled = true; btn.textContent = "Uploading…";
     var row = { category:d.category, title:d.title, folder:d.folder||null, tags:tagsOf(d).length?tagsOf(d):null, version:nv, replaces_id:d.id, archived:false,
-      file_name:f.name, issued_date:$("nvIssued").value||null, expiry_date:$("nvExpiry").value||null, uploaded_by:adminName() };
+      file_name:f.name, issued_date:$("nvIssued").value||(na.used() ? ymd(new Date()) : null), expiry_date:$("nvExpiry").value||null, uploaded_by:adminName() };
     uploadFile(f).then(function(url){
       row.file_url = url;
       return sb("compliance_documents", { method:"POST", prefer:"return=representation", body:[row] });
