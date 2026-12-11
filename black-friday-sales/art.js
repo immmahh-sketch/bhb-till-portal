@@ -65,6 +65,17 @@
     words.forEach(function (w) { var t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; });
     if (line) lines.push(line); return lines;
   }
+  /** A short message on the front, in a dark panel to the right of the "Gift Voucher" heading (clear of the logo, the heading, the for/from tag and the amount line). */
+  function frontMessage(x, text) {
+    var t = String(text || "").replace(/\s+/g, " ").trim(); if (!t) return;
+    var bx = 146 * MM, bw = 52 * MM, by = 36 * MM, bh = 34 * MM, pad = 3.4 * MM, size = 3.6, lines = [], lh = 1.42;
+    for (var i = 0; i < 14; i++) { x.font = font(500, size); lines = wrap(x, t, bw - 2 * pad); if (lines.length * size * lh * MM <= bh - 2 * pad || size <= 2.3) break; size *= 0.93; }
+    x.fillStyle = "rgba(0,0,0,.48)"; x.fillRect(bx, by, bw, bh);
+    x.fillStyle = OLIVE; x.fillRect(bx, by, 0.7 * MM, bh);
+    x.fillStyle = "#fff"; x.textBaseline = "alphabetic"; x.font = font(500, size);
+    var ty = by + (bh - (lines.length - 1) * size * lh * MM) / 2 + size * 0.35 * MM;
+    lines.slice(0, 8).forEach(function (l) { x.fillText(l, bx + pad, ty); ty += size * lh * MM; });
+  }
   function lowerFirst(s) { s = String(s || ""); return s.charAt(0).toLowerCase() + s.slice(1); }
   function niceDate(ymd) { return ymd ? new Date(ymd + "T12:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }) : ""; }
   function gbp(n) { n = Number(n || 0); return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.round(n * 100) % 100 ? 2 : 0, maximumFractionDigits: 2 }); }
@@ -100,7 +111,8 @@
       var by = 77.5 * MM, bh = 12 * MM, bw = 50 * MM;
       x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(700, 2.5); tracked(x, "VALUE", 12 * MM, by - 2.4 * MM, 0.6 * MM, "left");
       x.fillStyle = "#F8F8F8"; x.fillRect(12 * MM, by, bw, bh); x.strokeStyle = OLIVE; x.lineWidth = 0.3 * MM; x.strokeRect(12 * MM, by, bw, bh);
-      x.fillStyle = "#9A9A9A"; x.font = font(600, 6.2); x.fillText("\u00a3", 15 * MM, by + bh - 3 * MM);
+      if (p.sold_amount) { x.fillStyle = "#262626"; x.font = font(700, 6.2); x.fillText(gbp(p.sold_amount), 15 * MM, by + bh - 3 * MM); }
+      else { x.fillStyle = "#9A9A9A"; x.font = font(600, 6.2); x.fillText("\u00a3", 15 * MM, by + bh - 3 * MM); }
       x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(500, 3.3); x.fillText("to spend on anything at Black Horse Beamish", 12 * MM + bw + 7 * MM, by + bh - 3.6 * MM);
     } else if (p.kind === "money" && p.face_value) {
       var amt = null; try { amt = await img("art/amt-" + Math.round(Number(p.face_value)) + ".png"); } catch (e) { amt = null; }
@@ -113,6 +125,7 @@
       var y = 79 * MM; lines.slice(0, 3).forEach(function (l) { x.fillText(l, 12 * MM, y); y += 6 * MM; });
       if (p.subtitle) { x.fillStyle = "rgba(255,255,255,.9)"; x.font = font(400, 3.3); x.fillText(p.subtitle, 12 * MM, Math.min(y + 0.5 * MM, 93 * MM)); }
     }
+    if (p.message) frontMessage(x, p.message);
     x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(600, 2.6);
     tracked(x, SITE.toUpperCase(), VW - 12 * MM, VH - 8 * MM, 0.55 * MM, "right");
     return c;
@@ -141,7 +154,7 @@
     for (i = 0; i <= n; i++) { a = 0; b = 0; for (j = 0; j < n; j++) { if (j < i) a += items[j].length; else b += items[j].length; } if (Math.max(a, b) < bestCost) { bestCost = Math.max(a, b); best = i; } }
     return [items.slice(0, best), items.slice(best)];
   }
-  async function drawBack(p, code, S) {
+  async function drawBack(p, code, S, exp) {
     await ready();
     var c = newCanvas(VW, VH), x = c.getContext("2d"), logo = await img(LOGO);
     x.fillStyle = GREEN; x.fillRect(0, 0, VW, VH);
@@ -169,10 +182,16 @@
     x.fillText("Red Row Estate, Beamish,", rx, 53 * MM); x.fillText("County Durham, DH9 0RW", rx, 57 * MM); x.fillText(SITE, rx, 61.5 * MM);
     // bottom: the expiry date box (written in by hand when the voucher is bought), and the terms
     x.fillStyle = "rgba(204,205,180,.55)"; x.fillRect(12 * MM, 66 * MM, VW - 24 * MM, 0.25 * MM);
-    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "EXPIRY DATE", 12 * MM, 71.8 * MM, 0.6 * MM, "left");
+    x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, exp ? "VALID UNTIL" : "EXPIRY DATE", 12 * MM, 71.8 * MM, 0.6 * MM, "left");
     x.fillStyle = "#F8F8F8"; x.fillRect(12 * MM, 74.5 * MM, 40 * MM, 12 * MM); x.strokeStyle = OLIVE; x.lineWidth = 0.3 * MM; x.strokeRect(12 * MM, 74.5 * MM, 40 * MM, 12 * MM);
-    x.fillStyle = "#B4B4B4"; x.font = font(500, 2.6); x.fillText("dd / mm / yyyy", 15 * MM, 82.2 * MM);
-    x.fillStyle = "rgba(255,255,255,.85)"; x.font = font(400, 2.4); x.fillText("Write the date it expires in the box", 12 * MM, 90.6 * MM);
+    if (exp) {
+      var ds0 = niceDate(exp), dsz0 = 4.3; x.fillStyle = "#262626"; for (var d0 = 0; d0 < 10; d0++) { x.font = font(700, dsz0); if (x.measureText(ds0).width <= 36 * MM) break; dsz0 *= 0.93; }
+      x.fillText(ds0, 14 * MM, 82.3 * MM);
+      x.fillStyle = "rgba(255,255,255,.85)"; x.font = font(400, 2.4); x.fillText("Please use it by this date", 12 * MM, 90.6 * MM);
+    } else {
+      x.fillStyle = "#B4B4B4"; x.font = font(500, 2.6); x.fillText("dd / mm / yyyy", 15 * MM, 82.2 * MM);
+      x.fillStyle = "rgba(255,255,255,.85)"; x.font = font(400, 2.4); x.fillText("Write the date it expires in the box", 12 * MM, 90.6 * MM);
+    }
     x.fillStyle = OLIVE; x.font = font(700, 2.5); tracked(x, "TERMS AND CONDITIONS", 60 * MM, 71.8 * MM, 0.6 * MM, "left");
     var terms = termsFor(p, S), cw2 = 66 * MM, fs = 2.7, cols = [[], []];
     for (var k = 0; k < 14; k++) {
@@ -219,6 +238,7 @@
       x.fillStyle = "rgba(0,0,0,.46)"; x.fillRect(bx, by, bw, rows.length * rh + 2.5 * MM);
       rows.forEach(function (r, i) { var ry = by + 5.2 * MM + i * rh; x.fillStyle = OLIVE; x.font = font(700, 2.2); tracked(x, r[0], bx + pad, ry, 0.5 * MM, "left"); x.fillStyle = "#fff"; x.font = font(700, fs); x.fillText(r[1], bx + pad, ry + 4.4 * MM); });
     }
+    if (c.front_message) frontMessage(x, c.front_message);
     x.fillStyle = "rgba(255,255,255,.92)"; x.font = font(600, 2.6);
     tracked(x, SITE.toUpperCase(), VW - 12 * MM, VH - 8 * MM, 0.55 * MM, "right");
     return cv;
