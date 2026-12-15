@@ -27,7 +27,7 @@
 //
 // Run with: node bar-printer.js   (needs Node 18+ for built-in fetch)
 
-const { buildTicket, buildBotanicalsReceipt, printToDevice } = require("./ticket.js");
+const { buildTicket, buildBotanicalsReceipt, printToDevice, printWithFallback, printToAll, routingTargets, PASS_IP, BAR_IP } = require("./ticket.js");
 const wake = require("./wake.js");
 
 const SUPABASE_URL = "https://safcrtrfdzsnftghibot.supabase.co";
@@ -35,15 +35,11 @@ const SUPABASE_KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
 
 // The bar printer: a Bixolon SRP-275III on the network at 192.168.100.130 (its self-test page, 22 Oct 2026). It prints the bar tickets for outside ordering, room service,
 // Bob and camper van drinks, and the Black Horse Botanicals receipts. To use a different address without editing code, put the IP on the first line of a file called
-// bar-printer-ip.txt in this folder and restart this program.
-const PRINTER_IP = (() => {
-  try {
-    const t = require("fs").readFileSync(require("path").join(__dirname, "bar-printer-ip.txt"), "utf8").split(/\r?\n/)[0].trim();
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(t)) return t;
-    console.error(`bar-printer-ip.txt does not hold an IP address (${JSON.stringify(t)}), using 192.168.100.130`);
-  } catch (e) { /* no file: use the default */ }
-  return "192.168.100.130";
-})();
+// bar-printer-ip.txt in this folder and restart this program (ticket.js reads it, so the kitchen program knows the new address too).
+// Fail-over (9 Dec 2026): a bar ticket the bar printer cannot print goes to the pass printer (Kitchen Printer 1) instead - see printWithFallback in ticket.js.
+// Extra copies (15 Dec 2026: Printer Settings portal tile) come from routing.json's "bar_check" list; falls back to just the bar printer if that's missing or doesn't mention it.
+const PRINTER_IP = BAR_IP;
+const BAR_CHECK_PRINTERS = routingTargets("bar_check", [BAR_IP]);
 const PRINTER_PORT = 9100;
 const POLL_MS = 4000;     // how often to check when live updates aren't working
 const SAFETY_MS = 60000;  // a safety check once a minute even when they are (see wake.js)
@@ -101,7 +97,8 @@ async function pollOnce() {
         } else {
           await withTestFlag(job);
           if (hasDrinks(job.payload || {})) {
-            await printToDevice(buildTicket(job, { kind: "bar-check" }), PRINTER_IP, PRINTER_PORT);
+            const r = await printToAll(buildTicket(job, { kind: "bar-check" }), BAR_CHECK_PRINTERS, PRINTER_IP, PASS_IP, PRINTER_PORT);
+            if (r.redirected) console.log(`[${new Date().toLocaleTimeString()}] ${label}: BAR PRINTER NOT WORKING (${r.why}), printed on the pass printer instead`);
           }
         }
         await rest(`print_jobs?id=eq.${job.id}`, {
@@ -123,7 +120,7 @@ async function pollOnce() {
   }
 }
 
-console.log(`Bar printer bridge running — woken by live updates (checking every ${SAFETY_MS / 1000}s anyway, every ${POLL_MS / 1000}s without them), printing to ${PRINTER_IP}:${PRINTER_PORT}`);
+console.log(`Bar printer bridge running — woken by live updates (checking every ${SAFETY_MS / 1000}s anyway, every ${POLL_MS / 1000}s without them). Routing: bar check -> ${BAR_CHECK_PRINTERS.join(", ")}`);
 // Checks when Supabase says something changed (wake.js), plus a safety check every minute; every 4 seconds
 // whenever live updates aren't working (old Node, network blip), as it always used to.
 // A job left "printing" can only mean this program stopped mid-print (it is the only thing that prints "bar" jobs), so on

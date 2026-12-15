@@ -63,6 +63,32 @@ unit for reasons that didn't match the documented byte layout) — see
 story. Keep the logo narrow (180 dots here) — wider was confirmed working
 data-wise but visibly overflowed the receipt.
 
+## If a printer is not working: fail-over (9 Dec 2026)
+
+If the pass printer (Kitchen Printer 1) cannot print a ticket, the ticket prints on the bar printer instead, and the other way
+round (`printWithFallback` in `ticket.js`). The ticket starts with a banner: `PASS PRINTER NOT WORKING` / the reason /
+`PRINTED HERE INSTEAD`. It covers everything the bridges print: room service, outside tables, staff lunch, Christmas
+pre-order tickets and requested guest receipts. Carvery orders are not touched (they print on the tills).
+
+"Cannot print" means: not answering, or answering but offline, cover open, out of paper or in error. The bridge asks the printer
+first with the standard status request (it prints nothing). A printer that does not reply to the status request is trusted, as
+before. A printer found not working is not tried again for 60 seconds, so a dead printer does not slow every ticket. If both
+printers are down the job stays pending and is retried, as before (and the stale-job alert still fires).
+
+Kitchen Printers 2, 3 and 4 only carry extra copies of the food check, so they do not fail over; if one is down it is skipped and
+the order still counts as printed because the pass printer has the full check. A retried job never prints the same ticket twice.
+
+The log says what happened: `printed order #12 (food check pass [PASS PRINTER NOT WORKING: printed on the bar printer, ...] + ...)`.
+
+**A printer with a new address:** the printers are on DHCP, so their address can change. Put the new IP on the first line of
+`pass-printer-ip.txt` (or `bar-printer-ip.txt`) in this folder and restart the bridge. The lasting fix is a DHCP reservation on the router.
+
+**Printers switched off on purpose (10 Dec 2026):** while the pass printer and Kitchen 2, 3 and 4 are being replaced, list their IPs in
+`printers-off.txt` in this folder (one per line, `#` starts a comment) and restart the bridge. Nothing is sent to them and nothing waits
+for them: what was for the pass printer prints on the bar printer with no "not working" banner, and the extra Kitchen 2/3/4 copies are
+not printed. Remove the line (or the file) when the new printer is in. The bar printer moved to 192.168.100.167 (DHCP), so
+`bar-printer-ip.txt` holds that address until the router gives it a reserved one (MAC 00:15:94:CA:2B:63).
+
 ## If the printer's IP changes
 
 Bixolon SRP-275III: hold the Feed button while powering on to print a
@@ -75,3 +101,18 @@ whoever manages the network to give it a static/reserved IP to avoid this).
 Copy the new files over the old ones in the bridge folder, then end the two `node.exe` processes in Task Manager
 (Details tab). The supervisor (`start-bridge.ps1`) starts them again within about 15 seconds, running the new code.
 Check `logskitchen.out.log` for `[wake] live updates ON`.
+
+## Printer Settings portal tile (15 Dec 2026)
+
+Kitchen Printers 2, 3 and 4 now have their own IP override files too, same idea as pass/bar: `kitchen2-printer-ip.txt`,
+`kitchen3-printer-ip.txt`, `kitchen4-printer-ip.txt`. And which printer(s) get a copy of each ticket kind (food check,
+desserts, staff-copy, guest receipt, Christmas pre-order, staff lunch, bar check) is now read from `routing.json` in this
+folder, if it's there — missing or unreadable, or silent on a given ticket kind, falls back to exactly what that ticket
+kind always printed to before this file existed. A ticket kind can now go to more than one printer: the first one in its
+list keeps the full must-print/fail-over treatment it always had (pass still falls over to bar, bar to pass); any extra
+printer is a best-effort bonus copy — skipped if it's switched off or recently found down, and a failure there is only
+logged, never fails or retries the job.
+
+All of this — the 5 printers' IPs, which are switched off, and the routing — is set in the **Printer Settings** portal
+tile (Tools), which has a "Get the current files" button producing exactly these files to drop in here. No need to hand-edit
+them unless the portal or the internet is unreachable.

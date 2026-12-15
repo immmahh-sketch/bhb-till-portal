@@ -471,4 +471,142 @@ function printToDevice(buffer, ip, port) {
   });
 }
 
-module.exports = { buildTicket, buildBotanicalsReceipt, buildPreorderTicket, buildLunchTicket, printToDevice, LINE_WIDTH };
+
+// ---- Printer fail-over (9 Dec 2026) --------------------------------------------------------------------------------
+// If the pass printer (Kitchen Printer 1) cannot print a ticket it goes to the bar printer instead, and the other way
+// round, with a banner on top saying which printer was skipped. "Cannot print" = not answering, or answering but
+// offline, cover open, out of paper or in error (asked with the standard ESC/POS status request, DLE EOT, which does not
+// print anything and which these Bixolons answer). A printer that gave no answer to the status request is trusted as
+// before. A printer found not working is not tried again for 60 seconds, so a dead printer does not add 5-10 seconds to
+// every ticket. To point at a printer that has a new address, put the IP on the first line of pass-printer-ip.txt /
+// bar-printer-ip.txt in this folder and restart the bridge.
+function readIpFile(file, fallback) {
+  try {
+    const t = fs.readFileSync(path.join(__dirname, file), "utf8").split(/\r?\n/)[0].trim();
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(t)) return t;
+    console.error(`${file} does not hold an IP address (${JSON.stringify(t)}), using ${fallback}`);
+  } catch (e) { /* no file: use the default */ }
+  return fallback;
+}
+const PASS_IP = readIpFile("pass-printer-ip.txt", "192.168.100.10"); // Kitchen Printer 1
+const BAR_IP = readIpFile("bar-printer-ip.txt", "192.168.100.130");
+// Kitchen Printers 2, 3 and 4 (15 Dec 2026): same idea as pass/bar above, but these only ever carry extra copies, never fail over -
+// put the new IP on the first line of kitchen2/3/4-printer-ip.txt (the Printer Settings portal tile writes these) and restart the bridge.
+const KITCHEN2_IP = readIpFile("kitchen2-printer-ip.txt", "192.168.100.11");
+const KITCHEN3_IP = readIpFile("kitchen3-printer-ip.txt", "192.168.100.12");
+const KITCHEN4_IP = readIpFile("kitchen4-printer-ip.txt", "192.168.100.20");
+const PRINTER_NAMES = { [PASS_IP]: "PASS PRINTER", [BAR_IP]: "BAR PRINTER", [KITCHEN2_IP]: "KITCHEN PRINTER 2", [KITCHEN3_IP]: "KITCHEN PRINTER 3", [KITCHEN4_IP]: "KITCHEN PRINTER 4" };
+const PRINTER_IPS = { pass: PASS_IP, bar: BAR_IP, kitchen2: KITCHEN2_IP, kitchen3: KITCHEN3_IP, kitchen4: KITCHEN4_IP };
+
+// Which printer(s) get a copy of each ticket kind (15 Dec 2026, Printer Settings portal tile): routing.json in this folder, read once at
+// start-up, same as the IP files above. { "food_check": ["pass","kitchen2","kitchen3"], "desserts_check": ["kitchen4"], ... } - printer keys
+// not in PRINTER_IPS are ignored. Missing/unreadable/invalid file (or no key for a given copy type) falls back to `fallback`, so a bridge that
+// has never had the file dropped in behaves exactly as it always did.
+let ROUTING = null;
+try {
+  ROUTING = JSON.parse(fs.readFileSync(path.join(__dirname, "routing.json"), "utf8")).routing || null;
+} catch (e) { /* no file, or not valid JSON: every copy type falls back */ }
+function routingTargets(copyType, fallbackIps) {
+  const keys = ROUTING && Array.isArray(ROUTING[copyType]) ? ROUTING[copyType] : null;
+  if (!keys) return fallbackIps;
+  const ips = [...new Set(keys.map((k) => PRINTER_IPS[k]).filter(Boolean))];
+  return ips.length ? ips : fallbackIps; // an empty/unrecognised list still falls back, rather than silently printing nowhere
+}
+const RETRY_DOWN_MS = 60000;
+const downSince = new Map(); // ip -> when it was last found not working
+
+// Printers switched off ON PURPOSE (10 Dec 2026: the pass, Kitchen 2, 3 and 4 printers are being replaced): list their IPs, one per line, in
+// printers-off.txt in this folder (text after # is ignored) and restart the bridge. Nothing is ever sent to them and nothing waits for them:
+// what was for the pass printer goes straight to the bar printer (no "not working" banner, it is not a fault), and the extra Kitchen 2/3/4
+// copies of the food check are simply not printed. Delete the line (or the file) when the new printer is in.
+function readIpList(file) {
+  try {
+    return fs.readFileSync(path.join(__dirname, file), "utf8").split(/\r?\n/).map((l) => l.replace(/#.*/, "").trim()).filter((l) => /^\d{1,3}(\.\d{1,3}){3}$/.test(l));
+  } catch (e) { return []; }
+}
+const OFF_IPS = new Set(readIpList("printers-off.txt"));
+const isOff = (ip) => OFF_IPS.has(ip);
+const isRecentlyDown = (ip) => { const t = downSince.get(ip); return !!t && Date.now() - t < RETRY_DOWN_MS; };
+const markDown = (ip) => downSince.set(ip, Date.now());
+
+// Asks the printer how it is. Resolves null when it is fine or does not say, or a short reason when it is not.
+function printerProblem(ip, port) {
+  return new Promise((resolve) => {
+    const got = [];
+    let done = false;
+    let t = null;
+    const finish = (v) => { if (done) return; done = true; clearTimeout(t); try { socket.destroy(); } catch (e) {} resolve(v); };
+    const socket = net.createConnection(port, ip, () => {
+      socket.write(Buffer.from([0x10, 0x04, 0x01, 0x10, 0x04, 0x02, 0x10, 0x04, 0x04]));
+      t = setTimeout(() => finish(null), 2500); // connected but no status reply: trust it, as before
+    });
+    socket.on("data", (d) => {
+      got.push(...d);
+      if (got.length < 3) return;
+      const [s1, s2, s4] = got;
+      if (s1 & 0x08) finish(s2 & 0x04 ? "cover open" : s2 & 0x20 ? "out of paper" : "offline");
+      else if (s2 & 0x40) finish("printer error");
+      else if (s4 & 0x60) finish("out of paper");
+      else finish(null);
+    });
+    socket.on("error", (e) => finish(`not reachable (${e.code || e.message})`));
+    socket.setTimeout(4000, () => finish(`no answer from ${ip}`));
+  });
+}
+
+function redirectBanner(fromName, reason) {
+  const out = [Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01]), Buffer.from(`${"*".repeat(LINE_WIDTH)}\n${fromName} NOT WORKING\n${String(reason || "").toUpperCase().slice(0, LINE_WIDTH)}\nPRINTED HERE INSTEAD\n${"*".repeat(LINE_WIDTH)}\n\n`, "ascii"), Buffer.from([0x1b, 0x45, 0x00, 0x1b, 0x61, 0x00])];
+  return Buffer.concat(out);
+}
+
+// Prints on `primaryIp`, or on `fallbackIp` (with the banner) if the primary is not working. Resolves to
+// { ip, redirected, why }; rejects only when both failed. Without a fallbackIp it is just printToDevice.
+async function printWithFallback(buffer, primaryIp, fallbackIp, port) {
+  const nameOf = (ip) => PRINTER_NAMES[ip] || `PRINTER ${ip}`;
+  if (fallbackIp && isOff(fallbackIp)) fallbackIp = null;      // never fall back onto a printer that is switched off
+  if (isOff(primaryIp)) {
+    if (!fallbackIp || fallbackIp === primaryIp) throw new Error(`${nameOf(primaryIp)} is switched off (printers-off.txt) and there is no other printer to use`);
+    try { await printToDevice(buffer, fallbackIp, port); return { ip: fallbackIp, redirected: false, why: null, off: true }; }
+    catch (e) { markDown(fallbackIp); throw new Error(`${nameOf(primaryIp)} is switched off and ${nameOf(fallbackIp)} failed (${e.message})`); }
+  }
+  let why = null;
+  const recently = downSince.get(primaryIp);
+  if (fallbackIp && fallbackIp !== primaryIp && recently && Date.now() - recently < RETRY_DOWN_MS) {
+    why = "was not working a moment ago";
+  } else {
+    why = fallbackIp && fallbackIp !== primaryIp ? await printerProblem(primaryIp, port) : null;
+    if (!why) {
+      try { await printToDevice(buffer, primaryIp, port); downSince.delete(primaryIp); return { ip: primaryIp, redirected: false, why: null }; }
+      catch (e) { if (!fallbackIp || fallbackIp === primaryIp) throw e; why = e.message; }
+    }
+    downSince.set(primaryIp, Date.now());
+  }
+  try {
+    await printToDevice(Buffer.concat([redirectBanner(nameOf(primaryIp), why), buffer]), fallbackIp, port);
+    return { ip: fallbackIp, redirected: true, why };
+  } catch (e2) {
+    downSince.set(fallbackIp, Date.now());
+    throw new Error(`${nameOf(primaryIp)} (${why}) and ${nameOf(fallbackIp)} (${e2.message}) both failed`);
+  }
+}
+
+// Prints one ticket to the first printer in `targets` (going through its own fail-over partner via printWithFallback,
+// exactly as if it were the only target), then every other target in the list best-effort: a switched-off or recently-down
+// one is skipped, and a failure there is only logged, never fails the job or retries it. Used wherever the Printer Settings
+// portal tile may have added extra copies of a ticket that, until 15 Dec 2026, only ever went to one printer.
+async function printToAll(buffer, targets, primaryIp, fallbackIp, port) {
+  const ordered = targets.includes(primaryIp) ? [primaryIp, ...targets.filter((ip) => ip !== primaryIp)] : targets;
+  if (!ordered.length) throw new Error("no printer is configured for this ticket (Printer Settings tile)");
+  const [first, ...extra] = ordered;
+  let result;
+  if (first === primaryIp) result = await printWithFallback(buffer, primaryIp, fallbackIp, port);
+  else { await printToDevice(buffer, first, port); result = { ip: first, redirected: false, why: null }; }
+  for (const ip of extra) {
+    if (ip === primaryIp) { await printWithFallback(buffer, primaryIp, fallbackIp, port).catch((e) => console.error(`extra ${PRINTER_NAMES[primaryIp] || primaryIp} copy failed: ${e.message}`)); continue; }
+    if (isOff(ip) || isRecentlyDown(ip)) continue;
+    try { await printToDevice(buffer, ip, port); } catch (e) { markDown(ip); console.error(`extra copy to ${PRINTER_NAMES[ip] || ip} did not print (${e.message})`); }
+  }
+  return result;
+}
+
+module.exports = { buildTicket, buildBotanicalsReceipt, buildPreorderTicket, buildLunchTicket, printToDevice, printWithFallback, printToAll, isOff, isRecentlyDown, markDown, routingTargets, PASS_IP, BAR_IP, KITCHEN2_IP, KITCHEN3_IP, KITCHEN4_IP, PRINTER_IPS, LINE_WIDTH };
