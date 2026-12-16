@@ -176,13 +176,15 @@ body.embed footer{padding-bottom:24px}
 .signup input{background:rgba(0,0,0,.55)}.signup .cta{width:100%}
 .signok{background:rgba(204,205,180,.14);border:1px solid rgba(204,205,180,.5);border-radius:var(--radius);padding:20px 18px;text-align:center;font-size:18px}
 .signup .fine{text-align:center}.signup .fine a{color:var(--olive)}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}.spin{animation-duration:3s}}
+#snow{position:absolute;top:0;left:0;width:100%;height:100%;z-index:3;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}.spin{animation-duration:3s}#snow{display:none}}
 @media print{body{background:#fff;color:#000}.hero,.strip,.bar,footer,.noprint{display:none!important}.v{box-shadow:none;border:2px solid #000;break-inside:avoid}.thanks p{color:#333}}
 </style>
 </head>
 <body>
 <div id="app"><div style="text-align:center;padding:90px 0"><span class="spin"></span></div></div>
-<div class="bar" id="bar"><div class="wrap"><div class="sum" id="barsum"></div><button class="cta" id="barbtn" type="button">Checkout</button></div></div>
+<canvas id="snow" aria-hidden="true"></canvas>
+<div class="bar" id="bar"<div class="wrap"><div class="sum" id="barsum"></div><button class="cta" id="barbtn" type="button">Checkout</button></div></div>
 <script>
 const API = "https://safcrtrfdzsnftghibot.supabase.co/functions/v1/voucher-api";
 const KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
@@ -192,11 +194,51 @@ const EMBED = Q.get("embed") === "1";      // shown inside the website: tells th
 if (EMBED) document.body.classList.add("embed");
 /* Measure the content itself: documentElement.scrollHeight can never be smaller than the frame it sits in, so the frame would never shrink back (a short order screen left a huge blank area under it). */
 const contentHeight = () => { const a = document.getElementById("app"); return a ? Math.ceil(a.getBoundingClientRect().height) : document.documentElement.scrollHeight; };
-const tellHeight = () => { if (EMBED && parent !== window) parent.postMessage({ bhbHeight: contentHeight() }, "*"); };
+const tellHeight = () => { if (window.resizeSnowNow) window.resizeSnowNow(); if (EMBED && parent !== window) parent.postMessage({ bhbHeight: contentHeight() }, "*"); };
 if (EMBED && window.ResizeObserver) new ResizeObserver(tellHeight).observe(document.getElementById("app"));
 const $ = s => document.querySelector(s);
 /* On the website this page sits in a very tall frame, so the page around it does the scrolling: tell it how far down the frame to go (bhbY). Old copies of the website's code only know bhbTop (the top of the frame). */
 function goTo(y){ if (EMBED && parent !== window) parent.postMessage(y > 0 ? { bhbY:y } : { bhbY:0, bhbTop:true }, "*"); else window.scrollTo({ top:y, behavior:"smooth" }); }
+/* Gentle falling snow over the whole page. Absolute, not fixed: on the website this page sits in a very tall frame with the real page doing the scrolling (see goTo above), so a fixed layer would just stay pinned near the top instead of tracking the content - sized to the full rendered height instead, and re-measured via tellHeight() whenever the view changes. */
+(function(){
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const canvas = document.getElementById("snow"); if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext("2d");
+  let W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1), flakes = [], running = true, last = 0;
+  function makeFlakes(){
+    const n = Math.max(24, Math.min(140, Math.round((W * H) / 18000)));
+    flakes = Array.from({ length:n }, () => ({
+      x:Math.random() * W, y:Math.random() * H, r:1 + Math.random() * 2.2,
+      speed:10 + Math.random() * 16, drift:6 + Math.random() * 10, phase:Math.random() * Math.PI * 2, alpha:0.25 + Math.random() * 0.45,
+    }));
+  }
+  function resizeSnow(){
+    const app = document.getElementById("app");
+    W = window.innerWidth; H = Math.max(app ? app.getBoundingClientRect().height : 0, window.innerHeight, 300);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + "px"; canvas.style.height = H + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    makeFlakes();
+  }
+  function draw(t){
+    if (running){
+      const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+      ctx.clearRect(0, 0, W, H);
+      for (const f of flakes){
+        f.y += f.speed * dt; f.phase += dt * 0.6;
+        if (f.y - f.r > H){ f.y = -f.r; f.x = Math.random() * W; }
+        ctx.beginPath(); ctx.arc(f.x + Math.sin(f.phase) * f.drift, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255," + f.alpha + ")"; ctx.fill();
+      }
+    } else last = t;
+    requestAnimationFrame(draw);
+  }
+  document.addEventListener("visibilitychange", () => { running = !document.hidden; });
+  window.addEventListener("resize", resizeSnow);
+  window.resizeSnowNow = resizeSnow;      // tellHeight() calls this after every render, since the page's height changes between views
+  resizeSnow();
+  requestAnimationFrame(draw);
+})();
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const gbp = n => "£" + Number(n).toLocaleString("en-GB", { minimumFractionDigits: Math.round(Number(n) * 100) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const PHONE = "01207 232 569", TEL = "tel:01207232569";
