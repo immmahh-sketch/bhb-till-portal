@@ -1403,10 +1403,12 @@ async function showFull(id, ctx){
     <h4 style="margin:14px 0 4px">Pre-order, counted</h4>
     ${f.pre.courses.map(c => `<p class="small" style="margin:0 0 3px"><b>${esc(c.label)}:</b> ${c.lines.length ? c.lines.map(l => `${l.n} ${esc(l.text)}`).join(", ") : `<span class="muted">none chosen yet</span>`}</p>`).join("")}
     ${f.pre.guests.length ? `<details style="margin:8px 0 0"><summary class="small muted" style="cursor:pointer">Guest by guest</summary><table class="t" style="margin-top:6px"><tbody>${f.pre.guests.map(g => `<tr><td class="small">${g.kind === "child" ? "Child" : g.kind === "infant" ? "Under 3" : "Adult"} ${g.seq}${g.name ? "<br>" + esc(g.name) : ""}</td><td class="small">${[g.starter, g.main, g.dessert, g.comp_drink ? "Free drink: " + g.comp_drink : ""].filter(Boolean).map(esc).join("<br>")}${g.dietary ? `<br><b>${esc(g.dietary)}</b>` : ""}</td></tr>`).join("")}</tbody></table></details>` : ""}
+    ${preorderEditHtml(f)}
     ${f.drinks.length ? `<h4 style="margin:14px 0 4px">Drinks pre-ordered</h4>${f.drinks.map(o => `<p class="small" style="margin:0 0 4px">Order ${o.order_no}, ${money(o.total)}: ${o.lines.map(l => `${l.qty} x ${esc(l.label)}`).join(", ")}${o.notes ? ` <i>(${esc(o.notes)})</i>` : ""}</p>`).join("")}` : ""}
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px">${canEdit() && !a.submitted_at && !a.cancelled_at && b.email ? `<button class="btn small" id="fbResend" title="Emails ${esc(b.email)} the pre-order form link">${a.invite_sent_at ? "Resend pre-order form" : "Send pre-order form"}</button>` : ""}<button class="btn small ghost" id="fbCopy">Copy their form link</button><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
   if (dg) diaryBlockWire(dg, id);
   const again = async (msg) => { try { await showFull(id, ctx); if (msg) toast(msg); if (S.view === "preorders") loadPre(); if (S.view === "diary") { S.dg = await px("admin.diary", { date_id:S.dgId }); } } catch(e){ toast(e.message, true); } };
+  preorderEditWire(f, id, again);
   const padd = $("#bpAdd"); if (padd) padd.onclick = async () => { const amt = Number($("#bpAmt").value); if (!(amt > 0)) { toast("Enter the amount paid, as a number above zero.", true); return; } padd.disabled = true; try { await px("admin.pay_add", { booking_id:id, amount:amt, note:$("#bpNote").value }); await again("Payment added."); } catch(e){ toast(e.message, true); padd.disabled = false; } };
   $$("[data-pvoid]").forEach(a => a.onclick = async (e) => { e.preventDefault(); if (!confirm("Remove this payment? It stays on the record, struck through.")) return; try { await px("admin.pay_void", { payment_id:a.dataset.pvoid }); await again("Payment removed."); } catch(err){ toast(err.message, true); } });
   $$("[data-prec]").forEach(a => a.onclick = async (e) => {
@@ -1509,6 +1511,42 @@ function gcxWire(f, id, again){
     send(a, c, kept, "Guests updated. Deposit kept: " + money(kept) + ".", $("#gxSave"));
   };
   const back = $("#gxBack"); if (back) back.onclick = () => { if (!confirm("Put everyone back as first booked (" + oa + (f.event.key === "day" ? " adults" : " guests") + (oc ? " and " + oc + " children" : "") + ") and stop keeping the deposit?")) return; send(oa, oc, 0, "Everyone put back.", back); };
+}
+/* The office changing a guest's choices by hand (phone, or the deadline has passed): same fields the guest's own form writes. */
+function preorderEditHtml(f){
+  if (!canEdit() || f.cancelled) return "";
+  return `<div style="margin:10px 0"><button type="button" class="btn small ghost" id="peOpen">Change their pre-order</button><div id="peBox" style="display:none;margin-top:8px"></div></div>`;
+}
+function preorderEditWire(f, id, again){
+  const open = $("#peOpen"); if (!open) return;
+  const ev = f.event, menu = f.menu || {}, a = f.answers, CL = { starter:"Starter", main:"Main", dessert:"Dessert" };
+  const COMP = [["beer", "Bottle of beer"], ["prosecco", "Glass of prosecco"], ["wine", "Medium glass of wine"]];
+  const dishOpts = (kind, course, sel) => { const list = kind === "infant" ? ((menu.infant && menu.infant[course]) || []) : ((menu[kind] && menu[kind][course]) || []); return `<option value="">-</option>` + list.map(d => `<option value="${esc(d.key)}"${d.key === sel ? " selected" : ""}>${esc(d.name)}</option>`).join(""); };
+  open.onclick = () => {
+    open.style.display = "none";
+    const box = $("#peBox"); box.style.display = "";
+    box.innerHTML = `${f.pre.guests.map((g, i) => { const kind = g.kind, myCourses = kind === "infant" ? ev.courses.filter(c => c === "main") : ev.courses, label = kind === "child" ? "Child" : kind === "infant" ? "Under 3" : "Adult", owed = i < Number(a.comp_drinks || 0);
+      return `<div style="border:1px solid var(--mist);border-radius:8px;padding:8px 10px;margin-bottom:6px"><div class="small" style="font-weight:600;margin-bottom:4px">${label} ${g.seq}${g.name ? " - " + esc(g.name) : ""}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${myCourses.map(c => `<label class="small">${esc(CL[c])} <select data-peg="${g.seq}" data-pec="${c}">${dishOpts(kind, c, g[c + "_key"] || "")}</select></label>`).join("")}${owed ? `<label class="small">Free drink <select data-peg="${g.seq}" data-pec="comp_drink"><option value="">-</option>${COMP.map(([k, l]) => `<option value="${k}"${g.comp_drink_key === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}</div>
+        <input type="text" data-peg="${g.seq}" data-pec="dietary" maxlength="300" placeholder="This guest's dietary note" value="${esc(g.dietary || "")}" style="width:100%;margin-top:6px"></div>`;
+    }).join("")}
+      <div class="two"><div class="field"><label>Dietary needs (whole party)</label><textarea id="peDiet" maxlength="1500" style="min-height:46px">${esc(a.dietary || "")}</textarea></div><div class="field"><label>Other notes</label><textarea id="peNotes" maxlength="1500" style="min-height:46px">${esc(a.notes || "")}</textarea></div></div>
+      ${ev.show_under3 ? `<div class="two"><div class="field"><label>Under 3s</label><input id="peU3" type="number" min="0" max="20" value="${a.under3 || 0}"></div><div class="field"><label>High chairs</label><input id="peHC" type="number" min="0" max="20" value="${a.high_chairs || 0}"></div></div>` : ""}
+      <label class="small" style="display:block;margin-top:6px"><input type="checkbox" id="peMark"${a.submitted_at ? "" : " checked"}> Mark their pre-order as sent back</label>
+      <div style="margin-top:8px;display:flex;gap:8px"><button type="button" class="btn small" id="peSave">Save</button><button type="button" class="btn small ghost" id="peNo">Not now</button></div>`;
+    $("#peNo").onclick = () => { box.style.display = "none"; open.style.display = ""; };
+    $("#peSave").onclick = async () => {
+      const btn = $("#peSave"); btn.disabled = true;
+      try {
+        const guests = f.pre.guests.map(g => { const o = { seq:g.seq }; ["starter", "main", "dessert", "comp_drink", "dietary"].forEach(c => { const el = box.querySelector(`[data-peg="${g.seq}"][data-pec="${c}"]`); if (el) o[c] = el.value; }); return o; });
+        const payload = { booking_id:id, guests, dietary:$("#peDiet").value, notes:$("#peNotes").value };
+        if ($("#peU3")) { payload.under3 = Number($("#peU3").value) || 0; payload.high_chairs = Number($("#peHC").value) || 0; }
+        if ($("#peMark").checked) payload.mark_submitted = true;
+        await px("admin.preorder_set", payload);
+        await again("Pre-order saved.");
+      } catch(e){ toast(e.message, true); btn.disabled = false; }
+    };
+  };
 }
 function openFullInPreorders(id){ closeModal(); S.pre.pendingFull = id; S.pre.id = S.dg ? S.dg.show.date_id : S.pre.id; goView("preorders"); }
 
