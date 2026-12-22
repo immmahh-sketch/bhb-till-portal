@@ -197,6 +197,7 @@ table.xg td.hit{background:#fff0a8 !important} table.xg td.hitcur{background:#ff
     <button class="tabbtn" data-view="setup">Month set up</button>
     <button class="tabbtn" data-view="history">History</button>
     <button class="tabbtn" data-view="workbook">Workbook</button>
+    <button class="tabbtn" data-view="xero">Xero Invoice</button>
   </div></nav>
   <div class="shell"><div id="flagbar" class="flagbar"></div><div id="views"></div></div>
 </div>
@@ -1199,6 +1200,41 @@ async function viewHistory(){
   const bb = $("#hvBuild"); if (bb) bb.onclick = async () => { bb.disabled = true; bb.textContent = "Saving, this takes a minute…"; try { const r = await buildHistory(); toast(`History saved: ${r.tile} finished days from the tile, and the old workbook months.`); again(); } catch (e) { toast(e.message, true); bb.disabled = false; } };
 }
 
+/* ------------------------------------------------------------------ Xero Invoice: the End of Day report's own codes and groups, summed over a chosen period, for one journal into Xero */
+const XERO_DEPT_LABEL = { ACCOM:"Accommodation", BEVERAGE:"Beverage", FOOD:"Food", FUNC_BEV:"Function beverage", FUNC_FOOD:"Function food", FUNCTION:"Function (other)", ROOM_HIRE:"Room hire", SUNDRIES:"Sundries", VOUCHER:"Vouchers", GRATUITY:"Gratuity" };
+const deptLabel = d => XERO_DEPT_LABEL[d] || d;
+async function viewXero(){
+  if (!S.xero) { const today = todayYmd(); S.xero = { from:today.slice(0, 8) + "01", to:today }; }
+  const x = S.xero;
+  $("#views").innerHTML = `<div class="loading">Loading…</div>`;
+  let r; try { r = await call("xero.report", { from:x.from, to:x.to }); } catch (e) { $("#views").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  x.data = r; renderXero();
+}
+function renderXero(){
+  const x = S.xero, r = x.data;
+  const left = `style="text-align:left"`;
+  const rowsHtml = r.groups.map(g => `<tr class="tot"><td ${left}>${esc(deptLabel(g.department))}</td><td ${left}></td><td>${FMTS.gbp2(g.amount)}</td></tr>` +
+    g.rows.map(c => `<tr><td ${left}>${esc(c.code)}</td><td ${left}>${esc(c.description)}</td><td>${FMTS.gbp2(c.amount)}</td></tr>`).join("")).join("");
+  $("#views").innerHTML = `<div class="card"><h3>Xero Invoice</h3><p class="muted" style="font-size:13px; margin:4px 0 12px">The End of Day report's own analysis codes and groups, added up over the period you choose - one figure per code, ready to key into Xero as a single journal.</p>
+    <div class="tbar"><label>From <input type="date" id="xFrom" value="${esc(x.from)}"></label><label>To <input type="date" id="xTo" value="${esc(x.to)}" max="${esc(todayYmd())}"></label>
+      <span class="spacer"></span><button class="btn small ghost" id="xCsv">Download as a spreadsheet (CSV)</button></div>
+    ${r.missing_days.length ? `<div class="notice">${r.missing_days.length} day${r.missing_days.length === 1 ? "" : "s"} in this period ${r.missing_days.length === 1 ? "has" : "have"} no End of Day report uploaded yet, so ${r.missing_days.length === 1 ? "it isn't" : "they aren't"} counted below: ${r.missing_days.slice(0, 10).map(d => esc(fmtD(d))).join(", ")}${r.missing_days.length > 10 ? "…" : ""}.</div>` : ""}
+    <div class="scrollx"><table class="dt"><thead><tr><th ${left}>Code</th><th ${left}>Description</th><th>Amount</th></tr></thead><tbody>${rowsHtml || `<tr><td colspan="3" class="muted" ${left}>Nothing in this period.</td></tr>`}</tbody>
+      <tfoot><tr class="tot"><td ${left}><b>Total</b></td><td ${left}></td><td><b>${FMTS.gbp2(r.total)}</b></td></tr></tfoot></table></div>
+    <p class="muted" style="font-size:13px; margin-top:8px">${r.days_covered} day${r.days_covered === 1 ? "" : "s"} covered, ${esc(fmtD(r.from))} to ${esc(fmtD(r.to))}.</p></div>`;
+  const again = () => viewXero();
+  $("#xFrom").onchange = e => { if (e.target.value) { x.from = e.target.value; again(); } };
+  $("#xTo").onchange = e => { if (e.target.value) { x.to = e.target.value; again(); } };
+  $("#xCsv").onclick = () => {
+    const c = v => /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    const lines = [["Group", "Code", "Description", "Amount"]];
+    for (const g of r.groups) { lines.push([deptLabel(g.department), "", "", g.amount.toFixed(2)]); for (const row of g.rows) lines.push(["", row.code, row.description, row.amount.toFixed(2)]); }
+    lines.push(["Total", "", "", r.total.toFixed(2)]);
+    const blob = new Blob(["\ufeff" + lines.map(l => l.map(c).join(",")).join("\r\n")], { type:"text/csv" }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `xero-invoice-${x.from}-to-${x.to}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  };
+}
+
 /* ------------------------------------------------------------------ revert to the set up
    A figure typed over by hand shows a small back arrow; a row with typed figures shows a button that sends every one of them back; a day with typed figures has one in its heading.
    "Back" means the figure the Month set up (or the learned forecast) works out. Figures that came from the End of Day report or the old workbook are not hand-typed and have no arrow. */
@@ -1399,6 +1435,7 @@ async function go(v){
   else if (v === "setup") viewSetup();
   else if (v === "history") viewHistory();
   else if (v === "workbook") viewWorkbook();
+  else if (v === "xero") viewXero();
 }
 const render = () => go(S.view);
 function openGate(){ $("#gate").hidden = false; $("#app").hidden = true; }
