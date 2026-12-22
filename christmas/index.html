@@ -1184,7 +1184,29 @@ async function preCards(btn){
   let saved = []; if (!day) { try { saved = JSON.parse(localStorage.getItem(expoKey(S.pre.id)) || "[]"); } catch(_e){} }
   const rank = t => !t ? 1e9 : saved.indexOf(t) >= 0 ? saved.indexOf(t) : 1e6, arank = c => !c.t ? 2 : c.area === "marquee" ? 1 : 0;
   const list = pairs.sort((a, b) => (day ? arank(a) - arank(b) : rank(a.t) - rank(b.t)) || a.t.localeCompare(b.t, "en", { numeric:true }) || String(a.time || "").localeCompare(String(b.time || "")) || a.names[0].localeCompare(b.names[0]));      // Christmas Day: all the Restaurant, then all the Marquee, each in table order, earlier sitting first
-  list.forEach(c => { c.bk = cardBackData(x.rows || [], c.refs); });
+  preCardsPick(list, day, MSG, x.rows || []);
+}
+/* Pick all, or just some, of the cards before they are built - handy when only a few need reprinting. */
+function preCardsPick(list, day, MSG, xRows){
+  openModal(`<h3 style="margin:0 0 4px">Place cards</h3>
+    <p class="small muted" style="margin:0 0 8px">Tick which ones to make. They are all ticked to start with.</p>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><button type="button" class="btn small ghost" id="pcAll">Select all</button><button type="button" class="btn small ghost" id="pcNone">Select none</button><span class="spacer"></span><span class="small muted" id="pcCount"></span></div>
+    <div id="pcList" style="max-height:50vh;overflow:auto;border:1px solid var(--mist);border-radius:8px;padding:2px 10px">${list.map((c, i) => `<label style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--mist);cursor:pointer"><input type="checkbox" data-pc="${i}" checked><span style="flex:1;min-width:0"><b>${c.t ? "Table " + esc(c.t) : "No table"}</b>${day && c.time ? " " + esc(c.time) : ""} <span class="small muted">${esc(c.names.join(", "))}</span></span></label>`).join("")}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="pcGo">Make the cards</button></div>`);
+  const boxes = () => $$("[data-pc]");
+  const upd = () => { const n = boxes().filter(b => b.checked).length; $("#pcCount").textContent = n + " of " + list.length + " selected"; $("#pcGo").disabled = !n; };
+  boxes().forEach(b => b.onchange = upd); upd();
+  $("#pcAll").onclick = () => { boxes().forEach(b => b.checked = true); upd(); };
+  $("#pcNone").onclick = () => { boxes().forEach(b => b.checked = false); upd(); };
+  $("#pcGo").onclick = () => {
+    const chosen = list.filter((_, i) => { const b = document.querySelector(`[data-pc="${i}"]`); return b && b.checked; });
+    if (!chosen.length) return;
+    closeModal();
+    renderCardOverlay(chosen, day, MSG, xRows);
+  };
+}
+function renderCardOverlay(list, day, MSG, xRows){
+  list.forEach(c => { c.bk = cardBackData(xRows || [], c.refs); });
   const evi = (S.pre.data || {}).event || {}, ev = { title:String(evi.title || ""), when:String(evi.when || "") };
   const holly = `<symbol id="cdHolly" viewBox="0 0 60 60"><g fill="#4D604F"><path d="M6 54 C10 30 24 16 44 10 C42 28 30 44 6 54Z"/><path d="M12 58 C24 46 44 44 58 46 C48 58 30 62 12 58Z"/></g><g stroke="#F8F8F8" stroke-width="1" fill="none"><path d="M9 51 C20 36 30 26 41 14"/><path d="M16 56 C30 51 44 49 55 47"/></g><g fill="#A31C2F"><circle cx="14" cy="40" r="3.4"/><circle cx="21" cy="45" r="3.4"/><circle cx="18" cy="35" r="3.4"/></g></symbol>
     <symbol id="cdStar" viewBox="-10 -10 20 20"><path d="M0-9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2Z" fill="#A31C2F"/></symbol>`;
