@@ -78,6 +78,12 @@ table.t{width:100%; border-collapse:collapse; font-size:13.5px} .t th,.t td{padd
 .tile{border:0; border-radius:10px; color:#fff; padding:12px 12px; min-height:84px; text-align:left; cursor:pointer; font-weight:600; font-size:15px; line-height:1.25; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow)}
 .tile small{font-weight:500; opacity:.92; font-size:14px} .tile:active{transform:scale(.98)}
 .tile.misc{background:#3F2F28 !important; border:2px dashed rgba(255,255,255,.55)}
+.tiles.compact{grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:7px}
+.tiles.compact .tile{min-height:58px; padding:8px 9px; font-size:13px; border-radius:8px; line-height:1.2; gap:2px} .tiles.compact .tile small{font-size:12px}
+.subh{font-size:11px; font-weight:700; letter-spacing:var(--track-label); text-transform:uppercase; color:var(--sage-70); margin:14px 0 6px; display:flex; align-items:center; gap:8px} .subh:first-of-type{margin-top:4px}
+.subh i{display:inline-block; width:12px; height:12px; border-radius:50%; border:1px solid rgba(0,0,0,.15)}
+.chips.sub .chip{min-height:34px; padding:5px 13px; font-size:12px}
+#paybar{display:none}
 .order{position:sticky; top:8px}
 .ohead{display:flex; gap:10px; align-items:flex-start; margin-bottom:8px} .ohead .tt{font-family:var(--display); font-size:24px; color:var(--sage); line-height:1.1}
 .oline{display:grid; grid-template-columns:26px 1fr auto; gap:4px 8px; padding:8px 0; border-bottom:1px solid var(--mist); align-items:center} .oline input{width:22px; height:22px; margin:0}
@@ -93,7 +99,10 @@ table.t{width:100%; border-collapse:collapse; font-size:13.5px} .t th,.t td{padd
 .quick{display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:8px 0 12px} .quick .btn{margin:0; padding:10px 4px}
 .opts{display:grid; gap:10px; margin:6px 0}
 .pend{background:var(--attention-bg); color:#6d5320; border-radius:8px; padding:8px 12px; font-size:13px; margin-bottom:10px}
-@media (max-width:860px){ .till{grid-template-columns:1fr} .order{position:static} }
+@media (max-width:860px){ .till{grid-template-columns:1fr} .order{position:static}
+  #paybar{display:flex; position:fixed; left:0; right:0; bottom:0; z-index:60; background:var(--white); box-shadow:0 -4px 18px rgba(38,38,38,.18); padding:10px 14px; gap:10px; align-items:center}
+  #paybar .pb{flex:1; min-width:0; line-height:1.2; cursor:pointer} #paybar .pb b{display:block; font-family:var(--display); font-size:24px; color:var(--sage)} #paybar .pb span{font-size:12px; color:var(--sage-70)}
+  #paybar .btn{width:auto; min-width:130px; min-height:50px} body.hasbar .shell{padding-bottom:110px} .toast{bottom:90px} }
 @media (max-width:720px){ .grid2{grid-template-columns:1fr} }
 @media (max-width:640px){ .shell{padding:0 12px 48px} .topin,.tabsin{padding-left:12px;padding-right:12px} .btn{width:100%} .btn.small{width:auto} .pagehead h2{font-size:22px} .qb{width:40px;height:40px} }
 </style>
@@ -160,6 +169,28 @@ function drinkLook(d){
   return L("#4D604F");
 }
 
+/* Sub-groups inside each drink group, so a drink is found by what it is. Order here is the order on screen. */
+const SUBS = {
+  "Wine": ["Red", "White", "Rosé", "Sparkling"],
+  "Bottles and Draft": ["Lager", "Ales, stout & IPA", "Cider", "Alcohol free"],
+  "Soft drinks": ["Fizzy", "Juice & kids", "Water", "Energy", "Mixers"],
+  "Spirits and cocktails": ["Cocktails", "Spritz", "Alcohol free"],
+  "Hot beverages": ["Coffee", "Tea", "Hot chocolate", "Liqueur coffee"],
+};
+const isAF = n => /zero|0\.0%|non-alcoholic/.test(n) && !/coke/.test(n);
+function subOf(d){
+  const n = d.name.toLowerCase();
+  switch (d.group) {
+    case "Wine": return ({ red:"Red", white:"White", rose:"Rosé", sparkling:"Sparkling" })[wineKind(d)];
+    case "Bottles and Draft": return isAF(n) ? "Alcohol free" : /guinness|newcastle|john smith|timothy taylor|white rat|neck oil|ipa/.test(n) ? "Ales, stout & IPA" : /cider/.test(n) ? "Cider" : "Lager";
+    case "Soft drinks": return /juice|j20|fruit shoot/.test(n) ? "Juice & kids" : /fever-tree/.test(n) ? "Mixers" : /water/.test(n) ? "Water" : /red bull/.test(n) ? "Energy" : "Fizzy";
+    case "Spirits and cocktails": return isAF(n) ? "Alcohol free" : /spritz/.test(n) ? "Spritz" : "Cocktails";
+    case "Hot beverages": return /amaretto|cointreau|tia maria|baileys|irish/.test(n) ? "Liqueur coffee" : /chocolate/.test(n) ? "Hot chocolate" : /tea/.test(n) ? "Tea" : "Coffee";
+  }
+  return "";
+}
+const subColour = (g, name) => { const d = S.drinks.find(x => x.group === g && subOf(x) === name); return d ? drinkLook(d).bg : "#ccc"; };
+
 /* =========================================================== lines and tabs */
 const tabById = id => S.tabs.find(t => t.id === id);
 const openLines = t => (t ? t.lines : []).filter(l => !l.sale_id && !l.removed_at);
@@ -201,6 +232,7 @@ async function viewTill(){
   S.cur ? drawOrder() : drawTabs();
 }
 function drawTabs(){
+  document.body.classList.remove("hasbar");
   const v = $("#views"), f = S.tabFind.trim().toLowerCase();
   const tabs = S.tabs.filter(t => !f || (`${t.table_name} ${t.name} ${t.booking_ref || ""}`).toLowerCase().includes(f));
   const owed = S.tabs.reduce((s, t) => s + tabBal(t), 0);
@@ -233,21 +265,30 @@ function drawOrder(){
   const groups = groupsList(); if (!S.group || !groups.includes(S.group)) S.group = groups[0] || "";
   const f = S.find.trim().toLowerCase();
   const shown = f ? S.drinks.filter(d => d.name.toLowerCase().includes(f)) : S.drinks.filter(d => d.group === S.group);
-  if (!f && S.group === "Wine") shown.sort((a, b) => (WINE_ORDER.indexOf(wineKind(a)) - WINE_ORDER.indexOf(wineKind(b))) || ((a.sort ?? 0) - (b.sort ?? 0)));   // reds, whites, rosés, sparkling together
+  const subs = (!f && SUBS[S.group]) ? SUBS[S.group].filter(n => shown.some(d => subOf(d) === n)) : [];
+  if (S.subFor !== S.group) { S.subFor = S.group; S.sub = ""; }
+  if (S.sub && !subs.includes(S.sub)) S.sub = "";
+  const tileHtml = d => { const from = d.variants ? Math.min(...d.variants.map(x => x.price)) : d.price, lk = drinkLook(d); return `<button class="tile" data-d="${d.id}" style="background:${lk.bg};color:${lk.fg}">${esc(d.name)}<small>${d.variants ? "from " : ""}${money(from)}</small></button>`; };
+  let body;
+  if (f || !subs.length) body = `<div class="tiles compact">${shown.map(tileHtml).join("")}</div>`;
+  else body = subs.filter(n => !S.sub || n === S.sub).map(n => `<div class="subh"><i style="background:${subColour(S.group, n)}"></i>${esc(n)}</div><div class="tiles compact">${shown.filter(d => subOf(d) === n).sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0)).map(tileHtml).join("")}</div>`).join("");
   $("#views").innerHTML = `<div class="till"><div>
     <div class="tilebar"><button class="btn ghost small" id="back">← All tabs</button><span class="muted" style="margin-left:auto">Tap a drink to put it on the tab</span></div>
     <div id="pendbox" class="pend" hidden></div>
-    <div class="tiles" style="margin-bottom:12px"><button class="tile misc" id="mfood">Misc food<small>type a name and price</small></button><button class="tile misc" id="mdrink">Misc drink<small>type a name and price</small></button></div>
+    <div class="tiles compact" style="margin-bottom:12px"><button class="tile misc" id="mfood">Misc food<small>type a name and price</small></button><button class="tile misc" id="mdrink">Misc drink<small>type a name and price</small></button></div>
     <input class="srch" id="dfind" placeholder="Find a drink" value="${esc(S.find)}" autocomplete="off">
     ${f ? "" : `<div class="chips">${groups.map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g === S.group}">${esc(g)}</button>`).join("")}</div>`}
-    <div class="tiles">${shown.map(d => { const from = d.variants ? Math.min(...d.variants.map(x => x.price)) : d.price; return `<button class="tile" data-d="${d.id}" style="background:${drinkLook(d).bg};color:${drinkLook(d).fg}">${esc(d.name)}<small>${d.variants ? "from " : ""}${money(from)}</small></button>`; }).join("")}</div>
+    ${subs.length > 1 ? `<div class="chips sub"><button class="chip" data-s="" aria-pressed="${!S.sub}">All</button>${subs.map(n => `<button class="chip" data-s="${esc(n)}" aria-pressed="${S.sub === n}">${esc(n)}</button>`).join("")}</div>` : ""}
+    ${body}
     ${!shown.length ? `<div class="empty">No drink matches that.</div>` : ""}
   </div>
-  <div class="card order" id="orderbox"></div></div>`;
+  <div class="card order" id="orderbox"></div></div>
+  <div id="paybar"><div class="pb" id="pb_view"></div><button class="btn" id="pb_pay">Pay</button></div>`;
   renderPendBadge();
   $("#back").onclick = () => { S.cur = null; drawTabs(); };
   $("#dfind").addEventListener("input", e => { S.find = e.target.value; const p = e.target.selectionStart; drawOrder(); const n = $("#dfind"); n.focus(); try { n.setSelectionRange(p, p); } catch(_){} });
   $$("[data-g]").forEach(b => b.addEventListener("click", () => { S.group = b.dataset.g; drawOrder(); }));
+  $$("[data-s]").forEach(b => b.addEventListener("click", () => { S.sub = b.dataset.s; drawOrder(); }));
   $$("[data-d]").forEach(b => b.addEventListener("click", () => tapDrink(S.drinks.find(d => d.id === b.dataset.d))));
   $("#mfood").onclick = () => miscDialog("food"); $("#mdrink").onclick = () => miscDialog("drink");
   drawOrderBox();
@@ -273,6 +314,16 @@ function drawOrderBox(){
   $$("[data-minus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.minus); if (g) removeLine(g.ids[g.ids.length - 1]); }));
   $$("[data-plus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.plus); if (g) dupLine(g); }));
   const pay = $("#pay", box); if (pay) pay.onclick = () => payDialog(t, selIds(), selTotal());
+  // the pinned bar on phones and tablets: who, how many items, the total, and Pay, so nothing is scrolled for
+  const pb = $("#pb_pay"), pv = $("#pb_view");
+  if (pb && pv) {
+    const n = gl.reduce((x, g) => x + g.qty, 0);
+    pv.innerHTML = `<b>${money(selTotal())}</b><span>Table ${esc(t.table_name)} · ${n} item${n === 1 ? "" : "s"}${selTotal() !== total ? " ticked" : ""} · tap to see the tab</span>`;
+    pv.onclick = () => box.scrollIntoView({ behavior:"smooth", block:"start" });
+    pb.disabled = !selIds().length; pb.textContent = selIds().length ? "Pay " + money(selTotal()) : "Pay";
+    pb.onclick = () => payDialog(t, selIds(), selTotal());
+    document.body.classList.add("hasbar");
+  }
   const h = $("#hidetab", box); if (h) h.onclick = async () => { try { await call("tab.hide", { tab_id:t.id }); S.tabs = S.tabs.filter(x => x.id !== t.id); S.cur = null; drawTabs(); } catch(e){ toast(e.message, true); } };
 }
 async function addLines(items){
@@ -461,6 +512,7 @@ async function doRead(action){
 
 /* =========================================================== shell */
 function goView(v){
+  document.body.classList.remove("hasbar");
   S.view = v; $$(".tabbtn").forEach(b => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
   ({ till:viewTill, tabs:viewTabs, reports:viewReports }[v] || viewTill)();
   window.scrollTo(0, 0);
