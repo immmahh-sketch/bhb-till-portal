@@ -1609,7 +1609,7 @@ function dgBlock(g){
 function dgRows(side, d){
   const tables = d.sides[side].tables, placed = d.placed.filter(g => g.side === side);
   const total = (dgMin(d.day_end) - DG.START) / 15 * DG.COL;
-  const mk = (name, sub, items, tbl) => `<div class="dgr"><div class="dgn"><b>${esc(name)}</b><span>${esc(sub)}</span></div><div class="dgt${tbl ? " free" : ""}" ${tbl ? `data-side="${side}" data-tbl="${esc(tbl.name)}" data-seats="${tbl.seats}" title="Click an empty space to put a booking here"` : ""} style="width:${total}px">${items.map(dgBlock).join("")}</div></div>`;
+  const mk = (name, sub, items, tbl) => `<div class="dgr"><div class="dgn"><b>${esc(name)}</b><span>${tbl && canEdit() ? `<a href="#" data-seatedit="${side}|${esc(tbl.name)}|${tbl.seats}" title="Change how many this table seats">${esc(sub)}</a>` : esc(sub)}</span></div><div class="dgt${tbl ? " free" : ""}" ${tbl ? `data-side="${side}" data-tbl="${esc(tbl.name)}" data-seats="${tbl.seats}" title="Click an empty space to put a booking here"` : ""} style="width:${total}px">${items.map(dgBlock).join("")}</div></div>`;
   const parts = tb => String(tb || "").split("+").map(x => x.trim()).filter(Boolean);
   let out = "", lastArea = null;
   tables.forEach(t => {
@@ -1655,6 +1655,17 @@ function renderDiary(){
     const slot = Math.floor((e.clientX - el.getBoundingClientRect().left) / DG.COL), min = DG.START + slot * 15;
     if (min < DG.START || min > dgMin(S.dg.slots[S.dg.slots.length - 1])) { toast("Arrivals are from " + S.dg.slots[0] + " to " + S.dg.slots[S.dg.slots.length - 1] + ".", true); return; }
     dgFree(el.dataset.side, el.dataset.tbl, Number(el.dataset.seats), minToStr(min));
+  });
+  $$("[data-seatedit]").forEach(a => a.onclick = async e => {
+    e.preventDefault();
+    const [side, name, seats] = a.dataset.seatedit.split("|");
+    const v = prompt(`How many does ${side === "marquee" ? "Marquee" : "Restaurant"} table ${name} seat now?`, seats);
+    if (v === null) return;
+    const n = Math.round(Number(v));
+    if (!(n >= 1 && n <= 60)) { toast("Enter a number of seats from 1 to 60.", true); return; }
+    if (n === Number(seats)) return;
+    try { await px("admin.table_seats_set", { date_id:S.dgId, side, name, seats:n }); await dgReload(`Table ${name} now seats ${n}.`); }
+    catch (err) { toast(err.message, true); }
   });
 }
 
