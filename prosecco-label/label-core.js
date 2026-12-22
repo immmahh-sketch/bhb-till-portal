@@ -38,11 +38,13 @@
     // A separate, not-personalised label: a Merry Christmas gift tag, same physical sheet, its own drawing (drawChristmasLabel), own tab in the tile.
     christmas: {
       bg: "#1E3A2B", border: "#CDA349", borderW: 1,
-      kicker: "BLACK HORSE BEAMISH", kickerColor: "#CDA349", kickerSize: 7, kickerY: 12,
-      heading: "Merry Christmas", headingColor: "#FFFFFF", headingSize: 25, headingY: 29,
-      message: "A Christmas gift from us", messageColor: "#E7E2CF", messageSize: 10, messageY: 43,
-      accentColor: "#B3402F", accentY: 35.5,
-      footer: "Black Horse Beamish", footerColor: "#CDA349", footerSize: 9, footerY: 58
+      kicker: "BLACK HORSE BEAMISH", kickerColor: "#CDA349", kickerSize: 6.2, kickerY: 14,
+      heading: "Merry Christmas", headingColor: "#FFFFFF", headingSize: 21, headingY: 38,
+      message: "A Christmas gift from us", messageColor: "#E7E2CF", messageSize: 9.5, messageY: 60,
+      accentColor: "#B3402F", accentY: 48,
+      footer: "Black Horse Beamish", footerColor: "#CDA349", footerSize: 8.5, footerY: 93,
+      // its own print-registration nudge, separate from the wedding/occasion label's (settings.adjust): correcting this never moves that one
+      adjustOffsetX: 0, adjustOffsetY: 0, adjustScale: 100
     },
     used: []
   };
@@ -192,8 +194,12 @@
     dpi = dpi || 300; var pxPerMm = dpi / 25.4;
     var c = document.createElement("canvas"); c.width = Math.round(A4W * pxPerMm); c.height = Math.round(A4H * pxPerMm);
     var ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
-    var adj = settings.adjust; ctx.save(); ctx.translate(Number(adj.offsetX || 0) * pxPerMm, Number(adj.offsetY || 0) * pxPerMm); var sc = Number(adj.scale || 100) / 100; ctx.scale(sc, sc);
-    if (mode === "test") drawTest(ctx, settings, pxPerMm);
+    // The Christmas label has its own print-registration nudge (christmas.adjustOffsetX/Y/Scale), entirely separate from the wedding/occasion
+    // label's (settings.adjust), so correcting one can never move the other: they share the same die-cut sheet but not this fine adjustment.
+    var xmas = mode === "christmas" || mode === "testchristmas", adj = xmas ? (settings.christmas || DEFAULTS.christmas) : settings.adjust;
+    var offX = xmas ? adj.adjustOffsetX : adj.offsetX, offY = xmas ? adj.adjustOffsetY : adj.offsetY, scv = xmas ? adj.adjustScale : adj.scale;
+    ctx.save(); ctx.translate(Number(offX || 0) * pxPerMm, Number(offY || 0) * pxPerMm); var sc = Number(scv || 100) / 100; ctx.scale(sc, sc);
+    if (mode === "test" || mode === "testchristmas") drawTest(ctx, settings, pxPerMm);
     else if (mode === "christmas") {
       if (position === "all") { var n1 = Number(settings.sheet.cols) * Number(settings.sheet.rows); for (var p1 = 1; p1 <= n1; p1++) { var o1 = cellOrigin(settings.sheet, p1); drawChristmasLabel(ctx, settings, o1.x, o1.y, pxPerMm); } }
       else { var o4 = cellOrigin(settings.sheet, position); drawChristmasLabel(ctx, settings, o4.x, o4.y, pxPerMm); }

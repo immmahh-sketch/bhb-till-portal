@@ -122,10 +122,15 @@ function showChristmas(v) {
       numField("Message size", "christmas.messageSize", "0.5") + numField("Message, from top", "christmas.messageY", "0.5") +
       numField("Footer size", "christmas.footerSize", "0.5") + numField("Footer, from top", "christmas.footerY", "0.5") +
     '</div></div>' +
+    '<div class="card"><h3>Print adjustment</h3><p class="muted small" style="margin:0 0 10px">If the Christmas label prints a little off the die-cut edge, correct it here. This is separate from the wedding/occasion label\'s own print adjustment in Settings, so fixing one never moves the other, even though they share the same label sheet.</p><div class="grid g4">' +
+      numField("Move right (mm)", "christmas.adjustOffsetX") + numField("Move down (mm)", "christmas.adjustOffsetY") + numField("Size (%)", "christmas.adjustScale", "0.1", "100 = exactly as designed") +
+    '</div></div>' +
     '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" data-sact="save">Save design</button><span class="muted small">Saved settings apply to every Christmas label from now on.</span></div>' +
     '</div><div>' +
     '<canvas id="xp_label" style="width:100%;height:auto;border-radius:3px;box-shadow:var(--shadow)"></canvas>' +
     '<div class="card" style="margin-top:14px"><h3>Test print</h3><p class="muted small" style="margin:0 0 10px">Put the label sheet in Tray 1 first (see Settings for how it loads).</p>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn ghost" data-sact="xmasalign">Print Christmas alignment test</button></div>' +
+    '<p class="small muted" style="margin:6px 0 14px">Prints on plain paper with rulers, for checking <b>Print adjustment</b> above against this label sheet - it never touches the wedding/occasion label\'s own alignment test in Settings.</p>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="xmaspos" aria-label="Where to print the test label" style="min-height:42px;padding:0 10px;border:1px solid var(--mist);border-radius:8px;background:#fff">' + samplePosOptions() + '</select><button class="btn ghost" data-sact="xmastest">Print a test label</button></div>' +
     '<div style="margin-top:10px"><button class="btn" data-sact="xmassheet">Print a full sheet (' + n + ' labels)</button></div>' +
     '<p class="small muted" style="margin:8px 0 0">Printing uses the design as it is saved, so press <b>Save design</b> first if you have changed anything.</p>' +
@@ -260,6 +265,16 @@ document.addEventListener("click", async function (e) {
       if (a === "testsheet") r = await L.testPrint(1);
       else { var sel = $("#testpos") ? $("#testpos").value : "1", all = sel === "all", pos = all ? 1 : (+sel || 1); var page = L.renderSheet(S.cfg, L.state.bg, SAMPLE, all ? "all" : pos, "label", 300); r = await L.api("job.create", { names: all ? "Sample label: all positions" : SAMPLE.names, date: SAMPLE.dateIso, position: pos, page_png: L.pngBase64(page), kind: "test", source: "app" }); }
       msg.innerHTML = '<div class="notice ok">Sent to the office printer' + (r.agent_online ? '' : ', but the print agent has not been seen for a while') + '. Check Sent to print for its progress.</div>'; b.disabled = false; return;
+    }
+    if (a === "xmasalign") {
+      if (!await L.confirmPrint({ title: "Print the Christmas alignment test?", text: "It will print a full test sheet on the office printer straight away. Put plain paper in first.", lines: [["Printer", (S.cfg && S.cfg.printer && S.cfg.printer.name) || "Office Printer"]] })) return;
+      b.disabled = true; var amsg = $("#xmasmsg"); amsg.innerHTML = '<div class="notice">Sending\u2026 (this uses the print adjustment as it is saved, so save first if you have changed it)</div>';
+      try {
+        var apage = L.renderSheet(S.cfg, null, {}, 1, "testchristmas", 300);
+        var ar = await L.api("job.create", { names: "Christmas alignment test", position: 1, page_png: L.pngBase64(apage), kind: "test", source: "app" });
+        amsg.innerHTML = '<div class="notice ok">Sent to the office printer' + (ar.agent_online ? '' : ', but the print agent has not been seen for a while') + '. Check Sent to print for its progress.</div>';
+      } catch (err) { amsg.innerHTML = '<div class="notice bad">' + esc(err.message) + '</div>'; }
+      b.disabled = false; return;
     }
     if (a === "xmastest" || a === "xmassheet") {
       var n = S.cfg.sheet.cols * S.cfg.sheet.rows, xpos = a === "xmassheet" ? "all" : ($("#xmaspos") ? $("#xmaspos").value : "1");
