@@ -35,13 +35,22 @@
         { text: "Red Row Estate, Beamish", font: "Raleway", size: 10, weight: 400, color: "#C4C7AF", y: 62.45 }
       ]
     },
+    // A separate, not-personalised label: a Merry Christmas gift tag, same physical sheet, its own drawing (drawChristmasLabel), own tab in the tile.
+    christmas: {
+      bg: "#1E3A2B", border: "#CDA349", borderW: 1,
+      kicker: "BLACK HORSE BEAMISH", kickerColor: "#CDA349", kickerSize: 7, kickerY: 12,
+      heading: "Merry Christmas", headingColor: "#FFFFFF", headingSize: 25, headingY: 29,
+      message: "A Christmas gift from us", messageColor: "#E7E2CF", messageSize: 10, messageY: 43,
+      accentColor: "#B3402F", accentY: 35.5,
+      footer: "Black Horse Beamish", footerColor: "#CDA349", footerSize: 9, footerY: 58
+    },
     used: []
   };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function merge(base, over) {
     var out = clone(base); if (!over || typeof over !== "object") return out;
-    ["sheet", "adjust", "printer"].forEach(function (k) { if (over[k] && typeof over[k] === "object") Object.keys(over[k]).forEach(function (f) { if (over[k][f] !== null && over[k][f] !== "" && over[k][f] !== undefined) out[k][f] = over[k][f]; }); });
+    ["sheet", "adjust", "printer", "christmas"].forEach(function (k) { if (over[k] && typeof over[k] === "object") Object.keys(over[k]).forEach(function (f) { if (over[k][f] !== null && over[k][f] !== "" && over[k][f] !== undefined) out[k][f] = over[k][f]; }); });
     if (over.design && typeof over.design === "object") {
       if (over.design.dateFormat) out.design.dateFormat = over.design.dateFormat;
       if (over.design.maxTextW) out.design.maxTextW = Number(over.design.maxTextW);
@@ -86,6 +95,7 @@
   function fontCss(line, pxPerMm, scale) { return (line.weight || 400) + " " + (Number(line.size) * PT * pxPerMm * (scale || 1)) + "px \"" + (line.font || "Raleway") + "\", \"Cormorant Garamond\", Raleway, Arial, sans-serif"; }
   function loadFonts(settings) {
     var jobs = []; (settings.design.lines || []).concat(settings.design.heading ? [settings.design.heading] : []).forEach(function (l) { try { jobs.push(document.fonts.load((l.weight || 400) + " 20px \"" + (l.font || "Raleway") + "\"")); } catch (e) {} });
+    ["400 20px Raleway", "600 20px Raleway", "700 20px Raleway", '600 20px "Cormorant Garamond"'].forEach(function (f) { try { jobs.push(document.fonts.load(f)); } catch (e) {} });   // the Christmas label's own fonts
     return Promise.all(jobs).catch(function () {});
   }
   function drawLabel(ctx, settings, bg, data, x, y, pxPerMm) {
@@ -116,6 +126,43 @@
     });
     ctx.restore();
   }
+  /* A Merry Christmas gift label: Christmas colours, not personalised, same label size as the wedding/occasion label but its own artwork (no background image, drawn here in full). */
+  function drawChristmasLabel(ctx, settings, x, y, pxPerMm) {
+    var sh = settings.sheet, w = Number(sh.labelW) * pxPerMm, h = Number(sh.labelH) * pxPerMm, xm = settings.christmas || DEFAULTS.christmas;
+    ctx.save(); ctx.translate(x * pxPerMm, y * pxPerMm);
+    ctx.fillStyle = xm.bg || "#1E3A2B"; ctx.fillRect(0, 0, w, h);
+    var bw = Math.max(0.4, Number(xm.borderW || 1)) * pxPerMm, inset = bw * 1.6;
+    ctx.strokeStyle = xm.border || "#CDA349"; ctx.lineWidth = bw; ctx.strokeRect(inset / 2, inset / 2, w - inset, h - inset);
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    var maxW = (Number(sh.labelW) - 14) * pxPerMm;
+    function shrink(text, build) {
+      var k = 1; build(k); for (var i = 0; i < 40 && ctx.measureText(text).width > maxW && k > 0.4; i++) { k -= 0.03; build(k); } return k;
+    }
+    // small heading, letter-spaced, like the brand's other kickers
+    var kText = String(xm.kicker || "").toUpperCase(), kSize = Number(xm.kickerSize || 7);
+    var kk = shrink(kText, function (k) { ctx.font = "700 " + (kSize * PT * pxPerMm * k) + "px Raleway, Arial, sans-serif"; });
+    ctx.fillStyle = xm.kickerColor || "#CDA349"; try { ctx.letterSpacing = (0.3 * kSize * PT * pxPerMm * kk) + "px"; } catch (e) {}
+    ctx.fillText(kText, w / 2 + (0.3 * kSize * PT * pxPerMm * kk) / 2, Number(xm.kickerY || 12) * pxPerMm); try { ctx.letterSpacing = "0px"; } catch (e) {}
+    // main heading, the brand's display font
+    var hText = String(xm.heading || ""), hSize = Number(xm.headingSize || 25);
+    shrink(hText, function (k) { ctx.font = "600 " + (hSize * PT * pxPerMm * k) + 'px "Orpheus Pro","Cormorant Garamond",Georgia,serif'; });
+    ctx.fillStyle = xm.headingColor || "#FFFFFF"; ctx.fillText(hText, w / 2, Number(xm.headingY || 29) * pxPerMm);
+    // a small gold rule with a red diamond, like the diamond bullets used elsewhere in the brand
+    var ay = Number(xm.accentY || 35.5) * pxPerMm, rw = 15 * pxPerMm, gap = 3.2 * pxPerMm;
+    ctx.strokeStyle = xm.border || "#CDA349"; ctx.lineWidth = Math.max(1, 0.35 * pxPerMm);
+    ctx.beginPath(); ctx.moveTo(w / 2 - rw, ay); ctx.lineTo(w / 2 - gap, ay); ctx.moveTo(w / 2 + gap, ay); ctx.lineTo(w / 2 + rw, ay); ctx.stroke();
+    ctx.save(); ctx.translate(w / 2, ay); ctx.rotate(Math.PI / 4); ctx.fillStyle = xm.accentColor || "#B3402F"; var d = 2.1 * pxPerMm; ctx.fillRect(-d / 2, -d / 2, d, d); ctx.restore();
+    // message
+    var mText = String(xm.message || ""), mSize = Number(xm.messageSize || 10);
+    shrink(mText, function (k) { ctx.font = "400 " + (mSize * PT * pxPerMm * k) + 'px Raleway, Arial, sans-serif'; });
+    ctx.fillStyle = xm.messageColor || "#E7E2CF"; ctx.fillText(mText, w / 2, Number(xm.messageY || 43) * pxPerMm);
+    // footer
+    var fText = String(xm.footer || "").toUpperCase(), fSize = Number(xm.footerSize || 9);
+    var fk = shrink(fText, function (k) { ctx.font = "600 " + (fSize * PT * pxPerMm * k) + "px Raleway, Arial, sans-serif"; });
+    ctx.fillStyle = xm.footerColor || "#CDA349"; try { ctx.letterSpacing = (0.18 * fSize * PT * pxPerMm * fk) + "px"; } catch (e) {}
+    ctx.fillText(fText, w / 2 + (0.18 * fSize * PT * pxPerMm * fk) / 2, Number(xm.footerY || 58) * pxPerMm); try { ctx.letterSpacing = "0px"; } catch (e) {}
+    ctx.restore();
+  }
   function drawTest(ctx, settings, pxPerMm) {
     var sh = settings.sheet, n = sh.cols * sh.rows, f = function (v) { return v * pxPerMm; };
     ctx.save(); ctx.strokeStyle = "#000"; ctx.fillStyle = "#000"; ctx.lineWidth = Math.max(1, f(0.2));
@@ -140,6 +187,10 @@
     var ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
     var adj = settings.adjust; ctx.save(); ctx.translate(Number(adj.offsetX || 0) * pxPerMm, Number(adj.offsetY || 0) * pxPerMm); var sc = Number(adj.scale || 100) / 100; ctx.scale(sc, sc);
     if (mode === "test") drawTest(ctx, settings, pxPerMm);
+    else if (mode === "christmas") {
+      if (position === "all") { var n1 = Number(settings.sheet.cols) * Number(settings.sheet.rows); for (var p1 = 1; p1 <= n1; p1++) { var o1 = cellOrigin(settings.sheet, p1); drawChristmasLabel(ctx, settings, o1.x, o1.y, pxPerMm); } }
+      else { var o4 = cellOrigin(settings.sheet, position); drawChristmasLabel(ctx, settings, o4.x, o4.y, pxPerMm); }
+    }
     else if (Array.isArray(data)) { data.forEach(function (e) { var oe = cellOrigin(settings.sheet, e.pos); drawLabel(ctx, settings, bg, e, oe.x, oe.y, pxPerMm); }); }   // several different labels on one sheet
     else if (position === "all") { var n = Number(settings.sheet.cols) * Number(settings.sheet.rows); for (var p = 1; p <= n; p++) { var oc = cellOrigin(settings.sheet, p); drawLabel(ctx, settings, bg, data, oc.x, oc.y, pxPerMm); } }   // a sample in every position, to see whether anything bleeds into the next label
     else { var o = cellOrigin(settings.sheet, position); drawLabel(ctx, settings, bg, data, o.x, o.y, pxPerMm); }
@@ -148,6 +199,10 @@
   function renderLabelOnly(canvas, settings, bg, data, widthPx) {
     var pxPerMm = widthPx / Number(settings.sheet.labelW); canvas.width = Math.round(widthPx); canvas.height = Math.round(Number(settings.sheet.labelH) * pxPerMm);
     var ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height); drawLabel(ctx, settings, bg, data, 0, 0, pxPerMm);
+  }
+  function renderChristmasOnly(canvas, settings, widthPx) {
+    var pxPerMm = widthPx / Number(settings.sheet.labelW); canvas.width = Math.round(widthPx); canvas.height = Math.round(Number(settings.sheet.labelH) * pxPerMm);
+    var ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height); drawChristmasLabel(ctx, settings, 0, 0, pxPerMm);
   }
   function pngBase64(canvas) { return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, ""); }
   /* A one-page A4 PDF holding the page as a JPEG, so it can be printed from a phone at 100% if the office printer is out of reach. */
@@ -388,5 +443,5 @@
     var S = await load(); var page = renderSheet(S.settings, S.bg, {}, 1, "test", 300);
     return api("job.create", { names: "Alignment test", position: position || 1, page_png: pngBase64(page), kind: "test", source: "app" });
   }
-  window.BHBLabel = { api: api, load: load, state: ST, DEFAULTS: DEFAULTS, merge: merge, clone: clone, formatDate: formatDate, joinNames: joinNames, splitNames: splitNames, cellOrigin: cellOrigin, renderSheet: renderSheet, renderLabelOnly: renderLabelOnly, pngBase64: pngBase64, pdfBlob: pdfBlob, pickerHtml: pickerHtml, mount: mount, openDialog: openDialog, testPrint: testPrint, confirmPrint: confirmPrint, loadingHelpHtml: loadingHelpHtml, setDesignImage: setDesignImage, loadFonts: loadFonts, NAME_FONTS: NAME_FONTS, esc: esc, injectCss: injectCss };
+  window.BHBLabel = { api: api, load: load, state: ST, DEFAULTS: DEFAULTS, merge: merge, clone: clone, formatDate: formatDate, joinNames: joinNames, splitNames: splitNames, cellOrigin: cellOrigin, renderSheet: renderSheet, renderLabelOnly: renderLabelOnly, renderChristmasOnly: renderChristmasOnly, pngBase64: pngBase64, pdfBlob: pdfBlob, pickerHtml: pickerHtml, mount: mount, openDialog: openDialog, testPrint: testPrint, confirmPrint: confirmPrint, loadingHelpHtml: loadingHelpHtml, setDesignImage: setDesignImage, loadFonts: loadFonts, NAME_FONTS: NAME_FONTS, esc: esc, injectCss: injectCss };
 })();
