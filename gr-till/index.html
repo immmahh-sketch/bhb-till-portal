@@ -135,7 +135,30 @@ async function call(action, payload){
   return d;
 }
 const can = tab => S.me && (S.me.isAdmin || S.me.tabs.includes(tab));
-const GROUP_COLOURS = ["#4D604F","#6B5A3E","#5B6B7B","#7A4F5B","#4F6B66","#7B6A4F","#5F5A7A","#6B4F3F","#3F6B4F"];
+/* Drink button colours: the colour of what is in the glass, so the right button is found at a glance. Alcohol free is always teal. */
+const WINE_ORDER = ["red", "white", "rose", "sparkling"];
+function wineKind(d){ const n = d.name.toLowerCase(); if (/(^|[^a-z])ros[eé]($|[^a-zé])/.test(n) || d.wine_type === "Rose") return "rose"; return ({ Red:"red", White:"white", Sparkling:"sparkling" })[d.wine_type] || "white"; }
+function drinkLook(d){
+  const n = d.name.toLowerCase(), L = (bg, fg) => ({ bg, fg: fg || "#fff" });
+  if (d.group === "Wine") { const k = wineKind(d); return k === "red" ? L("#7B1E2B") : k === "rose" ? L("#EBA3B6", "#4a1d2a") : k === "sparkling" ? L("#D8BE6A", "#3b3110") : L("#E9DA94", "#4a4215"); }
+  if (/zero|0\.0%|non-alcoholic/.test(n) && !/coke/.test(n)) return L("#2F7A76");                       // alcohol free
+  if (d.group === "Bottles and Draft") {
+    if (/guinness|newcastle|john smith|timothy taylor|white rat/.test(n)) return L("#4A2F1E");   // stout and ales
+    if (/cider/.test(n)) return L("#A5B43C", "#2d3410");
+    if (/neck oil|ipa/.test(n)) return L("#B8651B");
+    return L("#E0A82E", "#3d2c05");                                                  // lager
+  }
+  if (d.group === "Spirits and cocktails") return /spritz/.test(n) ? L("#E0702A") : /martini|sour/.test(n) ? L("#6E3B6E") : /mojito/.test(n) ? L("#3F8F5B") : L("#A33A3A");
+  if (d.group === "Soft drinks") {
+    if (/coke|cola|pepsi/.test(n)) return L("#3A2A22");
+    if (/tonic|ginger|slim/.test(n)) return L("#6F8FA3");
+    if (/water/.test(n)) return L("#9CC7DD", "#143040");
+    if (/red bull/.test(n)) return L("#2F4D8F");
+    return L("#E0892B", "#3d2403");                                                  // juices, J2O, Fruit Shoot, Appletiser
+  }
+  if (d.group === "Hot beverages") return /tea/.test(n) && !/chocolate/.test(n) ? L("#8A7A45") : L("#6B4A32");
+  return L("#4D604F");
+}
 
 /* =========================================================== lines and tabs */
 const tabById = id => S.tabs.find(t => t.id === id);
@@ -210,14 +233,14 @@ function drawOrder(){
   const groups = groupsList(); if (!S.group || !groups.includes(S.group)) S.group = groups[0] || "";
   const f = S.find.trim().toLowerCase();
   const shown = f ? S.drinks.filter(d => d.name.toLowerCase().includes(f)) : S.drinks.filter(d => d.group === S.group);
-  const colour = g => GROUP_COLOURS[Math.max(0, groups.indexOf(g)) % GROUP_COLOURS.length];
+  if (!f && S.group === "Wine") shown.sort((a, b) => (WINE_ORDER.indexOf(wineKind(a)) - WINE_ORDER.indexOf(wineKind(b))) || ((a.sort ?? 0) - (b.sort ?? 0)));   // reds, whites, rosés, sparkling together
   $("#views").innerHTML = `<div class="till"><div>
     <div class="tilebar"><button class="btn ghost small" id="back">← All tabs</button><span class="muted" style="margin-left:auto">Tap a drink to put it on the tab</span></div>
     <div id="pendbox" class="pend" hidden></div>
     <div class="tiles" style="margin-bottom:12px"><button class="tile misc" id="mfood">Misc food<small>type a name and price</small></button><button class="tile misc" id="mdrink">Misc drink<small>type a name and price</small></button></div>
     <input class="srch" id="dfind" placeholder="Find a drink" value="${esc(S.find)}" autocomplete="off">
     ${f ? "" : `<div class="chips">${groups.map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g === S.group}">${esc(g)}</button>`).join("")}</div>`}
-    <div class="tiles">${shown.map(d => { const from = d.variants ? Math.min(...d.variants.map(x => x.price)) : d.price; return `<button class="tile" data-d="${d.id}" style="background:${colour(d.group)}">${esc(d.name)}<small>${d.variants ? "from " : ""}${money(from)}</small></button>`; }).join("")}</div>
+    <div class="tiles">${shown.map(d => { const from = d.variants ? Math.min(...d.variants.map(x => x.price)) : d.price; return `<button class="tile" data-d="${d.id}" style="background:${drinkLook(d).bg};color:${drinkLook(d).fg}">${esc(d.name)}<small>${d.variants ? "from " : ""}${money(from)}</small></button>`; }).join("")}</div>
     ${!shown.length ? `<div class="empty">No drink matches that.</div>` : ""}
   </div>
   <div class="card order" id="orderbox"></div></div>`;
