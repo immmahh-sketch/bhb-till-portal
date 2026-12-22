@@ -61,6 +61,7 @@ main{padding:12px 12px 90px}
 .st-gold{background:var(--gold-fill)}
 .st-coffee{background:var(--brown)}
 .st-red{background:var(--red)}
+.st-closed{background:#1a1a1a}
 /* ---- table tiles (Restaurant, and the Marquee list) ---- */
 .area{font-size:22px;color:var(--sage);margin:18px 0 8px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
@@ -230,10 +231,13 @@ const STAGES = {
   desserts_cleared: { code:"clear",    label:"Clear of desserts",                   short:"Cleared",  cls:"st-gold",        anchor:"desserts_cleared" },
   coffee:           { code:"coffee",   label:"Coffee offered",                      short:"Coffee",   cls:"st-coffee",      anchor:"coffee" }
 };
-function tdata(side, key){ return S.st.tables[side + "|" + key] || { ver:0, sitting:null, cycle:[], last_finished:null, finished:[] }; }
+function tdata(side, key){ return S.st.tables[side + "|" + key] || { ver:0, sitting:null, cycle:[], last_finished:null, closed:false, closed_at:null, closed_by:null, finished:[] }; }
 function calc(side, key){
   const t = tdata(side, key), cyc = t.cycle || [];
-  if (!cyc.length) return { code:"empty", label:"Nobody sat", short:"", cls:"st-empty", tick:false, red:false, mins:0, shown:"st-empty" };
+  if (!cyc.length) {
+    if (t.closed) return { code:"closed", label:"No more bookings today", short:"Closed", cls:"st-closed", tick:false, red:false, mins:0, shown:"st-closed" };
+    return { code:"empty", label:"Nobody sat", short:"", cls:"st-empty", tick:false, red:false, mins:0, shown:"st-empty" };
+  }
   const last = cyc[cyc.length - 1], st = STAGES[last.kind];
   let a = null; for (let i = cyc.length - 1; i >= 0; i--) if (cyc[i].kind === st.anchor) { a = cyc[i]; break; }
   a = a || last;
@@ -245,6 +249,9 @@ const minText = m => m < 1 ? "under 1 min" : (m < 60 ? m + " min" : Math.floor(m
 
 /* ================================================================= the bookings for a table */
 const hmNum = t => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; };
+/** Minutes from now until a clock time today (negative once that time has passed). */
+function minutesUntil(hm){ const now = new Date(nowMs()), [hh, mm] = String(hm).split(":").map(Number), t = new Date(now); t.setHours(hh || 0, mm || 0, 0, 0); return Math.round((t - now) / 60000); }
+function countdownText(hm){ const m = minutesUntil(hm); return m > 1 ? "in " + m + " min" : m === 1 ? "in 1 min" : m === 0 ? "due now" : (-m) + " min ago, running late"; }
 function planned(side, key){
   const lay = S.lay[side]; if (!lay) return [];
   const byKey = {}; lay.bookings.forEach(b => { byKey[b.key] = b; });
@@ -277,7 +284,7 @@ function tileHtml(side, t, joinLead){
   let who = "";
   if (d.sitting) who = `${esc(d.sitting.name)} &middot; ${d.sitting.size}`;
   else if (nx) who = `Next ${esc(nx.time)} ${esc(nx.name)} &middot; ${nx.size}`;
-  const stage = c.code === "empty" ? "Nobody sat" : `${esc(c.short)} &middot; ${c.mins < 1 ? "&lt;1" : c.mins} min` + (c.red ? " !" : "");
+  const stage = c.code === "empty" ? "Nobody sat" : c.code === "closed" ? "No more bookings today" : `${esc(c.short)} &middot; ${c.mins < 1 ? "&lt;1" : c.mins} min` + (c.red ? " !" : "");
   return `<button class="tile ${c.shown}" data-t="${esc(t.key)}">${c.tick ? `<span class="tick">${tickSvg()}</span>` : ""}
     <div class="chip"><span class="nm">${esc(t.name)}<small>${t.seats ? "seats " + t.seats : ""}</small></span></div>
     <div class="chip"><div class="stg">${stage}</div>${who ? `<div class="who2">${who}</div>` : ""}</div></button>`;
@@ -297,7 +304,7 @@ function chairsOf(t){
   else { const n = t.n || 1, L = n * 1.83; for (let k = 0; k < n; k++) for (let j = 0; j < 3; j++) { const x = -L / 2 + 1.83 * k + 1.83 * (j + .5) / 3; out.push([x, -.74], [x, .74]); } out.push([-L / 2 - .4, 0], [L / 2 + .4, 0]); }
   return out.map(([x, y]) => `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${r}" fill="#fff" stroke="#8a7f78" stroke-width=".03"/>`).join("");
 }
-const FILL = { "st-empty":"#D4D4CF", "st-seated":"url(#pGW)", "st-starters":"url(#pGG)", "st-gold-border":"#D4D4CF", "st-mains":"url(#pST)", "st-desserts":"#3A6FB0", "st-gold":"#E2B93B", "st-coffee":"#7B4B2A", "st-red":"#C62828" };
+const FILL = { "st-empty":"#D4D4CF", "st-seated":"url(#pGW)", "st-starters":"url(#pGG)", "st-gold-border":"#D4D4CF", "st-mains":"url(#pST)", "st-desserts":"#3A6FB0", "st-gold":"#E2B93B", "st-coffee":"#7B4B2A", "st-red":"#C62828", "st-closed":"#1a1a1a" };
 function planSvg(){
   const lay = S.lay.marquee, plan = lay.plan, W = MQ.ROOM.w, H = MQ.ROOM.h;
   const defs = `<defs>
@@ -318,9 +325,9 @@ function planSvg(){
     else shape = `<rect x="${-(t.n || 1) * 1.83 / 2}" y="-.38" width="${(t.n || 1) * 1.83}" height=".76" rx=".05" fill="${fill}" ${stroke}/>`;
     const ty = -Math.min(.75, f.h / 2 - .1), tx = Math.min(.8, f.w / 2 - .1);
     const tick = c.tick ? `<g transform="translate(${tx} ${ty})"><circle r=".62" fill="#D4A017" stroke="#fff" stroke-width=".1"/><circle r=".7" fill="none" stroke="#7a5c00" stroke-width=".05"/><path d="M-.3 .02 L-.08 .26 L.32 -.24" fill="none" stroke="#fff" stroke-width=".2" stroke-linecap="round" stroke-linejoin="round"/></g>` : "";
-    const halo = `stroke="#fff" stroke-width=".07" paint-order="stroke" stroke-linejoin="round"`, fs = T.table < 1.2 ? .3 : .4;      // a small label: the colour of the table shows behind it
+    const halo = `stroke="#fff" stroke-width=".07" paint-order="stroke" stroke-linejoin="round"`, fs = T.table < 1.2 ? .3 : .4, ink = c.shown === "st-closed" ? "#fff" : "#222";      // a small label: the colour of the table shows behind it
     return `<g class="tbl" data-t="${esc(t.id)}" transform="translate(${t.x} ${t.y})"><g transform="rotate(${t.rot || 0})">${chairsOf(t)}${shape}</g>
-      <text text-anchor="middle" y="${(fs * .36).toFixed(2)}" font-size="${fs}" font-weight="800" fill="#222" ${halo}>${esc(t.id)}</text>${tick}
+      <text text-anchor="middle" y="${(fs * .36).toFixed(2)}" font-size="${fs}" font-weight="800" fill="${ink}" ${halo}>${esc(t.id)}</text>${tick}
       <rect x="${-f.w / 2}" y="${-f.h / 2}" width="${f.w}" height="${f.h + 1.2}" fill="transparent"/></g>`;
   }).join("");
   return `<svg id="plansvg" xmlns="http://www.w3.org/2000/svg" viewBox="-1.4 -1.7 ${W + 2.8} ${H + 3.8}" style="width:100%" font-family="Raleway,Helvetica,Arial,sans-serif">${defs}${room}${tb}</svg>`;
@@ -346,10 +353,10 @@ function rtTableSvg(t, o){
   const stroke = c && c.shown === "st-gold-border" ? `stroke="#E2B93B" stroke-width=".22"` : `stroke="#3F2F28" stroke-width=".05"`;
   const shape = t.shape === "round" ? `<circle r="${f.w / 2}" fill="${fill}" ${stroke}/>` : `<rect x="${-f.w / 2}" y="${-f.h / 2}" width="${f.w}" height="${f.h}" rx=".05" fill="${fill}" ${stroke}/>`;
   const tick = c && c.tick ? `<g transform="translate(${Math.min(.7, f.w / 2 - .1)} ${-Math.min(.6, f.h / 2 - .1)})"><circle r=".5" fill="#D4A017" stroke="#fff" stroke-width=".08"/><path d="M-.24 .02 L-.06 .2 L.26 -.18" fill="none" stroke="#fff" stroke-width=".16" stroke-linecap="round" stroke-linejoin="round"/></g>` : "";
-  const halo = `stroke="#fff" stroke-width=".06" paint-order="stroke" stroke-linejoin="round"`, fs = f.w < 1.1 ? .28 : .34;
+  const halo = `stroke="#fff" stroke-width=".06" paint-order="stroke" stroke-linejoin="round"`, fs = f.w < 1.1 ? .28 : .34, ink = c && c.shown === "st-closed" ? "#fff" : "#222";
   return `<g class="tbl" data-t="${esc(t.id)}" transform="translate(${t.x} ${t.y})" style="cursor:${o.edit ? "grab" : "pointer"}">
     <g transform="rotate(${t.rot || 0})">${rtChairs(t)}${shape}</g>
-    <text text-anchor="middle" y="${(fs * .36).toFixed(2)}" font-size="${fs}" font-weight="800" fill="#222" ${halo}>${esc(t.id)}</text>${tick}
+    <text text-anchor="middle" y="${(fs * .36).toFixed(2)}" font-size="${fs}" font-weight="800" fill="${ink}" ${halo}>${esc(t.id)}</text>${tick}
     ${o.edit ? `<circle r="${Math.max(f.w, f.h) / 2}" fill="transparent"/>` : ""}</g>`;
 }
 /** plan: { rooms:{area:{w,h}}, tables:[{id,area,shape,seats,x,y,rot}] }. opts.live colours tables by the current service; opts.edit makes them draggable; opts.label=false drops the room name (the editor already shows it in the card heading). */
@@ -384,12 +391,12 @@ function tallyHtml(side){
   return `<div class="tally"><span><b>${seatedAll}</b> tables sat (${people} guests)</span><span>Waiting for starters <b>${n.seated}</b></span><span>Starters <b>${n.starters}</b></span><span>Sorbet <b>${n.sorbet}</b></span><span>Mains <b>${n.mains}</b></span><span>Dessert due <b>${n.waitdes}</b></span><span>Desserts <b>${n.desserts}</b></span><span>Cleared <b>${n.clear}</b></span><span>Coffee <b>${n.coffee}</b></span></div>`;
 }
 function legendHtml(){
-  const it = [["st-empty","Grey: nobody sat"],["st-seated","Chequered grey and white: seated, no starters yet"],["st-starters","Chequered green and gold: have starters"],["st-gold-border","Grey with a gold edge: clear of starters (sorbet), or clear of mains waiting for desserts"],["st-mains","Striped green and red: main courses"],["st-desserts","Blue: desserts"],["st-gold","Gold: clear of desserts"],["st-coffee","Brown: coffee offered"],["st-red","Solid red: needs checking"]];
+  const it = [["st-empty","Grey: nobody sat"],["st-seated","Chequered grey and white: seated, no starters yet"],["st-starters","Chequered green and gold: have starters"],["st-gold-border","Grey with a gold edge: clear of starters (sorbet), or clear of mains waiting for desserts"],["st-mains","Striped green and red: main courses"],["st-desserts","Blue: desserts"],["st-gold","Gold: clear of desserts"],["st-coffee","Brown: coffee offered"],["st-red","Solid red: needs checking"],["st-closed","Black: closed, no more bookings today"]];
   return `<div class="legend">${it.map(([c, l]) => `<div><i class="${c}"></i><span>${l}</span></div>`).join("")}<div><i style="background:#D4A017;display:flex;align-items:center;justify-content:center"><span style="width:20px;height:20px;display:block">${tickSvg()}</span></i><span>Golden tick: service check done for the course on the table</span></div></div>`;
 }
 /* a short key that sits above the tables on the front page (the full wording is on the Red times tab) */
 function keyStrip(){
-  const it = [["st-empty","Nobody sat"],["st-seated","Seated"],["st-starters","Starters"],["st-gold-border","Cleared, waiting"],["st-mains","Mains"],["st-desserts","Desserts"],["st-gold","Cleared desserts"],["st-coffee","Coffee"],["st-red","Needs checking"]];
+  const it = [["st-empty","Nobody sat"],["st-seated","Seated"],["st-starters","Starters"],["st-gold-border","Cleared, waiting"],["st-mains","Mains"],["st-desserts","Desserts"],["st-gold","Cleared desserts"],["st-coffee","Coffee"],["st-red","Needs checking"],["st-closed","Closed"]];
   return `<div class="keystrip">${it.map(([c, l]) => `<span><i class="${c}"></i>${l}</span>`).join("")}<span><i class="tickkey"><b>${tickSvg()}</b></i>Service checked</span></div>`;
 }
 /* page zoom: makes the whole page bigger or smaller so it fits the tablet (kept on the device) */
@@ -449,9 +456,47 @@ function stageBand(c){
   return `${c.red ? `<div class="redmsg">NEEDS CHECKING: ${esc(c.label)} for ${minText(c.mins)}, more than ${c.lim} min.</div>` : ""}
     <div class="band ${lightBg ? "light" : ""} ${c.shown}"><span class="chip2">${esc(c.label)}${c.tick ? " &#10003;" : ""}</span><span class="chip2" data-ago-mins="${esc(c.anchor)}">${minText(c.mins)}</span></div>`;
 }
+/** What changes for the table before the next booking (or that there isn't one), shown once "Table finished" is pressed. */
+function computeTurnaround(side, key, table){
+  const nx = nextFor(side, key);
+  const fin = (table.finished || [])[(table.finished || []).length - 1];
+  const finishedSize = fin ? (Number(fin.size) || 0) : 0, finishedName = fin ? fin.name : "";
+  if (!nx) return { next:null, finishedName };
+  return { next:nx, diff:(Number(nx.size) || 0) - finishedSize, finishedName };
+}
+function turnaroundHtml(sh){
+  const t = sh.turn || {};
+  const head = `<div class="shead"><h2>Table ${esc(sh.key)}</h2><button class="btn ghost x" id="shClose">Close</button></div>`;
+  if (!t.next) return head + `<div class="band st-closed"><span class="chip2">No more bookings</span></div>
+    <p class="note">${t.finishedName ? esc(t.finishedName) + "'s table is " : "This table is "}not booked again today.</p>
+    <button class="big" id="turnConfirm">Confirm: table closed for the day</button>`;
+  const nx = t.next, diff = t.diff;
+  const settingsLine = diff > 0 ? `${diff} additional chair${diff === 1 ? "" : "s"} and setting${diff === 1 ? "" : "s"} needed`
+    : diff < 0 ? `Take away ${-diff} chair${-diff === 1 ? "" : "s"} and setting${-diff === 1 ? "" : "s"}`
+    : `Same number of covers: no extra chairs or settings`;
+  const kids = Number(nx.children) || 0;
+  const kidsLine = kids > 0 ? `${kids} children's selection box${kids === 1 ? "" : "es"} needed` : `No children, so no selection box required`;
+  return head + `<div class="guest"><div class="gn">Next: ${esc(nx.name)} &middot; ${nx.size}</div><div class="muted">Booked for ${esc(nx.time)} &middot; <span id="turnCountdown" data-countdown="${esc(nx.time)}">${esc(countdownText(nx.time))}</span></div></div>
+    <div class="band light st-gold-border"><span class="chip2">${esc(settingsLine)}</span></div>
+    <div class="band light st-gold-border"><span class="chip2">${esc(kidsLine)}</span></div>
+    <button class="big" id="turnConfirm">Confirm, table reset</button>`;
+}
+function bindTurnaround(){
+  $("#shClose").onclick = closeSheet;
+  $("#turnConfirm").onclick = async () => {
+    const sh = S.sh; if (!sh || busy) return;
+    if (!sh.turn || !sh.turn.next) { busy = true; $("#turnConfirm").disabled = true;
+      try { const r = await call("close", { side:sh.side, table_key:sh.key, ver:tdata(sh.side, sh.key).ver }); S.st.tables[sh.side + "|" + sh.key] = r.table; }
+      catch(e){ if (e.data && e.data.table) S.st.tables[sh.side + "|" + sh.key] = e.data.table; toast(e.message, true); busy = false; renderSheet(); renderBoard(); return; }
+      busy = false; pollState(true);
+    }
+    closeSheet();
+  };
+}
 function renderSheet(){
   const sh = S.sh; if (!sh) return;
   const { side, key } = sh, d = tdata(side, key), c = calc(side, key), edit = S.me.edit && (S.me.tabs.includes(side)), lay = S.lay[side];
+  if (sh.mode === "turnaround") { $("#sheetin").innerHTML = turnaroundHtml(sh); S.sh.ver = d.ver; bindTurnaround(); return; }
   const tinfo = tableList(side).find(t => t.key === key) || { name:key, seats:0, area:"" };
   const head = `<div class="shead"><h2>Table ${esc(tinfo.name)}<span class="muted small" style="font-family:var(--body);font-weight:600;margin-left:10px">${esc(side === "marquee" ? "Marquee" : (tinfo.area || "Restaurant"))}${tinfo.seats ? " &middot; seats " + tinfo.seats : ""}</span></h2><button class="btn ghost x" id="shClose">Close</button></div>`;
   let html = head;
@@ -474,7 +519,7 @@ function renderSheet(){
       <button class="big" id="confirmSeat">Confirm seated</button><button class="mid" id="backPick">Back</button>`;
   } else {
     const pl = planned(side, key), all = lay ? lay.bookings.filter(b => !pl.some(x => x.key === b.key)) : [];
-    html += `<div class="band light st-empty"><span class="chip2">Nobody sat yet</span></div>`;
+    html += d.closed ? `<div class="band st-closed"><span class="chip2">Closed: no more bookings today</span></div>` : `<div class="band light st-empty"><span class="chip2">Nobody sat yet</span></div>`;
     if (!edit) html += `<div class="note">You can look but not press. Ask the GM for edit rights on The Pass.</div>`;
     else {
       html += `<h3 style="font-size:22px;margin:6px 0 8px">Who has arrived?</h3>`;
@@ -483,7 +528,8 @@ function renderSheet(){
       html += `<details class="more" id="otherD" ${sh.openOther ? "open" : ""}><summary>A different booking</summary><input class="txt" id="flt" placeholder="Type a name, time or table" value="${esc(sh.filter)}">${other.slice(0, 40).map(b => pickBtn(b, side, key, true)).join("") || `<div class="note">No bookings match.</div>`}${other.length > 40 ? `<div class="note">Showing the first 40: type to narrow it down.</div>` : ""}</details>`;
       html += `<details class="more" id="walkD"><summary>Not on the list</summary><div class="row2"><input class="txt" id="wkName" placeholder="Name" maxlength="60"><input class="txt" id="wkSize" type="number" inputmode="numeric" min="1" max="60" placeholder="How many"></div><button class="mid" id="wkGo">Choose these</button></details>`;
     }
-    if (d.last_finished && edit) html += `<button class="mid warn" id="undoBtn">Undo: Table finished (${esc(agoText(d.last_finished.at))})</button>`;
+    if (d.closed && edit) html += `<button class="mid warn" id="undoBtn">Undo: Closed, no more bookings (${esc(agoText(d.closed_at))})</button>`;
+    else if (d.last_finished && edit) html += `<button class="mid warn" id="undoBtn">Undo: Table finished (${esc(agoText(d.last_finished.at))})</button>`;
     if ((d.finished || []).length) html += `<h3 style="font-size:20px;margin:16px 0 6px">Earlier at this table</h3><div class="log">${d.finished.slice().reverse().map(f => `<div><span class="what">${esc(f.name || "Table")}${f.size ? " &middot; " + f.size : ""}</span><span class="when">${esc(clock(f.seated_at))} to ${esc(clock(f.finished_at))}</span></div>`).join("")}</div>`;
   }
   $("#sheetin").innerHTML = html;
@@ -515,13 +561,15 @@ async function press(kind, jump, extra){
   document.querySelectorAll(".big,.mid").forEach(b => { b.disabled = true; });
   try {
     const r = await call("step", { side:sh.side, table_key:sh.key, kind, jump:!!jump, ver:tdata(sh.side, sh.key).ver, ...(extra || {}) });
-    S.st.tables[sh.side + "|" + sh.key] = r.table; sh.mode = "main"; sh.pick = null; done = true; toast(UI[kind][1] + " logged for " + sh.key + ".");
+    S.st.tables[sh.side + "|" + sh.key] = r.table; sh.pick = null;
+    if (kind === "finished") { sh.mode = "turnaround"; sh.turn = computeTurnaround(sh.side, sh.key, r.table); }
+    else { sh.mode = "main"; done = true; toast(UI[kind][1] + " logged for " + sh.key + "."); }
   } catch(e){
     if (e.data && e.data.table) S.st.tables[sh.side + "|" + sh.key] = e.data.table;
     toast(e.message, true);
   }
   busy = false; S.sig = null;
-  if (done) closeSheet(); else if (S.sh) { renderSheet(); renderBoard(); }      // a press that worked goes straight back to the plan; a refusal stays so you can read why
+  if (done) closeSheet(); else if (S.sh) { renderSheet(); renderBoard(); }      // a press that worked goes straight back to the plan; a refusal stays so you can read why. "finished" shows the turnaround screen first
   pollState(true);
 }
 async function doUndo(){
@@ -674,6 +722,7 @@ function tickClock(){
   renderBoard();
   $$("[data-ago]").forEach(n => { n.textContent = agoText(n.dataset.ago); });
   const sh = S.sh; if (sh) { const c = calc(sh.side, sh.key); $$("[data-ago-mins]").forEach(n => { n.textContent = minText(c.mins); }); }
+  const cd = $("[data-countdown]"); if (cd) cd.textContent = countdownText(cd.dataset.countdown);
 }
 const TABS = [["marquee","Marquee"],["restaurant","Restaurant"],["tableplans","Table plans"],["settings","Red times"]];
 function goView(v){
