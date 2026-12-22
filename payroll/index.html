@@ -342,6 +342,49 @@ function vTips(v) {
   v.querySelectorAll("tr.click").forEach((tr) => tr.onclick = () => openCard(tr.dataset.k));
 }
 
+// ---------------------------------------------------------------- Misc: overtime, one-off bonuses, anything else for one person's payslip
+// These are the same lines as "Extra pay lines" on a person's card (state.extra_lines), listed here for everyone so they can be added and seen in one place.
+const MISC_ITEMS = ["Overtime", "Bonus"];
+const miscAmt = (x) => { const a = String(x.amount ?? "").replace(/[£,\s]/g, ""); return a === "" || isNaN(Number(a)) ? null : Number(a); };
+function miscRows() {
+  const st = S.state, out = [];
+  for (const k of Object.keys(st.extra_lines || {})) (st.extra_lines[k] || []).forEach((x, i) => out.push({ k, i, x, name: (S.calc.people.find((p) => p.key === k) || {}).name || (st.extra_names || {})[k] || k }));
+  return out.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : a.i - b.i));
+}
+function miscCard() {
+  const rows = miscRows(), lock = locked(), dis = lock ? "disabled" : "", total = r2(rows.reduce((s, r) => s + (miscAmt(r.x) || 0), 0));
+  const cell = (r, f, w, extra) => `<input ${f === "item" || f === "note" ? 'class="l"' : 'inputmode="decimal"'} ${f === "item" ? 'list="miscitems"' : ""} data-mk="${esc(r.k)}" data-mi="${r.i}" data-mf="${f}" value="${esc(r.x[f] ?? "")}" style="${w}" ${dis}>${extra || ""}`;
+  return `<div class="card"><h3>Misc</h3><div class="muted" style="margin-bottom:8px">Overtime, a one-off bonus, or anything else that is not hours, tips or one of the sections above. Each line goes on that person's payslip card (the same lines as "Extra pay lines" on their card). Type the pay item as it is named in Xero. Give the hours and a rate and the amount works itself out, or just type the amount.</div>
+    <div class="scroll"><table class="t"><thead><tr><th class="l">Person</th><th class="l">Pay item</th><th>Hours</th><th>Rate £</th><th>Amount £</th><th class="l">Note</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td class="l"><b>${esc(r.name)}</b></td><td>${cell(r, "item", "min-width:150px")}</td><td>${cell(r, "hours", "width:70px")}</td><td>${cell(r, "rate", "width:80px")}</td><td>${cell(r, "amount", "width:90px", miscAmt(r.x) == null ? ' <span class="neg">no amount</span>' : "")}</td><td>${cell(r, "note", "min-width:160px")}</td><td><button class="btn ghost small" data-mdel="${r.i}" data-mk="${esc(r.k)}" ${dis}>x</button></td></tr>`).join("") || '<tr><td colspan="7" class="muted l">Nothing in Misc for this week.</td></tr>'}
+    ${rows.length ? `<tr class="tot"><td class="l">Total</td><td></td><td></td><td></td><td>${gbp(total)}</td><td></td><td></td></tr>` : ""}</tbody></table></div>
+    <div class="muted" style="margin:14px 0 6px;letter-spacing:var(--track);text-transform:uppercase;font-size:10px">Add a line</div>
+    <div class="fields"><div class="f"><label>Person</label><input id="mxname" list="people" placeholder="Start typing a name" ${dis}></div><div class="f"><label>Pay item</label><input id="mxitem" list="miscitems" placeholder="e.g. Overtime" ${dis}></div><div class="f"><label>Hours</label><input id="mxh" inputmode="decimal" ${dis}></div><div class="f"><label>Rate £</label><input id="mxr" inputmode="decimal" ${dis}></div><div class="f"><label>Amount £</label><input id="mxa" inputmode="decimal" placeholder="or hours x rate" ${dis}></div><div class="f"><label>Note</label><input id="mxn" ${dis}></div></div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="mxadd" ${dis}>Add to Misc</button><span class="muted">It appears on that person's card and is checked against Xero.</span></div>
+    <datalist id="miscitems">${MISC_ITEMS.map((n) => `<option value="${esc(n)}">`).join("")}</datalist></div>`;
+}
+function bindMisc(v, chg) {
+  const st = S.state;
+  const add = $("#mxadd"); if (add) add.onclick = () => {
+    const name = $("#mxname").value.trim(), item = $("#mxitem").value.trim(), hours = $("#mxh").value.trim(), rate = $("#mxr").value.trim(); let amount = $("#mxa").value.trim().replace(/[£,\s]/g, "");
+    if (!name) return toast("Choose the person first.", true);
+    if (!item) return toast("Say what it is for, for example Overtime.", true);
+    if (amount === "" && hours !== "" && rate !== "" && !isNaN(Number(hours)) && !isNaN(Number(rate))) amount = String(r2(Number(hours) * Number(rate)));
+    if (amount === "" || isNaN(Number(amount))) return toast("Type the amount, or the hours and the rate.", true);
+    const k = nameKey(name), known = S.calc.people.find((p) => p.key === k);
+    st.extra_lines = st.extra_lines || {}; (st.extra_lines[k] = st.extra_lines[k] || []).push({ item, hours, rate, amount, note: $("#mxn").value.trim() });
+    st.extra_names = st.extra_names || {}; st.extra_names[k] = known ? known.name : name;
+    chg(); toast((known ? known.name : name) + ": " + item + " " + gbp(Number(amount)) + " added.");
+  };
+  v.querySelectorAll("[data-mf]").forEach((el) => el.onchange = () => {
+    const line = ((st.extra_lines || {})[el.dataset.mk] || [])[Number(el.dataset.mi)]; if (!line) return;
+    const f = el.dataset.mf; line[f] = f === "item" || f === "note" ? el.value : el.value.trim().replace(/[£,\s]/g, "");
+    if ((f === "hours" || f === "rate") && String(line.hours ?? "") !== "" && String(line.rate ?? "") !== "" && !isNaN(Number(line.hours)) && !isNaN(Number(line.rate))) line.amount = String(r2(Number(line.hours) * Number(line.rate)));
+    chg();
+  });
+  v.querySelectorAll("[data-mdel]").forEach((el) => el.onclick = () => { const arr = (st.extra_lines || {})[el.dataset.mk]; if (!arr) return; arr.splice(Number(el.dataset.mdel), 1); if (!arr.length) delete st.extra_lines[el.dataset.mk]; chg(); });
+}
+
 // ---------------------------------------------------------------- extras: sickness, TripAdvisor, wedding hours, monthly bonuses
 function vExtras(v) {
   const st = S.state, c = S.calc, cfg = S.cfg, rate = cfg.sick_weekly_rate / cfg.sick_days_per_week;
@@ -355,6 +398,7 @@ function vExtras(v) {
     ${sick.map((s, i) => { const inWk = mondayOf(String(s.date)) === S.wk; return `<tr><td><input class="l" list="people" data-i="${i}" data-g="name" value="${esc(s.name)}"></td><td><input type="date" data-i="${i}" data-g="date" value="${esc(s.date)}"></td><td><input data-i="${i}" data-g="days" value="${esc(s.days)}"></td><td>${inWk ? gbp((Number(s.days) || 0) * rate) : '<span class="muted">other week</span>'}</td><td><input class="l" data-i="${i}" data-g="note" value="${esc(s.note || "")}"></td><td><button class="btn ghost small" data-del="${i}">x</button></td></tr>`; }).join("") || '<tr><td colspan="6" class="muted l">Nobody entered.</td></tr>'}
     </tbody></table></div><datalist id="people">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
     <div class="row" style="margin-top:8px"><button class="btn ghost small" id="addsick" ${locked() ? "disabled" : ""}>Add a person</button><span class="muted">Counts for this week: ${wkSick.length} line${wkSick.length === 1 ? "" : "s"}, ${gbp(c.totals.sick)}.</span></div></div>
+  ${miscCard()}
   <div class="two"><div class="card"><h3>TripAdvisor bonuses</h3>${st.ta ? `<div class="muted">Named reviews for ${fmtShort(st.ta.week_start)} to ${fmtShort(st.ta.week_end || addDays(st.ta.week_start, 6))}, ${gbp(st.ta.each)} each, paid outside tips. ${st.ta.week_start !== S.wk ? '<b class="neg">This is NOT the pay week: not used.</b>' : ""}</div>
       <table class="t" style="margin-top:6px"><thead><tr><th class="l">Name</th><th>Reviews</th><th>Bonus</th><th class="l">On the list?</th></tr></thead><tbody>${(st.ta.people || []).map((p) => `<tr><td class="l">${esc(p.name)}</td><td>${p.reviews}</td><td>${gbp(p.bonus)}</td><td class="l">${c.people.some((x) => x.key === nameKey(p.name)) ? "Yes" : '<span class="neg">Not found: check spelling</span>'}</td></tr>`).join("") || '<tr><td colspan="4" class="muted l">Nobody was named.</td></tr>'}</tbody></table>` : '<div class="muted">Not loaded. Press Pull from Planday. The feed gives completed weeks only.</div>'}</div>
     <div class="card"><h3>Wedding-day hours</h3><div class="muted" style="margin-bottom:6px">Wedding Manager and MOC bonuses: ${gbp(cfg.wedding_hour_rate)} an hour worked on a wedding day.</div>${st.wedding ? ((st.wedding.weddings || []).length ? `<div class="small" style="margin-bottom:6px">Weddings this week: ${st.wedding.weddings.map((w) => esc(fmtDay(w.date)) + (w.name ? " (" + esc(w.name) + ")" : "")).join(", ")}</div>` : '<div class="small muted">No weddings this week.</div>') + c.people.filter((p) => p.wedding).map((p) => `<div class="line"><div class="it">${esc(p.name)}: ${esc(p.wedding.item)}</div><div>${n2(p.wedding.hours)} h</div><div></div><div><b>${gbp(p.wedding.hours * cfg.wedding_hour_rate)}</b></div></div>`).join("") : '<div class="muted">Not loaded. Press Pull from Planday.</div>'}</div></div>
@@ -376,6 +420,7 @@ function vExtras(v) {
   v.querySelectorAll("[data-lvdel]").forEach((el) => el.onclick = () => { st.leavers.splice(Number(el.dataset.lvdel), 1); chg(); });
   $("#addlv").onclick = () => { st.leavers = st.leavers || []; st.leavers.push({ name: "", start: "", leave: "", days_taken: "", rate: "" }); chg(); };
   v.querySelectorAll("[data-lvlook]").forEach((el) => el.onclick = async () => { const l = st.leavers[Number(el.dataset.lvlook)]; if (!l.name) return toast("Type the name first.", true); el.disabled = true; try { const r = await api("leaver.lookup", { name: l.name }); if (r.hired) l.start = r.hired; l.days_taken = r.days_taken; const p = S.calc.people.find((x) => x.key === nameKey(l.name)); if ((l.rate === "" || l.rate == null) && p && p.salaried && p.salaried.rate) l.rate = Math.round(p.salaried.rate * 10000) / 10000; toast(`Planday: started ${r.hired || "unknown"}, ${r.days_taken} days taken this year.`); chg(); } catch (e) { toast(e.message, true); el.disabled = false; } });
+  bindMisc(v, chg);
   const us = $("#usesick"); if (us) us.onclick = () => { st.sickness = st.sickness || []; for (const r of feedSick) { const nm = r.first + " " + r.last.replace(/\d$/, ""); if (!st.sickness.some((s) => nameKey(s.name) === nameKey(nm) && mondayOf(s.date) === S.wk)) st.sickness.push({ name: nm, date: S.wk, days: r.sick_days, note: "From Planday" }); } chg(); };
 }
 
