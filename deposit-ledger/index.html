@@ -258,7 +258,7 @@ async function viewMovement(){
   m.data = d; renderMovement();
 }
 /* One day: pick any day, see the balance move and every individual movement behind it */
-const modeButtons = mode => `<button class="btn small" data-mode="day" aria-pressed="${mode === "day"}">By day</button><button class="btn small" data-mode="month" aria-pressed="${mode === "month"}">By month</button><button class="btn small" data-mode="single" aria-pressed="${mode === "single"}">One day</button>`;
+const modeButtons = mode => `<button class="btn small" data-mode="day" aria-pressed="${mode === "day"}">By day</button><button class="btn small" data-mode="week" aria-pressed="${mode === "week"}">By week</button><button class="btn small" data-mode="month" aria-pressed="${mode === "month"}">By month</button><button class="btn small" data-mode="single" aria-pressed="${mode === "single"}">One day</button>`;
 function wireModes(){ $$("[data-mode]").forEach(b => b.addEventListener("click", () => { S.mv.mode = b.dataset.mode; if (S.mv.mode === "single") viewSingle(); else viewMovement(); })); }
 /* One day, two separate blocks: Rooms and Weddings & events, each with its own balances and its own list of movements */
 function dayParts(x, lines){
@@ -297,41 +297,53 @@ async function viewSingle(){
   $("#sexport").addEventListener("click", () => csv(`deposit-movement-${day}.csv`, ["Day","Movement","Time","Type","Reference","Guest / event","Amount","Method","Note"], lines.map(z => [day, z.what, z.time || "", z.type, z.ref, z.guest, z.amount, z.method, z.comment])));
   wireModes();
 }
-function monthRows(rows){
-  const by = {}; for (const r of rows) { const k = r.date.slice(0, 7), x = by[k] || (by[k] = { date: k, rooms: { received:0, refunded:0, released:0, closing:0 }, events: { received:0, refunded:0, released:0, closing:0 }, sumup: { received:0, refunded:0, released:0, closing:0 }, received:0, refunded:0, released:0, closing:0 });
+function groupRows(rows, keyOf){
+  const by = {}; for (const r of rows) { const k = keyOf(r), x = by[k] || (by[k] = { date: k, rooms: { received:0, refunded:0, released:0, closing:0 }, events: { received:0, refunded:0, released:0, closing:0 }, sumup: { received:0, refunded:0, released:0, closing:0 }, received:0, refunded:0, released:0, closing:0 });
     for (const g of ["rooms","events","sumup"]) for (const f of ["received","refunded","released"]) x[g][f] += r[g][f]; for (const f of ["received","refunded","released"]) x[f] += r[f]; x.rooms.closing = r.rooms.closing; x.events.closing = r.events.closing; x.sumup.closing = r.sumup.closing; x.closing = r.closing; }
   return Object.values(by).map(x => { const rd = o => { for (const k in o) o[k] = Math.round(o[k] * 100) / 100; return o; }; rd(x.rooms); rd(x.events); rd(x.sumup); x.received = Math.round(x.received*100)/100; x.refunded = Math.round(x.refunded*100)/100; x.released = Math.round(x.released*100)/100; return x; });
 }
+const monthRows = rows => groupRows(rows, r => r.date.slice(0, 7));
+// Monday of the week a date falls in (getUTCDay: 0=Sun..6=Sat, so Monday is -(dow+6)%7 days back)
+const weekStart = iso => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return isoDate(d); };
+const weekRows = rows => groupRows(rows, r => weekStart(r.date));
+function wlabel(w){
+  const a = new Date(w + "T12:00:00Z"), b = new Date(w + "T12:00:00Z"); b.setUTCDate(b.getUTCDate() + 6);
+  const day = (d, withMonth) => d.toLocaleDateString("en-GB", { timeZone:"UTC", day:"numeric", ...(withMonth ? { month:"short" } : {}) });
+  const sameMonth = a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear();
+  return `${day(a, !sameMonth)}\u2013${day(b, true)} ${b.toLocaleDateString("en-GB", { timeZone:"UTC", year:"numeric" })}`;
+}
 function renderMovement(){
-  const m = S.mv, d = m.data, monthly = m.mode === "month";
-  const rows = monthly ? monthRows(d.rows) : d.rows.slice().reverse();
-  const quiet = r => !monthly && !r.received && !r.refunded && !r.released;
-  const shown = rows.filter(r => monthly || m.quiet || !quiet(r));
+  const m = S.mv, d = m.data, mode = m.mode, grouped = mode !== "day";
+  const rows = mode === "month" ? monthRows(d.rows) : mode === "week" ? weekRows(d.rows) : d.rows.slice().reverse();
+  const unitLabel = mode === "month" ? "Month" : mode === "week" ? "Week" : "Day";
+  const rowLabel = r => mode === "month" ? mlong(r.date) : mode === "week" ? wlabel(r.date) : dday(r.date);
+  const quiet = r => !grouped && !r.received && !r.refunded && !r.released;
+  const shown = rows.filter(r => grouped || m.quiet || !quiet(r));
   const cell = (r, g) => `<td class="r">${r[g].received ? gbpc(r[g].received) : ""}</td><td class="r">${r[g].refunded ? gbpc(-r[g].refunded) : ""}</td><td class="r">${r[g].released ? gbpc(-r[g].released) : ""}</td><td class="r"><b>${gbp(r[g].closing)}</b></td>`;
   const t = d.totals;
   $("#views").innerHTML = `<div class="pagehead"><h2>Daily Movement</h2><span class="hint">Deposits that go on the balance (received), refunds and what comes off (rooms checked out, events held) each day.</span></div>
     <div class="bar"><div><label class="l" for="mfrom">From</label><input type="date" id="mfrom" value="${esc(m.from)}"></div><div><label class="l" for="mto">To</label><input type="date" id="mto" value="${esc(m.to)}"></div>
       <button class="btn ghost small" data-q="30">Last 31 days</button><button class="btn ghost small" data-q="month">This month</button><button class="btn ghost small" data-q="lastmonth">Last month</button><button class="btn ghost small" data-q="ytd">This year</button>
-      <span style="flex:1"></span>${modeButtons(monthly ? "month" : "day")}<button class="btn ghost small" id="export">Download CSV</button></div>
+      <span style="flex:1"></span>${modeButtons(mode)}<button class="btn ghost small" id="export">Download CSV</button></div>
     <div class="kpis"><div class="kpi"><div class="k">Opening balance</div><div class="v">${gbp(d.opening)}</div><div class="s">${esc(dshort(d.from))}</div></div>
       <div class="kpi"><div class="k">Received</div><div class="v">${gbp(t.received)}</div><div class="s">rooms ${gbp(t.rooms_received)} · events ${gbp(t.events_received)} · SumUp ${gbp(t.sumup_received)}</div></div>
       <div class="kpi"><div class="k">Refunded</div><div class="v">${gbp(t.refunded)}</div></div>
       <div class="kpi"><div class="k">Released</div><div class="v">${gbp(t.released)}</div><div class="s">rooms ${gbp(t.rooms_released)} · events ${gbp(t.events_released)} · SumUp ${gbp(t.sumup_released)}</div></div>
       <div class="kpi warn"><div class="k">Closing balance</div><div class="v">${gbp(d.closing)}</div><div class="s">${esc(dshort(d.to))}</div></div></div>
     ${checkNotice(d.sumup_check, d.sumup_warn)}${d.rows.some(r => r.sumup && r.sumup.received && r.date === d.sumup_backlog_day) ? `<div class="notice good" style="font-size:14px">SumUp online payments taken before ${esc(dshort(d.sumup_backlog_day))} (Christmas, events, Black Friday vouchers) were added to the movement of ${esc(dday(d.sumup_backlog_day))} as one backlog. Click that day to see each payment, highlighted, with what it was for. From then on each one goes on the day it is paid.</div>` : ""}
-    ${monthly ? "" : `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px;color:var(--sage-70)"><input type="checkbox" id="quiet" ${m.quiet ? "checked" : ""}> Show days with no movement</label>`}
-    <div class="tw"><table class="dt"><thead><tr><th rowspan="2">${monthly ? "Month" : "Day"}</th><th colspan="4" style="text-align:center">Rooms</th><th colspan="4" style="text-align:center">Weddings &amp; events</th><th colspan="4" style="text-align:center;background:#F7F0E4">SumUp online</th><th colspan="3" style="text-align:center">Total</th></tr>
+    ${grouped ? "" : `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px;color:var(--sage-70)"><input type="checkbox" id="quiet" ${m.quiet ? "checked" : ""}> Show days with no movement</label>`}
+    <div class="tw"><table class="dt"><thead><tr><th rowspan="2">${unitLabel}</th><th colspan="4" style="text-align:center">Rooms</th><th colspan="4" style="text-align:center">Weddings &amp; events</th><th colspan="4" style="text-align:center;background:#F7F0E4">SumUp online</th><th colspan="3" style="text-align:center">Total</th></tr>
       <tr><th class="r">Received</th><th class="r">Refunded</th><th class="r">Released</th><th class="r">Balance</th><th class="r">Received</th><th class="r">Refunded</th><th class="r">Released</th><th class="r">Balance</th><th class="r">Received</th><th class="r">Refunded</th><th class="r">Released</th><th class="r">Balance</th><th class="r">Net movement</th><th class="r">Balance</th><th></th></tr></thead>
-      <tbody>${shown.map(r => { const net = Math.round((r.received - r.refunded - r.released) * 100) / 100; return `<tr class="${monthly ? "" : "row"}" data-day="${esc(r.date)}"><td><b>${esc(monthly ? mlong(r.date) : dday(r.date))}</b></td>${cell(r, "rooms")}${cell(r, "events")}${cell(r, "sumup")}<td class="r">${net ? gbpc(net) : ""}</td><td class="r"><b>${gbp(r.closing)}</b></td><td>${monthly ? "" : (quiet(r) ? "" : "▸")}</td></tr>${monthly ? "" : `<tr class="det" data-det="${esc(r.date)}" hidden><td colspan="16"></td></tr>`}`; }).join("") || `<tr><td colspan="16" class="empty">Nothing in these dates.</td></tr>`}</tbody></table></div>
+      <tbody>${shown.map(r => { const net = Math.round((r.received - r.refunded - r.released) * 100) / 100; return `<tr class="${grouped ? "" : "row"}" data-day="${esc(r.date)}"><td><b>${esc(rowLabel(r))}</b></td>${cell(r, "rooms")}${cell(r, "events")}${cell(r, "sumup")}<td class="r">${net ? gbpc(net) : ""}</td><td class="r"><b>${gbp(r.closing)}</b></td><td>${grouped ? "" : (quiet(r) ? "" : "▸")}</td></tr>${grouped ? "" : `<tr class="det" data-det="${esc(r.date)}" hidden><td colspan="16"></td></tr>`}`; }).join("") || `<tr><td colspan="16" class="empty">Nothing in these dates.</td></tr>`}</tbody></table></div>
     <p class="muted" style="font-size:13px">Received is money in, refunded is money paid back, released is the balance that comes off when a room checks out (a cancelled or no-show room, or a deposit the hotel kept, comes off on its arrival or retained date) or an event has taken place. SumUp online payments (Christmas, events, Black Friday vouchers) are deposits Rezlynx never saw: they go on the day they are paid and come off on the event date, or when the voucher is redeemed. Click a day to see the bookings and payments behind it.</p>`;
   const go = () => { m.from = $("#mfrom").value; m.to = $("#mto").value; if (m.from && m.to) viewMovement(); };
   $("#mfrom").addEventListener("change", go); $("#mto").addEventListener("change", go);
   $$("[data-q]").forEach(b => b.addEventListener("click", () => { const q = b.dataset.q, t0 = S.today; if (q === "30") { m.from = addD(t0, -30); m.to = t0; } else if (q === "month") { m.from = t0.slice(0, 8) + "01"; m.to = t0; } else if (q === "lastmonth") { const f = new Date(t0.slice(0, 8) + "01T12:00:00Z"); f.setUTCMonth(f.getUTCMonth() - 1); m.from = isoDate(f); m.to = addD(t0.slice(0, 8) + "01", -1); } else { m.from = t0.slice(0, 4) + "-01-01"; m.to = t0; } viewMovement(); }));
   $$("[data-mode]").forEach(b => b.addEventListener("click", () => { m.mode = b.dataset.mode; if (m.mode === "single") viewSingle(); else renderMovement(); }));
   const qz = $("#quiet"); if (qz) qz.addEventListener("change", () => { m.quiet = qz.checked; renderMovement(); });
-  $("#export").addEventListener("click", () => csv(`deposit-movement-${m.from}-to-${m.to}.csv`, [monthly ? "Month" : "Day","Rooms received","Rooms refunded","Rooms released","Rooms balance","Events received","Events refunded","Events released","Events balance","SumUp received","SumUp refunded","SumUp released","SumUp balance","Total received","Total refunded","Total released","Total balance"],
-    rows.map(r => [r.date, r.rooms.received, r.rooms.refunded, r.rooms.released, r.rooms.closing, r.events.received, r.events.refunded, r.events.released, r.events.closing, r.sumup.received, r.sumup.refunded, r.sumup.released, r.sumup.closing, r.received, r.refunded, r.released, r.closing])));
-  if (!monthly) $$("tr.row").forEach(tr => tr.addEventListener("click", async () => {
+  $("#export").addEventListener("click", () => csv(`deposit-movement-${m.from}-to-${m.to}.csv`, [unitLabel,"Rooms received","Rooms refunded","Rooms released","Rooms balance","Events received","Events refunded","Events released","Events balance","SumUp received","SumUp refunded","SumUp released","SumUp balance","Total received","Total refunded","Total released","Total balance"],
+    rows.map(r => [grouped ? rowLabel(r) : r.date, r.rooms.received, r.rooms.refunded, r.rooms.released, r.rooms.closing, r.events.received, r.events.refunded, r.events.released, r.events.closing, r.sumup.received, r.sumup.refunded, r.sumup.released, r.sumup.closing, r.received, r.refunded, r.released, r.closing])));
+  if (!grouped) $$("tr.row").forEach(tr => tr.addEventListener("click", async () => {
     const det = document.querySelector(`[data-det="${CSS.escape(tr.dataset.day)}"]`); if (!det) return;
     if (!det.hidden) { det.hidden = true; tr.lastElementChild.textContent = "▸"; return; }
     det.hidden = false; tr.lastElementChild.textContent = "▾"; const cellEl = det.firstElementChild; cellEl.innerHTML = `<span class="muted">Loading…</span>`;
