@@ -212,7 +212,8 @@ export function calculate(state, cfg0) {
       const days = new Set((state.wedding.weddings || []).map((w) => w.date));
       let h = 0; for (const x of state.wedding.rows || []) if (personKey(x.first, x.last) === r.key && days.has(x.date)) h += num(x.hours);
       if (days.size) r.wedding = { role: wr.label, item: wr.item, hours: r2(h), days: [...days].sort(), names: (state.wedding.weddings || []).map((w) => w.name).filter(Boolean) };
-      if (r.wedding && r.wedding.hours > 0) lines.push({ item: wr.item, hours: r.wedding.hours, rate: num(cfg.wedding_hour_rate), amount: r2(r.wedding.hours * num(cfg.wedding_hour_rate)), kind: "wedding", note: `${wr.label}: ${r.wedding.hours} h at ${cfg.wedding_hour_rate} an hour, wedding ${r.wedding.days.join(", ")}` });
+      if (r.wedding && (state.wedding_skip || []).includes(r.key)) r.wedding.skipped = true;   // GM chose not to pay it this week
+      if (r.wedding && !r.wedding.skipped && r.wedding.hours > 0) lines.push({ item: wr.item, hours: r.wedding.hours, rate: num(cfg.wedding_hour_rate), amount: r2(r.wedding.hours * num(cfg.wedding_hour_rate)), kind: "wedding", note: `${wr.label}: ${r.wedding.hours} h at ${cfg.wedding_hour_rate} an hour, wedding ${r.wedding.days.join(", ")}` });
     }
     // monthly bonuses (first Friday)
     if (bonusWeek && state.wb && state.wb.month === bonusMonth(wk)) for (const x of state.wb.people || []) if (nameKey(x.person) === r.key && num(x.bonus) > 0) lines.push({ item: "Show-round Bonus / Weddings and Events Bonus", amount: r2(x.bonus), kind: "wb", note: `Wedding/events bonus for ${state.wb.month}: ${x.bookings} payment${x.bookings === 1 ? "" : "s"}. Use Show-round Bonus for show-rounds and Weddings and Events Bonus for secured bookings (see the detail on the Extras tab).` });
