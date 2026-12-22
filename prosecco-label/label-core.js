@@ -126,41 +126,48 @@
     });
     ctx.restore();
   }
-  /* A Merry Christmas gift label: Christmas colours, not personalised, same label size as the wedding/occasion label but its own artwork (no background image, drawn here in full). */
-  function drawChristmasLabel(ctx, settings, x, y, pxPerMm) {
-    var sh = settings.sheet, w = Number(sh.labelW) * pxPerMm, h = Number(sh.labelH) * pxPerMm, xm = settings.christmas || DEFAULTS.christmas;
-    ctx.save(); ctx.translate(x * pxPerMm, y * pxPerMm);
+  /* A Merry Christmas gift label: Christmas colours, not personalised, own artwork (no background image, drawn here in full).
+     The die-cut cell on the sheet is landscape (wider than tall: it is the only way 8 fit on an A4 page), but the label comes OFF the sheet and onto the
+     bottle turned a quarter turn, narrow and long - so the artwork itself is laid out narrow/long here, then dropped rotated into the die-cut cell. */
+  function drawChristmasFace(ctx, xm, w, h, pxPerMm) {
     ctx.fillStyle = xm.bg || "#1E3A2B"; ctx.fillRect(0, 0, w, h);
     var bw = Math.max(0.4, Number(xm.borderW || 1)) * pxPerMm, inset = bw * 1.6;
     ctx.strokeStyle = xm.border || "#CDA349"; ctx.lineWidth = bw; ctx.strokeRect(inset / 2, inset / 2, w - inset, h - inset);
     ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-    var maxW = (Number(sh.labelW) - 14) * pxPerMm;
+    var maxW = w - 10 * pxPerMm;
     function shrink(text, build) {
       var k = 1; build(k); for (var i = 0; i < 40 && ctx.measureText(text).width > maxW && k > 0.4; i++) { k -= 0.03; build(k); } return k;
     }
     // small heading, letter-spaced, like the brand's other kickers
-    var kText = String(xm.kicker || "").toUpperCase(), kSize = Number(xm.kickerSize || 7);
+    var kText = String(xm.kicker || "").toUpperCase(), kSize = Number(xm.kickerSize || 6.2);
     var kk = shrink(kText, function (k) { ctx.font = "700 " + (kSize * PT * pxPerMm * k) + "px Raleway, Arial, sans-serif"; });
-    ctx.fillStyle = xm.kickerColor || "#CDA349"; try { ctx.letterSpacing = (0.3 * kSize * PT * pxPerMm * kk) + "px"; } catch (e) {}
-    ctx.fillText(kText, w / 2 + (0.3 * kSize * PT * pxPerMm * kk) / 2, Number(xm.kickerY || 12) * pxPerMm); try { ctx.letterSpacing = "0px"; } catch (e) {}
+    ctx.fillStyle = xm.kickerColor || "#CDA349"; try { ctx.letterSpacing = (0.26 * kSize * PT * pxPerMm * kk) + "px"; } catch (e) {}
+    ctx.fillText(kText, w / 2 + (0.26 * kSize * PT * pxPerMm * kk) / 2, Number(xm.kickerY || 14) * pxPerMm); try { ctx.letterSpacing = "0px"; } catch (e) {}
     // main heading, the brand's display font
-    var hText = String(xm.heading || ""), hSize = Number(xm.headingSize || 25);
+    var hText = String(xm.heading || ""), hSize = Number(xm.headingSize || 21);
     shrink(hText, function (k) { ctx.font = "600 " + (hSize * PT * pxPerMm * k) + 'px "Orpheus Pro","Cormorant Garamond",Georgia,serif'; });
-    ctx.fillStyle = xm.headingColor || "#FFFFFF"; ctx.fillText(hText, w / 2, Number(xm.headingY || 29) * pxPerMm);
+    ctx.fillStyle = xm.headingColor || "#FFFFFF"; ctx.fillText(hText, w / 2, Number(xm.headingY || 38) * pxPerMm);
     // a small gold rule with a red diamond, like the diamond bullets used elsewhere in the brand
-    var ay = Number(xm.accentY || 35.5) * pxPerMm, rw = 15 * pxPerMm, gap = 3.2 * pxPerMm;
+    var ay = Number(xm.accentY || 48) * pxPerMm, rw = Math.min(15, w / pxPerMm / 2 - 4) * pxPerMm, gap = 3.2 * pxPerMm;
     ctx.strokeStyle = xm.border || "#CDA349"; ctx.lineWidth = Math.max(1, 0.35 * pxPerMm);
     ctx.beginPath(); ctx.moveTo(w / 2 - rw, ay); ctx.lineTo(w / 2 - gap, ay); ctx.moveTo(w / 2 + gap, ay); ctx.lineTo(w / 2 + rw, ay); ctx.stroke();
     ctx.save(); ctx.translate(w / 2, ay); ctx.rotate(Math.PI / 4); ctx.fillStyle = xm.accentColor || "#B3402F"; var d = 2.1 * pxPerMm; ctx.fillRect(-d / 2, -d / 2, d, d); ctx.restore();
     // message
-    var mText = String(xm.message || ""), mSize = Number(xm.messageSize || 10);
+    var mText = String(xm.message || ""), mSize = Number(xm.messageSize || 9.5);
     shrink(mText, function (k) { ctx.font = "400 " + (mSize * PT * pxPerMm * k) + 'px Raleway, Arial, sans-serif'; });
-    ctx.fillStyle = xm.messageColor || "#E7E2CF"; ctx.fillText(mText, w / 2, Number(xm.messageY || 43) * pxPerMm);
+    ctx.fillStyle = xm.messageColor || "#E7E2CF"; ctx.fillText(mText, w / 2, Number(xm.messageY || 60) * pxPerMm);
     // footer
-    var fText = String(xm.footer || "").toUpperCase(), fSize = Number(xm.footerSize || 9);
+    var fText = String(xm.footer || "").toUpperCase(), fSize = Number(xm.footerSize || 8.5);
     var fk = shrink(fText, function (k) { ctx.font = "600 " + (fSize * PT * pxPerMm * k) + "px Raleway, Arial, sans-serif"; });
-    ctx.fillStyle = xm.footerColor || "#CDA349"; try { ctx.letterSpacing = (0.18 * fSize * PT * pxPerMm * fk) + "px"; } catch (e) {}
-    ctx.fillText(fText, w / 2 + (0.18 * fSize * PT * pxPerMm * fk) / 2, Number(xm.footerY || 58) * pxPerMm); try { ctx.letterSpacing = "0px"; } catch (e) {}
+    ctx.fillStyle = xm.footerColor || "#CDA349"; try { ctx.letterSpacing = (0.16 * fSize * PT * pxPerMm * fk) + "px"; } catch (e) {}
+    ctx.fillText(fText, w / 2 + (0.16 * fSize * PT * pxPerMm * fk) / 2, Number(xm.footerY || 93) * pxPerMm); try { ctx.letterSpacing = "0px"; } catch (e) {}
+  }
+  function drawChristmasLabel(ctx, settings, x, y, pxPerMm) {
+    var sh = settings.sheet, cw = Number(sh.labelW) * pxPerMm, ch = Number(sh.labelH) * pxPerMm, xm = settings.christmas || DEFAULTS.christmas;
+    var face = document.createElement("canvas"); face.width = Math.round(ch); face.height = Math.round(cw);
+    drawChristmasFace(face.getContext("2d"), xm, ch, cw, pxPerMm);
+    ctx.save(); ctx.translate(x * pxPerMm + cw / 2, y * pxPerMm + ch / 2); ctx.rotate(Math.PI / 2);
+    ctx.drawImage(face, -ch / 2, -cw / 2, ch, cw);
     ctx.restore();
   }
   function drawTest(ctx, settings, pxPerMm) {
@@ -200,9 +207,11 @@
     var pxPerMm = widthPx / Number(settings.sheet.labelW); canvas.width = Math.round(widthPx); canvas.height = Math.round(Number(settings.sheet.labelH) * pxPerMm);
     var ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height); drawLabel(ctx, settings, bg, data, 0, 0, pxPerMm);
   }
+  /* The Christmas label as it looks once peeled off the sheet and applied to the bottle - narrow and long, not the shape of the die-cut cell. */
   function renderChristmasOnly(canvas, settings, widthPx) {
-    var pxPerMm = widthPx / Number(settings.sheet.labelW); canvas.width = Math.round(widthPx); canvas.height = Math.round(Number(settings.sheet.labelH) * pxPerMm);
-    var ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height); drawChristmasLabel(ctx, settings, 0, 0, pxPerMm);
+    var sh = settings.sheet, pxPerMm = widthPx / Number(sh.labelH); canvas.width = Math.round(widthPx); canvas.height = Math.round(Number(sh.labelW) * pxPerMm);
+    var ctx = canvas.getContext("2d"); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawChristmasFace(ctx, settings.christmas || DEFAULTS.christmas, canvas.width, canvas.height, pxPerMm);
   }
   function pngBase64(canvas) { return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, ""); }
   /* A one-page A4 PDF holding the page as a JPEG, so it can be printed from a phone at 100% if the office printer is out of reach. */
