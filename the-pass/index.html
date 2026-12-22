@@ -128,6 +128,24 @@ input.txt{width:100%;min-height:50px;border:2px solid var(--celadon);border-radi
 .keystrip i.tickkey{background:#D4A017;display:inline-flex;align-items:center;justify-content:center}
 .keystrip i.tickkey b{display:block;width:14px;height:14px}
 .keystrip i.tickkey svg{width:14px;height:14px;display:block}
+/* ---- Table plans (the editor) ---- */
+.roomcard{background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;margin:0 0 16px}
+.roomcard h3{font-size:22px;color:var(--sage);margin:0 0 4px}
+.roomdims{display:flex;gap:10px;align-items:center;margin:0 0 10px;flex-wrap:wrap}
+.roomdims label{font-size:13px;color:var(--sage-70);display:flex;gap:6px;align-items:center}
+.roomdims input{width:64px;min-height:36px;border:1px solid var(--celadon);border-radius:6px;padding:2px 6px;text-align:center}
+.rtcanvas{background:#FBF9F3;border:1px solid var(--celadon);border-radius:8px;overflow:auto;touch-action:none}
+.rtcanvas svg .tbl{cursor:grab}
+.unplaced{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.unplaced .chip3{background:var(--sage-10);border:1px dashed var(--sage-70);border-radius:8px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}
+.mismatch{background:var(--alert-bg);border:1px solid #E3BDB6;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:14px}
+.mismatch b{display:block;margin-bottom:4px;color:var(--alert)}
+.mismatch button{margin:3px 6px 3px 0}
+.pop{position:fixed;z-index:400;background:#fff;border:2px solid var(--sage);border-radius:10px;padding:12px;box-shadow:var(--shadow);min-width:220px}
+.pop .fr{display:flex;gap:8px;align-items:center;margin:0 0 8px}
+.pop label{font-size:12px;color:var(--sage-70);flex:0 0 50px}
+.pop select,.pop input[type=number]{flex:1;min-height:38px;border:1px solid var(--celadon);border-radius:6px;padding:2px 6px}
+.popbg{position:fixed;inset:0;z-index:399;background:transparent}
 #fsbar{display:none}
 body.fs header.top,body.fs nav.tabs,body.fs .trial,body.fs .bar,body.fs #alertsHost,body.fs #tallyHost{display:none}
 body.fs main{padding:8px 8px 70px}
@@ -174,7 +192,7 @@ const RED_LABELS = [
   ["wait_desserts","Cleared mains, no desserts","Mains cleared, desserts not served yet"],
   ["desserts","Had desserts","Desserts served, not cleared yet"]
 ];
-const S = { me:null, red:{}, offset:0, view:"", lay:{}, st:{ tables:{}, booked:{} }, sig:null, sh:null, mode:{ marquee:"plan" }, zoom:0, stateErr:"" };
+const S = { me:null, red:{}, offset:0, view:"", lay:{}, st:{ tables:{}, booked:{} }, sig:null, sh:null, mode:{ marquee:"plan", restaurant:"plan" }, zoom:0, stateErr:"", rt:null };
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const nowMs = () => Date.now() + S.offset;
@@ -189,6 +207,8 @@ async function call(action, payload){
   return d;
 }
 const clock = iso => { try { return new Date(iso).toLocaleTimeString("en-GB", { timeZone:"Europe/London", hour:"2-digit", minute:"2-digit" }); } catch(e){ return ""; } };
+const fmtDT = iso => { if (!iso) return ""; try { return new Date(iso).toLocaleString("en-GB", { timeZone:"Europe/London", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }).replace(",", ""); } catch(e){ return String(iso).slice(0, 16); } };
+const round1 = v => Math.round(v * 10) / 10;
 function agoText(iso){
   const s = Math.max(0, Math.floor((nowMs() - new Date(iso).getTime()) / 1000));
   if (s < 60) return "just now"; const m = Math.floor(s / 60); if (m < 60) return m + " min ago";
@@ -305,6 +325,53 @@ function planSvg(){
   }).join("");
   return `<svg id="plansvg" xmlns="http://www.w3.org/2000/svg" viewBox="-1.4 -1.7 ${W + 2.8} ${H + 3.8}" style="width:100%" font-family="Raleway,Helvetica,Arial,sans-serif">${defs}${room}${tb}</svg>`;
 }
+/* the Restaurant plan: our own (not the Christmas tile's). Drawn the same way as the Marquee plan - a room per area, tables with chairs,
+   coloured by the live state when shown on the Restaurant tab, plain when shown in the Table plans editor. */
+function rtFoot(t){
+  const seats = Math.max(1, Number(t.seats) || 2);
+  if (t.shape === "square") { const s = 0.55 + 0.2 * Math.min(seats, 8); return { w:s, h:s }; }
+  if (t.shape === "rect") { const w = 0.5 + 0.32 * seats, h = 0.9; return (t.rot || 0) % 180 ? { w:h, h:w } : { w, h }; }
+  const d = 0.55 + 0.19 * Math.min(seats, 12); return { w:d, h:d };      // round
+}
+function rtChairs(t){
+  const f = rtFoot(t), r = 0.13, seats = Math.max(1, Number(t.seats) || 2), out = [];
+  if (t.shape === "round") { const R = f.w / 2 + 0.3; for (let i = 0; i < seats; i++) { const a = i / seats * Math.PI * 2 - Math.PI / 2; out.push([Math.cos(a) * R, Math.sin(a) * R]); } }
+  else if (t.shape === "square") { const R = f.w / 2 + 0.3, pos = [[0, -R], [R, 0], [0, R], [-R, 0]]; for (let i = 0; i < Math.min(seats, 4); i++) out.push(pos[i]); }
+  else { const n = Math.max(1, Math.ceil(seats / 2)); for (let k = 0; k < n; k++) { const x = -f.w / 2 + (k + 0.5) * (f.w / n); out.push([x, -f.h / 2 - 0.3], [x, f.h / 2 + 0.3]); } }
+  return out.map(([x, y]) => `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${r}" fill="#fff" stroke="#8a7f78" stroke-width=".03"/>`).join("");
+}
+function rtTableSvg(t, o){
+  const f = rtFoot(t), live = !!o.live, c = live ? calc("restaurant", t.id) : null;
+  const fill = c ? (FILL[c.shown] || "#D4D4CF") : "#D9D2C4";
+  const stroke = c && c.shown === "st-gold-border" ? `stroke="#E2B93B" stroke-width=".22"` : `stroke="#3F2F28" stroke-width=".05"`;
+  const shape = t.shape === "round" ? `<circle r="${f.w / 2}" fill="${fill}" ${stroke}/>` : `<rect x="${-f.w / 2}" y="${-f.h / 2}" width="${f.w}" height="${f.h}" rx=".05" fill="${fill}" ${stroke}/>`;
+  const tick = c && c.tick ? `<g transform="translate(${Math.min(.7, f.w / 2 - .1)} ${-Math.min(.6, f.h / 2 - .1)})"><circle r=".5" fill="#D4A017" stroke="#fff" stroke-width=".08"/><path d="M-.24 .02 L-.06 .2 L.26 -.18" fill="none" stroke="#fff" stroke-width=".16" stroke-linecap="round" stroke-linejoin="round"/></g>` : "";
+  const halo = `stroke="#fff" stroke-width=".06" paint-order="stroke" stroke-linejoin="round"`, fs = f.w < 1.1 ? .28 : .34;
+  return `<g class="tbl" data-t="${esc(t.id)}" transform="translate(${t.x} ${t.y})" style="cursor:${o.edit ? "grab" : "pointer"}">
+    <g transform="rotate(${t.rot || 0})">${rtChairs(t)}${shape}</g>
+    <text text-anchor="middle" y="${(fs * .36).toFixed(2)}" font-size="${fs}" font-weight="800" fill="#222" ${halo}>${esc(t.id)}</text>${tick}
+    ${o.edit ? `<circle r="${Math.max(f.w, f.h) / 2}" fill="transparent"/>` : ""}</g>`;
+}
+/** plan: { rooms:{area:{w,h}}, tables:[{id,area,shape,seats,x,y,rot}] }. opts.live colours tables by the current service; opts.edit makes them draggable; opts.label=false drops the room name (the editor already shows it in the card heading). */
+const RT_DEFS = `<defs>
+  <pattern id="pGW" width=".5" height=".5" patternUnits="userSpaceOnUse"><rect width=".5" height=".5" fill="#fff"/><rect width=".25" height=".25" fill="#BDBDB8"/><rect x=".25" y=".25" width=".25" height=".25" fill="#BDBDB8"/></pattern>
+  <pattern id="pGG" width=".5" height=".5" patternUnits="userSpaceOnUse"><rect width=".5" height=".5" fill="#E2B93B"/><rect width=".25" height=".25" fill="#4D604F"/><rect x=".25" y=".25" width=".25" height=".25" fill="#4D604F"/></pattern>
+  <pattern id="pST" width=".5" height=".5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width=".5" height=".5" fill="#C62828"/><rect width=".25" height=".5" fill="#4D604F"/></pattern></defs>`;      // matches planSvg's own defs; an SVG with its own ids keeps them local, so having both on a page is fine
+function rtPlanSvg(plan, opts){
+  const o = opts || {}, rooms = plan.rooms || {};
+  const areas = Object.keys(rooms).length ? Object.keys(rooms) : [...new Set(plan.tables.map(t => t.area))];
+  let y = o.label === false ? 0.3 : 1.0; const W = Math.max(2, ...areas.map(a => (rooms[a] || { w:10 }).w)), parts = [];
+  areas.forEach(area => {
+    const r = rooms[area] || { w:10, h:7 };
+    const ts = plan.tables.filter(t => t.area === area && t.x != null && t.y != null);
+    parts.push(`<g data-room="${esc(area)}" transform="translate(0 ${y})">
+      <rect width="${r.w}" height="${r.h}" fill="#FBF9F3" stroke="#3F2F28" stroke-width=".07"/>
+      ${o.label === false ? "" : `<text x="${r.w / 2}" y="-.35" text-anchor="middle" font-size=".55" font-weight="700" fill="#3F2F28">${esc(area)}</text>`}
+      ${ts.map(t => rtTableSvg(t, o)).join("")}</g>`);
+    y += r.h + 1.7;
+  });
+  return `<svg id="${o.svgId || "plansvg"}" xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${W + 2} ${y + 0.3}" style="width:100%" font-family="Raleway,Helvetica,Arial,sans-serif">${RT_DEFS}${parts.join("")}</svg>`;
+}
 function alertsHtml(side){
   const reds = tableList(side).filter(t => calc(side, t.key).red);
   if (!reds.length) return "";
@@ -351,14 +418,16 @@ function renderBoard(){
   const host = $("#board"); if (!host) return;
   const html = alertsHtml(side);
   $("#alertsHost").innerHTML = html; $("#tallyHost").innerHTML = tallyHtml(side);
-  if (side === "marquee" && S.mode.marquee === "plan") { if (lay.plan && lay.plan.tables) host.innerHTML = planSvg(); else host.innerHTML = `<div class="empty">There is no Marquee plan yet. Use the List view, or ask someone with edit rights on Christmas to open the Marquee plan once.</div>`; }
-  else host.innerHTML = tilesHtml(side);
+  if (S.mode[side] === "plan") {
+    if (side === "marquee") { if (lay.plan && lay.plan.tables && lay.plan.tables.length) host.innerHTML = planSvg(); else host.innerHTML = `<div class="empty">There is no Marquee plan yet. Use the List view, or ask someone with edit rights on Christmas to open the Marquee plan once.</div>`; }
+    else { if (lay.plan && lay.plan.tables && lay.plan.tables.some(t => t.x != null)) host.innerHTML = rtPlanSvg(lay.plan, { live:true }); else host.innerHTML = `<div class="empty">There is no Restaurant plan yet. Use the List view, or ask someone with edit rights on The Pass to lay it out on the Table plans tab.</div>`; }
+  } else host.innerHTML = tilesHtml(side);
 }
 async function viewSide(side){
-  const mqTools = side === "marquee" ? `<div class="seg"><button data-mode="plan" class="${S.mode.marquee === "plan" ? "on" : ""}">Plan</button><button data-mode="list" class="${S.mode.marquee === "list" ? "on" : ""}">List</button></div>` : "";
-  $("#views").innerHTML = `<div class="bar">${mqTools}<button class="btn ghost" id="refresh">Refresh</button><button class="btn ghost" id="fsOn">Full screen</button><span class="muted small" id="lastlay"></span></div><div id="alertsHost"></div><div id="tallyHost"></div>${keyStrip()}
-    <div id="boardwrap" class="${side === "marquee" && S.mode.marquee === "plan" ? "planwrap" : ""}"><div id="board"><div class="empty">Loading&hellip;</div></div></div>`;
-  $$("[data-mode]").forEach(b => b.onclick = () => { S.mode.marquee = b.dataset.mode; viewSide("marquee"); });
+  const toggle = `<div class="seg"><button data-mode="plan" class="${S.mode[side] === "plan" ? "on" : ""}">Plan</button><button data-mode="list" class="${S.mode[side] === "list" ? "on" : ""}">List</button></div>`;
+  $("#views").innerHTML = `<div class="bar">${toggle}<button class="btn ghost" id="refresh">Refresh</button><button class="btn ghost" id="fsOn">Full screen</button><span class="muted small" id="lastlay"></span></div><div id="alertsHost"></div><div id="tallyHost"></div>${keyStrip()}
+    <div id="boardwrap" class="${S.mode[side] === "plan" ? "planwrap" : ""}"><div id="board"><div class="empty">Loading&hellip;</div></div></div>`;
+  $$("[data-mode]").forEach(b => b.onclick = () => { S.mode[side] = b.dataset.mode; viewSide(side); });
   $("#fsOn").onclick = () => setFs(true);
   $("#refresh").onclick = async () => { await loadLayout(side, true); await pollState(true); toast("Up to date."); };
   $("#views").onclick = e => { const t = e.target.closest("[data-t]"); if (t && S.view === side) openSheet(side, t.dataset.t); };
@@ -464,6 +533,115 @@ async function doUndo(){
   pollState(true);
 }
 
+/* ================================================================= Table plans: the Restaurant's own pictorial plan (the Marquee's lives on the Christmas tile) */
+function rtMismatch(){
+  if (!S.rt) return { missing:[], stale:[] };
+  const mset = new Set(S.rt.master.map(t => t.name)), pset = new Set(S.rt.plan.tables.map(t => t.id));
+  return { missing: S.rt.master.filter(t => !pset.has(t.name)), stale: S.rt.plan.tables.filter(t => !mset.has(t.id)) };
+}
+function mismatchHtml(mm, edit){
+  return `<div class="mismatch"><b>The diary and this plan do not quite match</b>
+    ${mm.missing.length ? `<div>${mm.missing.length} table${mm.missing.length === 1 ? "" : "s"} in the diary ${mm.missing.length === 1 ? "is" : "are"} not on the plan yet: ${mm.missing.map(t => esc(t.name)).join(", ")}.${edit ? ` <button class="btn small ghost" data-act="addmissing">Add them, unplaced</button>` : ""}</div>` : ""}
+    ${mm.stale.length ? `<div style="margin-top:6px">${mm.stale.length} table${mm.stale.length === 1 ? "" : "s"} on the plan ${mm.stale.length === 1 ? "is" : "are"} no longer in the diary (renamed or removed): ${mm.stale.map(t => esc(t.id)).join(", ")}.${edit ? ` <button class="btn small ghost" data-act="removestale">Take them off the plan</button>` : ""}</div>` : ""}</div>`;
+}
+function roomCardHtml(area, edit){
+  const r = S.rt.plan.rooms[area] || { w:10, h:7 };
+  const placed = S.rt.plan.tables.filter(t => t.area === area && t.x != null);
+  const unplaced = S.rt.plan.tables.filter(t => t.area === area && t.x == null);
+  const mini = { v:1, rooms:{ [area]:r }, tables:placed };
+  return `<div class="roomcard" data-area="${esc(area)}"><h3>${esc(area)}</h3>
+    <div class="roomdims"><label>Width (m) <input type="number" min="2" max="60" step="0.1" value="${r.w}" data-rdim="w" ${edit ? "" : "disabled"}></label>
+      <label>Depth (m) <input type="number" min="2" max="60" step="0.1" value="${r.h}" data-rdim="h" ${edit ? "" : "disabled"}></label>
+      <span class="muted small">${placed.length} of ${placed.length + unplaced.length} tables placed</span></div>
+    <div class="rtcanvas">${rtPlanSvg(mini, { edit, label:false, svgId:"rtsvg_" + area.replace(/\W+/g, "_") })}</div>
+    ${unplaced.length ? `<div class="unplaced"><span class="muted small" style="flex-basis:100%">${edit ? "Not yet placed: click one to drop it in the middle of the room, then drag it into position." : "Not yet placed:"}</span>${unplaced.map(t => `<button class="chip3" data-place="${esc(t.id)}" ${edit ? "" : "disabled"}>${esc(t.id)} (${t.seats})</button>`).join("")}</div>` : ""}</div>`;
+}
+async function viewTablePlans(){
+  S.view = "tableplans"; window.scrollTo(0, 0);
+  $("#views").innerHTML = `<div class="empty">Loading&hellip;</div>`;
+  try {
+    const d = await call("restplan.get");
+    S.rt = { plan: (d.plan && Array.isArray(d.plan.tables)) ? d.plan : { v:1, rooms:{}, tables:[] }, master:d.master || [], updated_at:d.updated_at, updated_by:d.updated_by };
+  } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  renderTablePlans();
+}
+function renderTablePlans(){
+  if (S.view !== "tableplans" || !S.rt) return;
+  const edit = S.me.edit && S.me.tabs.includes("tableplans"), mm = rtMismatch();
+  const seen = {}; S.rt.master.forEach(t => { seen[t.area] = true; }); Object.keys(S.rt.plan.rooms).forEach(a => { seen[a] = true; });
+  Object.keys(seen).forEach(a => { if (!S.rt.plan.rooms[a]) S.rt.plan.rooms[a] = { w:10, h:7 }; });
+  $("#views").innerHTML = `<div class="bar"><span class="muted small" id="rtSaved">${esc(S.rt.updated_at ? "Saved " + fmtDT(S.rt.updated_at) + (S.rt.updated_by ? " by " + S.rt.updated_by : "") : "Not saved yet")}</span></div>
+    <div class="note">Drag a table to where it really stands; click a table to change its seats or shape, or take it off the plan. This is the Restaurant's permanent layout, not tied to a date. The Marquee's plan is managed on the Christmas tile and is not changed here.${edit ? "" : " You can look but not change this: ask the GM for edit rights on The Pass."}</div>
+    ${(mm.missing.length || mm.stale.length) ? mismatchHtml(mm, edit) : ""}
+    ${Object.keys(seen).map(a => roomCardHtml(a, edit)).join("")}`;
+  bindTablePlans(edit);
+}
+function bindTablePlans(edit){
+  if (edit && $("[data-act=addmissing]")) $("[data-act=addmissing]").onclick = () => {
+    rtMismatch().missing.forEach(t => S.rt.plan.tables.push({ id:t.name, area:t.area, shape: t.seats > 4 ? "round" : "square", seats:t.seats || 2, x:null, y:null, rot:0 }));
+    rtChanged(); renderTablePlans();
+  };
+  if (edit && $("[data-act=removestale]")) $("[data-act=removestale]").onclick = () => {
+    const ids = new Set(rtMismatch().stale.map(t => t.id)); S.rt.plan.tables = S.rt.plan.tables.filter(t => !ids.has(t.id));
+    rtChanged(); renderTablePlans();
+  };
+  if (!edit) return;
+  $$("[data-rdim]").forEach(inp => inp.onchange = () => {
+    const area = inp.closest("[data-area]").dataset.area, k = inp.dataset.rdim, v = Math.max(2, Math.min(60, Number(inp.value) || (k === "w" ? 10 : 7)));
+    S.rt.plan.rooms[area] = Object.assign({ w:10, h:7 }, S.rt.plan.rooms[area], { [k]:v }); rtChanged(); renderTablePlans();
+  });
+  $$("[data-place]").forEach(b => b.onclick = () => {
+    const t = S.rt.plan.tables.find(x => x.id === b.dataset.place); if (!t) return;
+    const r = S.rt.plan.rooms[t.area] || { w:10, h:7 }; t.x = round1(r.w / 2); t.y = round1(r.h / 2);
+    rtChanged(); renderTablePlans();
+  });
+  $$(".rtcanvas svg").forEach(svg => bindRoomDrag(svg));
+}
+let rtDrag = null;
+function bindRoomDrag(svg){
+  const pt = e => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener("pointerdown", e => {
+    const g = e.target.closest(".tbl"); if (!g) return; const t = S.rt.plan.tables.find(x => x.id === g.dataset.t); if (!t) return;
+    const p = pt(e); rtDrag = { svg, g, t, sx:e.clientX, sy:e.clientY, off:{ x:p.x - t.x, y:p.y - t.y }, moved:false };
+    try { svg.setPointerCapture(e.pointerId); } catch(_){} e.preventDefault();
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!rtDrag || rtDrag.svg !== svg) return;
+    if (!rtDrag.moved && Math.hypot(e.clientX - rtDrag.sx, e.clientY - rtDrag.sy) < 6) return;
+    rtDrag.moved = true; const p = pt(e), r = S.rt.plan.rooms[rtDrag.t.area] || { w:10, h:7 }, f = rtFoot(rtDrag.t);
+    const x = Math.min(r.w - f.w / 2, Math.max(f.w / 2, round1(p.x - rtDrag.off.x))), y = Math.min(r.h - f.h / 2, Math.max(f.h / 2, round1(p.y - rtDrag.off.y)));
+    rtDrag.t.x = x; rtDrag.t.y = y; rtDrag.g.setAttribute("transform", `translate(${x} ${y})`);
+  });
+  const end = e => { if (!rtDrag || rtDrag.svg !== svg) return; const d = rtDrag; rtDrag = null; if (d.moved) { rtChanged(); renderTablePlans(); } else openRtPop(d.t, e.clientX, e.clientY); };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", () => { if (rtDrag && rtDrag.svg === svg) { rtDrag = null; renderTablePlans(); } });
+}
+function closeRtPop(){ $$(".pop,.popbg").forEach(e => e.remove()); }
+function openRtPop(t, x, y){
+  closeRtPop();
+  const bg = document.createElement("div"); bg.className = "popbg"; bg.onclick = closeRtPop;
+  const p = document.createElement("div"); p.className = "pop";
+  p.style.left = Math.max(6, Math.min(x, window.innerWidth - 240)) + "px"; p.style.top = Math.max(6, Math.min(y, window.innerHeight - 190)) + "px";
+  p.innerHTML = `<h3 style="font-size:18px;margin:0 0 8px">Table ${esc(t.id)}</h3>
+    <div class="fr"><label>Seats</label><input type="number" min="1" max="30" value="${t.seats}" id="rtSeats"></div>
+    <div class="fr"><label>Shape</label><select id="rtShape">${["round", "square", "rect"].map(s => `<option value="${s}" ${t.shape === s ? "selected" : ""}>${s === "round" ? "Round" : s === "square" ? "Square" : "Rectangle"}</option>`).join("")}</select></div>
+    ${t.shape === "rect" ? `<div class="fr"><label>&nbsp;</label><button class="btn small ghost" id="rtRotate">Turn it round</button></div>` : ""}
+    <div class="row" style="justify-content:space-between;margin-top:4px"><button class="btn small ghost" id="rtTakeOff" style="color:var(--alert)">Take off the plan</button><button class="btn small" id="rtDone">Done</button></div>`;
+  document.body.appendChild(bg); document.body.appendChild(p);
+  $("#rtSeats").onchange = () => { const n = Math.round(Number($("#rtSeats").value)); t.seats = n >= 1 && n <= 30 ? n : t.seats; rtChanged(); };
+  $("#rtShape").onchange = () => { t.shape = $("#rtShape").value; rtChanged(); closeRtPop(); renderTablePlans(); };
+  if ($("#rtRotate")) $("#rtRotate").onclick = () => { t.rot = t.rot === 90 ? 0 : 90; rtChanged(); closeRtPop(); renderTablePlans(); };
+  $("#rtTakeOff").onclick = () => { t.x = null; t.y = null; rtChanged(); closeRtPop(); renderTablePlans(); };
+  $("#rtDone").onclick = () => { closeRtPop(); renderTablePlans(); };
+}
+function rtChanged(){ clearTimeout(rtChanged._t); const el = $("#rtSaved"); if (el) el.textContent = "Saving..."; rtChanged._t = setTimeout(rtSaveNow, 900); }
+async function rtSaveNow(){
+  if (!S.me.edit || !S.rt) return;
+  try { const out = await call("restplan.save", { plan:S.rt.plan }); S.rt.updated_at = out.saved_at; S.rt.updated_by = S.me.name; }
+  catch(e){ toast(e.message, true); }
+  const el = $("#rtSaved"); if (el) el.textContent = esc(S.rt.updated_at ? "Saved " + fmtDT(S.rt.updated_at) + (S.rt.updated_by ? " by " + S.rt.updated_by : "") : "Not saved yet");
+}
+
 /* ================================================================= red times */
 function viewSettings(){
   const can = S.me.edit && S.me.tabs.includes("settings");
@@ -497,11 +675,11 @@ function tickClock(){
   $$("[data-ago]").forEach(n => { n.textContent = agoText(n.dataset.ago); });
   const sh = S.sh; if (sh) { const c = calc(sh.side, sh.key); $$("[data-ago-mins]").forEach(n => { n.textContent = minText(c.mins); }); }
 }
-const TABS = [["marquee","Marquee"],["restaurant","Restaurant"],["settings","Red times"]];
+const TABS = [["marquee","Marquee"],["restaurant","Restaurant"],["tableplans","Table plans"],["settings","Red times"]];
 function goView(v){
   S.view = v; $$(".tabbtn").forEach(b => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
   window.scrollTo(0, 0);
-  if (v === "settings") viewSettings(); else viewSide(v);
+  if (v === "settings") viewSettings(); else if (v === "tableplans") viewTablePlans(); else viewSide(v);
 }
 async function boot(){
   if (TESTDAY) $("#trial").style.display = "block";
