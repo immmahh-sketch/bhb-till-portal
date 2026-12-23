@@ -27,7 +27,7 @@ using System.Runtime.InteropServices;
 public class BhbAwake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
 "@
 
-$VERSION = "2026-12-23b"
+$VERSION = "2026-12-23c"
 $SUPABASE = "https://safcrtrfdzsnftghibot.supabase.co"
 $KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU"
 
@@ -560,7 +560,7 @@ if ($XmasTest) {
     $courses = if ($copy -eq "bar") { @([pscustomobject]@{ label = "DRINKS"; lines = @("2 x Pint of Lager", "1 x Glass of Prosecco") }) } else {
       @([pscustomobject]@{ label = "STARTERS"; lines = @("2 x Celeriac & Green Apple Soup", "1 x Pressed Duck Terrine") }, [pscustomobject]@{ label = "MAINS"; lines = @("2 x Roast Turkey", "1 x Roast Beef (gluten free)") }, [pscustomobject]@{ label = "DESSERTS"; lines = @("3 x Christmas Pudding") })
     }
-    $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ xmas = $true; copy = $copy; copy_label = $(if ($copy -eq "kitchen") { "KITCHEN" } elseif ($copy -eq "pass") { "BAR" } else { "DRINKS ONLY" }); venue = "MARQUEE"; time = "13:15"; name = "Test Guest"; ref = "TEST1"; order_no = "TEST1"; room_number = "M5"; table = "M5"; adults = 2; children = 1; infants = 0; under3 = 0; courses = $courses; diet = "Adult 2 (Test Guest): nut allergy"; standard_note = ""; is_test = $true } }
+    $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ xmas = $true; copy = $copy; copy_label = $(if ($copy -eq "kitchen") { "KITCHEN" } elseif ($copy -eq "pass") { "PASS" } else { "BAR" }); venue = "MARQUEE"; time = "13:15"; name = "Test Guest"; ref = "TEST1"; order_no = "TEST1"; room_number = "M5"; table = "M5"; adults = 2; children = 1; infants = 0; under3 = 0; courses = $courses; diet = "Adult 2 (Test Guest): nut allergy"; standard_note = ""; is_test = $true } }
     try { Print-Job $job; Log "xmas test $copy sent ($mode, '$($cfg.printer)$($cfg.port)')" } catch { Log "xmas test $copy FAILED: $($_.Exception.Message)"; $bad++ }
   }
   exit $bad
