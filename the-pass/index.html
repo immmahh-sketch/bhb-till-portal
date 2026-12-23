@@ -78,7 +78,9 @@ main{padding:12px 12px 90px}
 /* ---- the Marquee plan ---- */
 .planwrap{background:#fff;border-radius:12px;box-shadow:var(--shadow);overflow:auto;-webkit-overflow-scrolling:touch;max-height:calc(var(--vh, 100vh) - 260px);min-height:300px}
 #plansvg{display:block}
-.planwrap #plansvg{width:calc(var(--pz, 100) * 1%) !important;margin:0 auto}      /* the page zoom also resizes the plan (it used to stay fitted to the width, so only the text changed) */
+.planwrap{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.planwrap.panning{cursor:grabbing}
+.planwrap #plansvg{width:calc(var(--pz, 100) * var(--pp, 1) * 1%) !important;margin:0 auto}      /* the page zoom also resizes the plan (it used to stay fitted to the width, so only the text changed) */
 #plansvg .tbl{cursor:pointer}
 .legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 14px;margin:14px 0}
 .legend div{display:flex;gap:10px;align-items:center;font-size:14px}
@@ -446,7 +448,62 @@ function applyZoom(){
   document.documentElement.style.setProperty("--vh", Math.round(window.innerHeight / (z / 100)) + "px");
   $$(".zoomval").forEach(n => { n.textContent = z + "%"; });
 }
-function setZoom(delta){ const z = Math.max(PZ.MIN, Math.min(PZ.MAX, (delta === 0 ? 100 : pageZoom() + delta))); try { localStorage.setItem("bhb_pass_zoom", String(z)); } catch(e){} applyZoom(); }
+function setZoom(delta){ const z = Math.max(PZ.MIN, Math.min(PZ.MAX, (delta === 0 ? 100 : pageZoom() + delta))); try { localStorage.setItem("bhb_pass_zoom", String(z)); } catch(e){} if (delta === 0) setPlanScale(1); applyZoom(); }
+/* The live plan (Marquee and Restaurant): pinch with two fingers to zoom, drag with one finger or the mouse to move it, Ctrl + wheel to zoom on a computer.
+   The plan has its own scale (--pp) on top of the page zoom; the 100% button puts both back. A drag does not open a table, a tap does. */
+const PP = { MIN:0.5, MAX:5 };
+function setPlanScale(v){ S.pp = Math.max(PP.MIN, Math.min(PP.MAX, v)); document.documentElement.style.setProperty("--pp", String(S.pp)); }
+function planZoomAt(wrap, v, cx, cy){
+  const wr = wrap.getBoundingClientRect(), k = wrap.clientWidth / (wr.width || 1);
+  const lx = (cx - wr.left) * k, ly = (cy - wr.top) * k;      // the point under the fingers, in the wrap's own pixels
+  const fx = (wrap.scrollLeft + lx) / (wrap.scrollWidth || 1), fy = (wrap.scrollTop + ly) / (wrap.scrollHeight || 1);
+  setPlanScale(v);
+  wrap.scrollLeft = fx * wrap.scrollWidth - lx; wrap.scrollTop = fy * wrap.scrollHeight - ly;      // keep that point where it was
+}
+function bindPlanGestures(wrap){
+  if (!wrap || wrap._gest) return; wrap._gest = true;
+  const pts = new Map(); let pan = null, pinch = null, moved = false, suppress = false, vx = 0, vy = 0, lastT = 0, raf = 0;
+  const kOf = () => wrap.clientWidth / (wrap.getBoundingClientRect().width || 1);
+  const two = () => { const [a, b] = [...pts.values()]; return { d:Math.hypot(a.x - b.x, a.y - b.y) || 1, cx:(a.x + b.x) / 2, cy:(a.y + b.y) / 2 }; };
+  const rebase = () => { const p = [...pts.values()][0]; pan = p ? { x:p.x, y:p.y, sl:wrap.scrollLeft, st:wrap.scrollTop } : null; };
+  wrap.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    cancelAnimationFrame(raf); pts.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if (pts.size === 1) { moved = false; vx = vy = 0; lastT = performance.now(); rebase(); }
+    else if (pts.size === 2) { const t = two(); pinch = { d0:t.d, pp0:S.pp || 1, cx:t.cx, cy:t.cy }; moved = true; wrap.classList.add("panning"); }
+  });
+  wrap.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if (pts.size >= 2 && pinch) {
+      const t = two(), k = kOf();
+      planZoomAt(wrap, pinch.pp0 * t.d / pinch.d0, t.cx, t.cy);
+      wrap.scrollLeft -= (t.cx - pinch.cx) * k; wrap.scrollTop -= (t.cy - pinch.cy) * k;      // moving both fingers together moves the plan too
+      pinch.cx = t.cx; pinch.cy = t.cy; return;
+    }
+    if (!pan) return;
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y, k = kOf();
+    if (!moved && Math.hypot(dx, dy) < 7) return;
+    if (!moved) { moved = true; wrap.classList.add("panning"); try { wrap.setPointerCapture(e.pointerId); } catch(_){} }
+    const sl = wrap.scrollLeft, st = wrap.scrollTop, now = performance.now(), dt = Math.max(1, now - lastT);
+    wrap.scrollLeft = pan.sl - dx * k; wrap.scrollTop = pan.st - dy * k;
+    vx = 0.7 * vx + 0.3 * (wrap.scrollLeft - sl) / dt; vy = 0.7 * vy + 0.3 * (wrap.scrollTop - st) / dt; lastT = now;
+  });
+  const up = e => {
+    if (!pts.delete(e.pointerId)) return;
+    if (pts.size === 1) { pinch = null; rebase(); return; }      // one finger left after a pinch: carry on moving with it
+    if (pts.size > 0) return;
+    pinch = null; pan = null; wrap.classList.remove("panning");
+    if (moved) { suppress = true; setTimeout(() => { suppress = false; }, 80); }
+    if (moved && e.type === "pointerup" && performance.now() - lastT < 80 && Math.hypot(vx, vy) > 0.05) {      // a flick keeps gliding for a moment
+      const glide = () => { wrap.scrollLeft += vx * 16; wrap.scrollTop += vy * 16; vx *= 0.94; vy *= 0.94; if (Math.hypot(vx, vy) > 0.02) raf = requestAnimationFrame(glide); };
+      raf = requestAnimationFrame(glide);
+    }
+  };
+  wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up);
+  wrap.addEventListener("click", e => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);      // the end of a drag is not a tap on a table
+  wrap.addEventListener("wheel", e => { if (!e.ctrlKey) return; e.preventDefault(); planZoomAt(wrap, (S.pp || 1) * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY); }, { passive:false });
+}
 window.addEventListener("resize", applyZoom);
 /* full screen: only the plan (or the restaurant tables) stays on screen, with a Close full screen button */
 function setFs(on){
@@ -473,6 +530,7 @@ async function viewSide(side){
   const toggle = `<div class="seg"><button data-mode="plan" class="${S.mode[side] === "plan" ? "on" : ""}">Plan</button><button data-mode="list" class="${S.mode[side] === "list" ? "on" : ""}">List</button></div>`;
   $("#views").innerHTML = `<div class="bar">${toggle}<button class="btn ghost" id="refresh">Refresh</button><button class="btn ghost" id="fsOn">Full screen</button><span class="muted small" id="lastlay"></span></div><div id="alertsHost"></div><div id="tallyHost"></div>${keyStrip()}
     <div id="boardwrap" class="${S.mode[side] === "plan" ? "planwrap" : ""}"><div id="board"><div class="empty">Loading&hellip;</div></div></div>`;
+  if (S.mode[side] === "plan") bindPlanGestures($("#boardwrap"));
   $$("[data-mode]").forEach(b => b.onclick = () => { S.mode[side] = b.dataset.mode; viewSide(side); });
   $("#fsOn").onclick = () => setFs(true);
   $("#refresh").onclick = async () => { await loadLayout(side, true); await pollState(true); toast("Up to date."); };
