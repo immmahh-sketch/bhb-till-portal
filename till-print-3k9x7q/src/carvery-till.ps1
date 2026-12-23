@@ -27,7 +27,7 @@ using System.Runtime.InteropServices;
 public class BhbAwake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
 "@
 
-$VERSION = "2026-12-23d"
+$VERSION = "2026-12-23e"
 $SUPABASE = "https://safcrtrfdzsnftghibot.supabase.co"
 $KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU"
 
@@ -479,11 +479,12 @@ function Work-Queue-Xmas {
   $jobs = Rows (Rest ((Xmas-Queue-Url "pending") + $recent))
   if (-not $jobs.Count) { return }
   if (-not (Printer-Ready)) { return }
-  $first = $true
+  $prevTable = $null
   foreach ($job in $jobs) {
-    # 23 Dec 2026 (GM): a deliberate 20-second pause between tickets, so staff have time to organise each check as it comes off the printer, before the next arrives.
-    if (-not $first) { Start-Sleep -Seconds 20 }
-    $first = $false
+    # 23 Dec 2026 (GM): a deliberate 20-second pause between TABLES, not between each check - a table's own Kitchen/Pass/Bar checks print one after another so they can be stapled together, then the till
+    # waits 20 seconds before starting the next table, giving staff time to deal with the one they have just got.
+    if ($prevTable -ne $null -and "$($job.payload.room_number)" -ne $prevTable) { Start-Sleep -Seconds 20 }
+    $prevTable = "$($job.payload.room_number)"
     if ($role -eq "backup") { $job.payload | Add-Member -NotePropertyName backup -NotePropertyValue $true -Force }
     $label = "$($job.payload.copy) pre-order check, table $($job.payload.room_number)"
     try {
