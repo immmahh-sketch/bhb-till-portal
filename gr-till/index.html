@@ -72,6 +72,7 @@ table.t{width:100%; border-collapse:collapse; font-size:13.5px} .t th,.t td{padd
 .tabtile:hover{border-color:var(--sage)} .tabtile .tn{font-family:var(--display); font-size:26px; color:var(--sage); line-height:1}
 .tabtile .nm{font-weight:600; font-size:14px; line-height:1.25; margin-top:2px} .tabtile .sub{font-size:12px; color:var(--sage-70)}
 .tabtile.has{border-color:var(--sage); background:#D3DDD0} .tabtile.has .sub{color:var(--sage)} .tabtile .bal{font-weight:700; color:var(--alert); font-size:14px}
+.tabtile.here{border:3px solid #2E9E5B; padding:9px 11px} .tabtile .arr{font-weight:700; color:#2E9E5B; font-size:12px}
 .tabtile.add{border-style:dashed; align-items:center; justify-content:center; color:var(--sage); font-weight:600}
 .tilebar{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px}
 .tiles{display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px}
@@ -222,6 +223,21 @@ setInterval(flushPending, 15000);
 function renderPendBadge(){ const e = $("#pendbox"); if (!e) return; const n = pending().length; e.hidden = !n; e.textContent = n ? `${n} payment${n === 1 ? "" : "s"} waiting to send. Keep this page open until the connection is back.` : ""; }
 
 /* =========================================================== till */
+/* The Pass says they have left and nothing is owed: the tab steps aside so the next booking on that table shows. A tab that still owes money stays on the list. */
+const gone = t => t.pass === "left" && !tabBal(t);
+/* every 20 seconds while the tab list is on screen, ask who The Pass says has arrived or left */
+let passBusy = false;
+async function refreshArrivals(){
+  if (passBusy || S.view !== "till" || S.cur || document.hidden || !S.tabs.length) return;
+  passBusy = true;
+  try {
+    const d = await call("till.arrivals"); let changed = false;
+    for (const t of S.tabs) { const p = d.pass[t.id] || null; if ((t.pass || null) !== p) { t.pass = p; changed = true; } }
+    if (changed && S.view === "till" && !S.cur && !$(".ovcard")) { const had = document.activeElement && document.activeElement.id === "tabfind"; drawTabs(); if (had) { const n = $("#tabfind"); n.focus(); const l = n.value.length; try { n.setSelectionRange(l, l); } catch(_){} } }
+  } catch(_){ /* the Pass being unreachable must never get in the way of the till */ }
+  passBusy = false;
+}
+setInterval(refreshArrivals, 20000);
 async function loadTill(sync){
   const d = await call("till.load", { sync: sync !== false });
   S.drinks = d.drinks; S.tabs = d.tabs; S.sync = d.sync;
@@ -235,18 +251,21 @@ async function viewTill(){
 function drawTabs(){
   document.body.classList.remove("hasbar");
   const v = $("#views"), f = S.tabFind.trim().toLowerCase();
-  const tabs = S.tabs.filter(t => !f || (`${t.table_name} ${t.name} ${t.booking_ref || ""}`).toLowerCase().includes(f));
+  const tabs = S.tabs.filter(t => (!f || (`${t.table_name} ${t.name} ${t.booking_ref || ""}`).toLowerCase().includes(f)) && (f || S.showGone || !gone(t)));
+  const goneN = S.tabs.filter(gone).length;
   const owed = S.tabs.reduce((s, t) => s + tabBal(t), 0);
   v.innerHTML = `<div class="pagehead"><h2>Choose a tab</h2><span class="hint">${S.tabs.length} tabs · ${money(owed)} on open tabs</span><span class="spacer"></span><button class="btn ghost small" id="resync">Check the diary for new bookings</button></div>
     <div id="pendbox" class="pend" hidden></div>
     <input class="srch" id="tabfind" placeholder="Find a table number or name" value="${esc(S.tabFind)}" autocomplete="off">
-    <div class="tabgrid">${tabs.map(t => { const b = tabBal(t); return `<button class="tabtile${b ? " has" : ""}" data-tab="${t.id}"><span><span class="tn">${esc(t.table_name)}</span>${t.dining_time ? ` <span class="sub">${esc(t.dining_time)}</span>` : ""}<div class="nm">${esc(t.name)}</div></span><span class="sub">${t.party ? t.party + " guests" : ""}${t.source === "manual" ? " · added by hand" : ""}${b ? ` <span class="bal">${money(b)}</span>` : ""}</span></button>`; }).join("")}
+    <div class="tabgrid">${tabs.map(t => { const b = tabBal(t); return `<button class="tabtile${b ? " has" : ""}${t.pass === "here" ? " here" : ""}" data-tab="${t.id}"><span><span class="tn">${esc(t.table_name)}</span>${t.dining_time ? ` <span class="sub">${esc(t.dining_time)}</span>` : ""}<div class="nm">${esc(t.name)}</div></span><span class="sub">${t.party ? t.party + " guests" : ""}${t.source === "manual" ? " · added by hand" : ""}${t.pass === "here" ? ` <span class="arr">· Arrived</span>` : ""}${t.pass === "left" ? " · Has left" : ""}${b ? ` <span class="bal">${money(b)}</span>` : ""}</span></button>`; }).join("")}
       <button class="tabtile add" id="addtab">+ Add a tab</button></div>
+    ${goneN ? `<p style="margin-top:12px"><button class="btn ghost small" id="showgone">${S.showGone ? "Hide" : "Show"} ${goneN} paid and left</button></p>` : ""}
     ${!tabs.length ? `<div class="empty">No tab matches that.</div>` : ""}`;
   renderPendBadge();
   $("#tabfind").addEventListener("input", e => { S.tabFind = e.target.value; const p = e.target.selectionStart; drawTabs(); const n = $("#tabfind"); n.focus(); try { n.setSelectionRange(p, p); } catch(_){} });
   $$("[data-tab]").forEach(b => b.addEventListener("click", () => { S.cur = b.dataset.tab; S.sel = {}; S.find = ""; drawOrder(); window.scrollTo(0, 0); }));
   $("#addtab").addEventListener("click", addTabDialog);
+  if ($("#showgone")) $("#showgone").onclick = () => { S.showGone = !S.showGone; drawTabs(); };
   $("#resync").addEventListener("click", async () => { try { const s = await call("tabs.sync"); await loadTill(false); toast(s.added || s.updated ? `${s.added} new, ${s.updated} changed` : "Nothing new in the diary"); drawTabs(); } catch(e){ toast(e.message, true); } });
 }
 function addTabDialog(){
@@ -594,9 +613,23 @@ async function viewTabs(){
   v.innerHTML = `<div class="pagehead"><h2>Sales so far</h2><span class="hint">Newest first. Reprint a receipt, or give something back.</span></div>
     ${d.sales.length ? `<div class="card tw"><table class="t"><thead><tr><th>Time</th><th>No.</th><th>Tab</th><th>Paid by</th><th>By</th><th class="r">Total</th><th></th></tr></thead><tbody>
     ${d.sales.map(s => `<tr><td>${esc(fmtT(s.ts))}</td><td>${esc(s.seq)}</td><td>${esc(s.tab_label || "")}${s.is_refund ? ` <span class="tag bad">Refund</span>` : ""}${s.is_part ? ` <span class="tag">Part payment</span>` : ""}${Number(s.tip) > 0 ? ` <span class="tag">Tip ${money(s.tip)}</span>` : ""}</td><td>${s.payment_method === "cash" ? "Cash" : "Card"}</td><td>${esc(s.team_member || "")}</td><td class="r">${money(Number(s.total) + (s.is_refund ? 0 : Number(s.tip) || 0))}</td>
-      <td class="r"><button class="btn ghost small" data-rc="${s.id}">Receipt</button>${!s.is_refund && s.lines.some(l => !l.refunded) ? ` <button class="btn danger small" data-rf="${s.id}">Refund</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No sales yet.</div>`}`;
+      <td class="r"><button class="btn ghost small" data-rc="${s.id}">Receipt</button> <button class="btn ghost small" data-em="${s.id}">${s.emailed_to ? "Email again" : "Email"}</button>${!s.is_refund && s.lines.some(l => !l.refunded) ? ` <button class="btn danger small" data-rf="${s.id}">Refund</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No sales yet.</div>`}`;
   $$("[data-rc]").forEach(b => b.onclick = async () => { try { printReceipt((await call("receipt.get", { sale_id:b.dataset.rc })).receipt); } catch(e){ toast(e.message, true); } });
   $$("[data-rf]").forEach(b => b.onclick = () => refundDialog(S.hist.find(s => s.id === b.dataset.rf)));
+  $$("[data-em]").forEach(b => b.onclick = () => emailDialog(S.hist.find(s => s.id === b.dataset.em)));
+}
+/* email the receipt of an earlier sale: the address is the one on the booking (or where it went last time), and can be changed */
+function emailDialog(s){
+  overlay(`<div class="ovcard"><h3>Email a receipt</h3><p class="muted">${esc(s.tab_label || "")} · ${esc(fmtT(s.ts))} · ${money(Number(s.total) + (s.is_refund ? 0 : Number(s.tip) || 0))}${s.emailed_to ? `<br>Last sent to ${esc(s.emailed_to)}` : ""}</p>
+    <div class="field" style="text-align:left"><label>Send to (from the booking, change it if needed)</label><input id="he_em" type="email" inputmode="email" autocomplete="off" value="${esc(s.emailed_to || s.tab_email || "")}" placeholder="name@example.com"></div>
+    <button class="btn big" id="he_ok">Send the receipt</button><button class="btn ghost big" id="he_x">Cancel</button></div>`);
+  $("#he_x").onclick = closeOv;
+  $("#he_ok").onclick = async () => {
+    const to = $("#he_em").value.trim(); if (!to) { toast("Type an email address first.", true); return; }
+    $("#he_ok").disabled = true;
+    try { const res = await call("receipt.email", { sale_id:s.id, to }); s.emailed_to = res.sent_to; closeOv(); toast(`Receipt emailed to ${res.sent_to}`); viewTabs(); }
+    catch(e){ $("#he_ok").disabled = false; toast(e.message, true); }
+  };
 }
 function refundDialog(s){
   const open = s.lines.filter(l => !l.refunded);
