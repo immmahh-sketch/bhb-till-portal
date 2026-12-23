@@ -194,7 +194,8 @@ const subColour = (g, name) => { const d = S.drinks.find(x => x.group === g && s
 /* =========================================================== lines and tabs */
 const tabById = id => S.tabs.find(t => t.id === id);
 const openLines = t => (t ? t.lines : []).filter(l => !l.sale_id && !l.removed_at);
-const tabBal = t => r2(openLines(t).reduce((s, l) => s + l.qty * l.unit_price, 0));
+const openTotal = t => r2(openLines(t).reduce((s, l) => s + l.qty * l.unit_price, 0));
+const tabBal = t => r2(Math.max(0, openTotal(t) - (Number(t.credit) || 0)));      // what is still owed: the drinks on the tab less any part payments
 function groupedLines(t){      // identical open lines shown once with a quantity
   const m = new Map();
   for (const l of openLines(t)) { const k = [l.product_id || l.name, l.variant || "", l.unit_price, l.category].join("|"); const g = m.get(k) || { key:k, name:l.name, variant:l.variant, category:l.category, unit_price:l.unit_price, ids:[], qty:0 }; g.ids.push(l.id); g.qty += l.qty; m.set(k, g); }
@@ -295,7 +296,8 @@ function drawOrder(){
 }
 function drawOrderBox(){
   const t = tabById(S.cur), box = $("#orderbox"); if (!t || !box) return;
-  const gl = groupedLines(t), total = tabBal(t);
+  const gl = groupedLines(t), total = openTotal(t), credit = Number(t.credit) || 0;
+  const dueOf = () => r2(selTotal() - Math.min(credit, selTotal()));      // what is asked for now: the ticked drinks less any part payments
   // every open line is ticked for payment unless the person has un-ticked it
   const selIds = () => gl.flatMap(g => (S.sel[g.key] === false ? [] : g.ids));
   const selTotal = () => r2(gl.reduce((s, g) => s + (S.sel[g.key] === false ? 0 : g.qty * g.unit_price), 0));
@@ -308,8 +310,9 @@ function drawOrderBox(){
     <div class="muted" style="font-size:12px;margin-top:8px">${gl.length ? "Un-tick anything that is not being paid for now (to split the bill)." : ""}</div>
     <div class="totalv" id="otot">${money(selTotal())}</div>
     ${gl.length && selTotal() !== total ? `<div class="muted" style="margin:-6px 0 8px">of ${money(total)} on the tab</div>` : ""}
+    ${credit > 0 ? `<div class="muted" style="margin:-6px 0 8px">Part payments already taken: ${money(credit)}</div>` : ""}
     ${gl.length ? `<button class="btn ghost big" id="bill" style="margin-bottom:8px">Print bill</button>` : ""}
-    <button class="btn big" id="pay" ${selIds().length ? "" : "disabled"}>Pay ${selIds().length ? money(selTotal()) : ""}</button>
+    <button class="btn big" id="pay" ${selIds().length ? "" : "disabled"}>Pay ${selIds().length ? money(dueOf()) : ""}</button>
     ${!gl.length && t.source === "manual" ? `<button class="btn ghost big" id="hidetab" style="margin-top:8px">Remove this tab</button>` : ""}`;
   $$("[data-k]", box).forEach(c => c.addEventListener("change", () => { S.sel[c.dataset.k] = c.checked; drawOrderBox(); }));
   $$("[data-minus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.minus); if (g) removeLine(g.ids[g.ids.length - 1]); }));
@@ -320,9 +323,9 @@ function drawOrderBox(){
   const pb = $("#pb_pay"), pv = $("#pb_view");
   if (pb && pv) {
     const n = gl.reduce((x, g) => x + g.qty, 0);
-    pv.innerHTML = `<b>${money(selTotal())}</b><span>Table ${esc(t.table_name)} · ${n} item${n === 1 ? "" : "s"}${selTotal() !== total ? " ticked" : ""} · tap to see the tab</span>`;
+    pv.innerHTML = `<b>${money(dueOf())}</b><span>Table ${esc(t.table_name)} · ${n} item${n === 1 ? "" : "s"}${selTotal() !== total ? " ticked" : ""} · tap to see the tab</span>`;
     pv.onclick = () => box.scrollIntoView({ behavior:"smooth", block:"start" });
-    pb.disabled = !selIds().length; pb.textContent = selIds().length ? "Pay " + money(selTotal()) : "Pay";
+    pb.disabled = !selIds().length; pb.textContent = selIds().length ? "Pay " + money(dueOf()) : "Pay";
     pb.onclick = () => payDialog(t, selIds(), selTotal());
     document.body.classList.add("hasbar");
   }
@@ -365,13 +368,39 @@ function overlay(html){ let o = $("#ov"); if (!o) { o = document.createElement("
 function closeOv(){ const o = $("#ov"); if (o) o.remove(); }
 function whoField(){ return `<div class="field" style="text-align:left"><label>Who is on the till?</label><input id="p_who" value="${esc(S.who)}" autocomplete="off" placeholder="Your name"></div>`; }
 function needWho(){ const w = ($("#p_who") || {}).value.trim(); if (!w) { toast("Type who is on the till first.", true); return null; } S.who = w; try { localStorage.setItem("gr_who", w); } catch(e){} return w; }
-function payDialog(t, ids, total){
-  overlay(`<div class="ovcard"><h3>${esc(`Table ${t.table_name} · ${t.name}`)}</h3><div class="amt">${money(total)}</div>
+function payInfo(t, goods){ const credit = Number(t.credit) || 0, applied = r2(Math.min(credit, goods)); return { credit, applied, due: r2(goods - applied), bal: tabBal(t) }; }
+const payNote = p => p.part ? "Part payment." : p.tip > 0 ? `Includes a tip of ${money(p.tip)}.` : "";
+function payDialog(t, ids, goods){
+  const { applied, due, bal } = payInfo(t, goods);
+  overlay(`<div class="ovcard"><h3>${esc(`Table ${t.table_name} · ${t.name}`)}</h3><div class="amt">${money(due)}</div>
+    ${applied > 0 ? `<p class="muted" style="margin:-4px 0 8px">${money(goods)} of drinks, less ${money(applied)} already paid</p>` : ""}
+    ${due > 0 ? `<div class="field" style="text-align:left"><label>Amount being paid (£)</label><input id="p_amt" inputmode="decimal" autocomplete="off" value="${due.toFixed(2)}"></div>
+      <div class="quick"><button class="btn ghost small" id="p_half">Half</button><button class="btn ghost small" id="p_full">All ${money(due)}</button></div>
+      <div id="p_note" class="muted" style="font-size:15px;min-height:24px"></div>` : `<p>This is already covered by part payments.</p>`}
     ${whoField()}
-    <button class="btn big" id="p_card">Card</button><button class="btn big" id="p_cash">Cash</button><button class="btn ghost big" id="p_x">Back</button></div>`);
+    ${due > 0 ? `<button class="btn big" id="p_card">Card</button><button class="btn big" id="p_cash">Cash</button>` : `<button class="btn big" id="p_close">Close off these drinks</button>`}
+    <button class="btn ghost big" id="p_x">Back</button></div>`);
   $("#p_x").onclick = closeOv;
-  $("#p_card").onclick = () => { if (needWho()) cardScreen(t, ids, total); };
-  $("#p_cash").onclick = () => { if (needWho()) cashScreen(t, ids, total); };
+  if (due <= 0) { $("#p_close").onclick = () => { if (needWho()) recordSale(t, ids, goods, "cash", 0, { amount:0, part:false, tip:0, due:0, goods }); }; return; }
+  const plan = () => {      // less than due is a part payment, more than due is the due plus a tip
+    const a = r2(parseFloat(($("#p_amt").value || "").replace(/[£,\s]/g, "")));
+    if (isNaN(a) || a <= 0) return null;
+    const part = a < due - 0.004;
+    return { amount:a, part, tip:part ? 0 : r2(Math.max(0, a - due)), due, goods };
+  };
+  const go = fn => {
+    if (!needWho()) return;
+    const p = plan(); if (!p) { toast("Enter the amount being paid.", true); return; }
+    if (p.tip > Math.max(20, due) && !confirm(`That is a tip of ${money(p.tip)}. Is that right?`)) return;
+    fn(p);
+  };
+  const upd = () => { const p = plan(); $("#p_note").innerHTML = !p ? "" : p.part ? `Part payment: <b>${money(r2(bal - p.amount))}</b> will be left to pay on the tab.` : p.tip > 0 ? `Includes a tip of <b>${money(p.tip)}</b>.` : ""; };
+  $("#p_amt").addEventListener("input", upd);
+  $("#p_half").onclick = () => { $("#p_amt").value = r2(due / 2).toFixed(2); upd(); };
+  $("#p_full").onclick = () => { $("#p_amt").value = due.toFixed(2); upd(); };
+  $("#p_card").onclick = () => go(p => cardScreen(t, ids, goods, p));
+  $("#p_cash").onclick = () => go(p => cashScreen(t, ids, goods, p));
+  upd();
 }
 /* card on the Solo reader: the till sends the amount, the guest pays on the reader, and the server records the sale once SumUp says it is paid */
 let READER = null, WATCH = 0;
@@ -385,15 +414,16 @@ async function findReader(){
   try { localStorage.setItem("gr_reader_id", READER.id); } catch(e){}
   return READER;
 }
-function cardScreen(t, ids, total){
-  overlay(`<div class="ovcard"><h3>Card payment</h3><div class="amt">${money(total)}</div>
+function cardScreen(t, ids, goods, pay){
+  overlay(`<div class="ovcard"><h3>Card payment</h3><div class="amt">${money(pay.amount)}</div>
+    ${payNote(pay) ? `<p class="muted" style="margin:-4px 0 8px">${payNote(pay)}</p>` : ""}
     <div id="c_rd" class="muted" style="min-height:24px;font-size:15px">Finding the card reader…</div>
-    <button class="btn big" id="c_send" disabled>Send ${money(total)} to the reader</button>
+    <button class="btn big" id="c_send" disabled>Send ${money(pay.amount)} to the reader</button>
     <p class="muted" style="font-size:13px">Or take it on the reader by hand: type <b>George Ridley</b> as the description so the cash up can find it, then tap below once it has gone through.</p>
     <button class="btn ghost big" id="c_ok">Card payment taken by hand</button><button class="btn ghost big" id="c_x">Back</button></div>`);
-  $("#c_x").onclick = () => payDialog(t, ids, total);
-  $("#c_ok").onclick = () => recordSale(t, ids, total, "card", null);
-  $("#c_send").onclick = () => sendToReader(t, ids, total);
+  $("#c_x").onclick = () => payDialog(t, ids, goods);
+  $("#c_ok").onclick = () => recordSale(t, ids, goods, "card", null, pay);
+  $("#c_send").onclick = () => sendToReader(t, ids, goods, pay);
   findReader().then(rd => {
     if (!$("#c_rd")) return;
     if (!rd) { $("#c_rd").textContent = "No card reader is ready. Check the Solo is switched on and connected, then try again."; return; }
@@ -401,20 +431,20 @@ function cardScreen(t, ids, total){
     $("#c_send").disabled = false;
   }).catch(e => { if ($("#c_rd")) { $("#c_rd").textContent = e.message; $("#c_rd").style.color = "var(--alert)"; } });
 }
-async function sendToReader(t, ids, total){
+async function sendToReader(t, ids, goods, pay){
   if (!READER) { toast("No card reader is ready.", true); return; }
   const id = newId(), reader = READER, token = ++WATCH;
-  overlay(`<div class="ovcard"><h3>Card payment</h3><div class="amt">${money(total)}</div>
+  overlay(`<div class="ovcard"><h3>Card payment</h3><div class="amt">${money(pay.amount)}</div>
     <p id="r_msg">Sending to the reader…</p>
     <button class="btn ghost big" id="r_cancel" disabled>Cancel on the reader</button></div>`);
   let attempt = 0;
   for (;;) {
-    try { await call("reader.charge", { id, tab_id:t.id, line_ids:ids, reader_id:reader.id, team_member:S.who }); break; }
+    try { await call("reader.charge", { id, tab_id:t.id, line_ids:pay.part ? [] : ids, amount:pay.amount, part:pay.part, reader_id:reader.id, team_member:S.who }); break; }
     catch(e) {
       attempt++;
       if (e instanceof NetErr && attempt < 4) { await new Promise(r => setTimeout(r, 2000)); continue; }
       toast(e instanceof NetErr ? "No connection to the till server. Check the reader before trying again." : e.message, true);
-      if (/already|reload/i.test(e.message)) { closeOv(); await loadTill(false); drawOrder(); } else cardScreen(t, ids, total);
+      if (/already|reload/i.test(e.message)) { closeOv(); await loadTill(false); drawOrder(); } else cardScreen(t, ids, goods, pay);
       return;
     }
   }
@@ -427,9 +457,9 @@ async function sendToReader(t, ids, total){
       catch(e){ toast(e.message, true); if ($("#r_cancel")) $("#r_cancel").disabled = false; }
     };
   }
-  watchReader(id, t, ids, total, token);
+  watchReader(id, t, ids, goods, token, pay);
 }
-async function watchReader(id, t, ids, total, token){
+async function watchReader(id, t, ids, goods, token, pay){
   for (;;) {
     await new Promise(r => setTimeout(r, 2000));
     if (token !== WATCH) return;
@@ -438,59 +468,74 @@ async function watchReader(id, t, ids, total, token){
     catch(e){ if (!(e instanceof NetErr)) toast(e.message, true); continue; }
     if (token !== WATCH) return;
     if (res.status === "successful") {
-      const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = id; });
-      doneScreen({ total, method:"card", change:null, receipt:res.receipt, tab:t }); return;
+      if (!pay.part) { const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = id; }); }
+      if (res.tab_credit != null) t.credit = res.tab_credit;
+      doneScreen({ total:res.receipt ? res.receipt.paid : pay.amount, tip:res.receipt ? res.receipt.tip : pay.tip, part:pay.part, method:"card", change:null, receipt:res.receipt, tab:t }); return;
     }
     if (res.status === "failed" || res.status === "cancelled" || res.status === "amount_mismatch") {
       const why = res.status === "amount_mismatch" ? "The amount SumUp has does not match the till, so nothing has been recorded. Check the reader's history with GM before taking anything else."
         : res.status === "cancelled" ? "The payment was cancelled on the reader. Nothing has been taken."
         : `The payment did not go through${res.failure_reason ? ` (${esc(res.failure_reason)})` : ""}. Nothing has been taken.`;
       overlay(`<div class="ovcard"><h3>Not paid</h3><p>${why}</p><button class="btn big" id="r_again">Try again</button><button class="btn ghost big" id="r_back">Back to the tab</button></div>`);
-      $("#r_again").onclick = () => cardScreen(t, ids, total);
-      $("#r_back").onclick = () => payDialog(t, ids, total);
+      $("#r_again").onclick = () => cardScreen(t, ids, goods, pay);
+      $("#r_back").onclick = () => payDialog(t, ids, goods);
       return;
     }
   }
 }
-function cashScreen(t, ids, total){
-  const buttons = [["Exact", total], ["£5", 5], ["£10", 10], ["£20", 20], ["£50", 50]];
-  overlay(`<div class="ovcard"><h3>Cash payment</h3><div class="amt">${money(total)}</div>
+function cashScreen(t, ids, goods, pay){
+  const amount = pay.amount, buttons = [["Exact", amount], ["£5", 5], ["£10", 10], ["£20", 20], ["£50", 50]];
+  let keep = false;      // the guest says keep the change: it becomes the tip
+  overlay(`<div class="ovcard"><h3>Cash payment</h3><div class="amt">${money(amount)}</div>
+    ${payNote(pay) ? `<p class="muted" style="margin:-4px 0 8px">${payNote(pay)}</p>` : ""}
     <div class="field" style="text-align:left"><label>Cash received (£)</label><input id="k_in" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
     <div class="quick">${buttons.map((b, i) => `<button class="btn ghost small" data-q="${i}">${b[0]}</button>`).join("")}</div>
     <div id="k_chg" class="muted" style="font-size:18px;min-height:30px"></div>
+    <button class="btn ghost small" id="k_keep" style="display:none;margin-bottom:8px"></button>
     <button class="btn big" id="k_ok" disabled>Cash payment taken</button><button class="btn ghost big" id="k_x">Back</button></div>`);
-  const upd = () => { const g = r2(parseFloat(($("#k_in").value || "").replace(/[£,\s]/g, ""))); const ok = g >= total; $("#k_ok").disabled = !ok; $("#k_chg").innerHTML = isNaN(g) || !$("#k_in").value ? "" : ok ? `<b style="color:var(--sage);font-size:26px">Change ${money(r2(g - total))}</b>` : `<span style="color:var(--alert)">Short by ${money(r2(total - g))}</span>`; };
+  const given = () => r2(parseFloat(($("#k_in").value || "").replace(/[£,\s]/g, "")));
+  const upd = () => {
+    const g = given(), empty = isNaN(g) || !$("#k_in").value, ok = !empty && g >= amount - 0.004, change = ok ? r2(g - amount) : 0;
+    const canKeep = ok && change > 0.004 && !pay.part; if (!canKeep) keep = false;
+    $("#k_ok").disabled = !ok;
+    const kb = $("#k_keep"); kb.style.display = canKeep ? "" : "none"; kb.textContent = keep ? "Keeping the change as a tip (tap to give change instead)" : "Keep the change as a tip";
+    $("#k_chg").innerHTML = empty ? "" : ok ? (keep ? `<b style="color:var(--sage);font-size:26px">Tip ${money(change)}</b> <span style="font-size:14px">no change to give</span>` : `<b style="color:var(--sage);font-size:26px">Change ${money(change)}</b>`) : `<span style="color:var(--alert)">Short by ${money(r2(amount - g))}</span>`;
+  };
   $("#k_in").addEventListener("input", upd);
+  $("#k_keep").onclick = () => { keep = !keep; upd(); };
   $$("[data-q]").forEach(b => b.onclick = () => { $("#k_in").value = String(buttons[+b.dataset.q][1]); upd(); });
-  $("#k_x").onclick = () => payDialog(t, ids, total);
-  $("#k_ok").onclick = () => recordSale(t, ids, total, "cash", r2(parseFloat($("#k_in").value.replace(/[£,\s]/g, ""))));
+  $("#k_x").onclick = () => payDialog(t, ids, goods);
+  $("#k_ok").onclick = () => recordSale(t, ids, goods, "cash", given(), pay, keep);
   setTimeout(() => $("#k_in").focus(), 50);
 }
-async function recordSale(t, ids, total, method, cashGiven){
-  const body = { id:newId(), tab_id:t.id, line_ids:ids, payment_method:method, cash_given:cashGiven, team_member:S.who };
+async function recordSale(t, ids, goods, method, cashGiven, pay, keep){
+  pay = pay || { amount:payInfo(t, goods).due, part:false, tip:0, due:payInfo(t, goods).due, goods };
+  const body = { id:newId(), tab_id:t.id, line_ids:pay.part ? [] : ids, payment_method:method, cash_given:cashGiven, amount:pay.amount, part:pay.part, keep_change:!!keep, team_member:S.who };
   const btns = $$("#ov button"); btns.forEach(b => b.disabled = true);
   let res;
   try { res = await call("sale.record", body); }
   catch(e){
     if (e instanceof NetErr) {          // keep it and send it when the connection returns; the lines are marked as paid on this device meanwhile
       setPending(pending().concat([{ action:"sale.record", body }]));
-      const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = body.id; });
-      doneScreen({ total, method, cash_given:cashGiven, change:method === "cash" ? r2(cashGiven - total) : null, offline:true, tab:t }); return;
+      if (pay.part) t.credit = r2((Number(t.credit) || 0) + pay.amount);
+      else { const used = payInfo(t, goods).applied; const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = body.id; }); t.credit = r2(Math.max(0, (Number(t.credit) || 0) - used)); }
+      doneScreen({ total:pay.amount, tip:pay.tip, part:pay.part, method, cash_given:cashGiven, change:method === "cash" ? r2(cashGiven - pay.amount) : null, offline:true, tab:t }); return;
     }
     toast(e.message, true); btns.forEach(b => b.disabled = false); if (/already|reload/i.test(e.message)) { closeOv(); await loadTill(false); drawOrder(); } return;
   }
-  const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = body.id; });
-  doneScreen({ total, method, cash_given:cashGiven, change:res.receipt ? res.receipt.change : null, receipt:res.receipt, tab:t });
+  if (!pay.part) { const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = body.id; }); }
+  if (res.tab_credit != null) t.credit = res.tab_credit;
+  doneScreen({ total:res.receipt ? res.receipt.paid : pay.amount, tip:res.tip || 0, part:pay.part, method, cash_given:cashGiven, change:res.receipt ? res.receipt.change : null, receipt:res.receipt, tab:t });
 }
 function doneScreen(d){
   overlay(`<div class="ovcard"><h3>Thank you</h3><div class="amt">${money(d.total)}</div>
-    <p>${d.method === "cash" ? `Cash taken. ${d.change != null ? `<b>Change ${money(d.change)}</b>` : ""}` : "Card payment recorded."}</p>
+    <p>${d.part ? `Part payment taken. <b>${money(tabBal(d.tab))}</b> is left to pay on this tab.` : d.method === "cash" ? `Cash taken. ${d.change != null && d.change > 0 ? `<b>Change ${money(d.change)}</b>` : ""}` : "Card payment recorded."}${d.tip > 0 ? ` Includes a tip of <b>${money(d.tip)}</b>.` : ""}</p>
     ${d.offline ? `<div class="note">The connection dropped. This payment is kept on this device and will be sent as soon as it is back.</div>` : ""}
     ${d.receipt ? `<div id="d_prompt"><p style="margin-top:14px"><b>Print a receipt?</b></p><button class="btn ghost big" id="d_rc">Yes, print it</button><button class="btn ghost big" id="d_no">No thanks</button></div>` : ""}
     ${d.receipt && d.receipt.sale_id ? `<div id="d_mail"><p style="margin-top:14px"><b>Email a receipt?</b></p>
       <div class="field" style="text-align:left"><label>Send to (from the booking, change it if needed)</label><input id="d_em" type="email" inputmode="email" autocomplete="off" value="${esc((d.tab && d.tab.email) || "")}" placeholder="name@example.com"></div>
       <button class="btn ghost big" id="d_send">Email the receipt</button></div>` : ""}
-    <button class="btn big" id="d_ok">Next tab</button></div>`);
+    <button class="btn big" id="d_ok">${d.part ? "Back to the tab" : "Next tab"}</button></div>`);
   if (d.receipt) {
     $("#d_rc").onclick = () => { printReceipt(d.receipt); $("#d_prompt").remove(); };
     $("#d_no").onclick = () => $("#d_prompt").remove();
@@ -501,15 +546,17 @@ function doneScreen(d){
     try { const res = await call("receipt.email", { sale_id:d.receipt.sale_id, to }); $("#d_mail").innerHTML = `<p style="margin-top:14px">Receipt emailed to <b>${esc(res.sent_to)}</b>.</p>`; }
     catch(e){ toast(e.message, true); btn.disabled = false; btn.textContent = "Email the receipt"; }
   };
-  $("#d_ok").onclick = () => { closeOv(); S.cur = null; S.sel = {}; drawTabs(); };
+  $("#d_ok").onclick = () => { closeOv(); if (d.part) { S.sel = {}; drawOrder(); } else { S.cur = null; S.sel = {}; drawTabs(); } };
 }
 function receiptHtml(r){
-  const vat = r2(Math.abs(r.total) - Math.abs(r.total) / 1.2);
+  const total = Math.abs(r.total), goods = Number(r.goods_total != null ? r.goods_total : total), vat = r2(goods - goods / 1.2), tip = Number(r.tip) || 0, credit = Number(r.credit_applied) || 0, how = r.payment_method === "cash" ? "Cash" : "Card";
+  const sums = r.is_part ? `<div class="row big"><span>Part payment on account</span><span>${money(total)}</span></div><div class="row"><span>${how}</span><span>${money(total)}</span></div>`
+    : (!r.is_refund && (credit > 0 || tip > 0)) ? `<div class="row"><span>Bill total</span><span>${money(goods)}</span></div>${credit > 0 ? `<div class="row"><span>Part payments already made</span><span>-${money(credit)}</span></div>` : ""}<div class="row"><span>Paid now</span><span>${money(total)}</span></div>${tip > 0 ? `<div class="row"><span>Tip</span><span>${money(tip)}</span></div>` : ""}<div class="row big"><span>Total paid</span><span>${money(total + tip)}</span></div><div class="row"><span>Bill includes VAT at 20%</span><span>${money(vat)}</span></div><div class="row"><span>${how}</span><span>${money(total + tip)}</span></div>`
+    : `<div class="row big"><span>Total</span><span>${money(r.total)}</span></div><div class="row"><span>Includes VAT at 20%</span><span>${money(vat)}</span></div><div class="row"><span>${how}</span><span>${money(r.total)}</span></div>`;
   return `<div class="rc"><h2>${esc(r.business_name)}</h2>${(r.address_lines || []).map(a => `<div>${esc(a)}</div>`).join("")}${r.vat_no ? `<div>VAT no. ${esc(r.vat_no)}</div>` : ""}
     <hr><div>${esc(fmtDT(r.ts))} · No. ${esc(r.receipt_no ?? "")}</div><div>${esc(r.tab_label || "")}</div><div>Served by ${esc(r.team_member || "")}</div>${r.is_refund ? `<div><b>REFUND</b></div>` : ""}<hr>
     ${r.lines.map(l => `<div class="row"><span>${l.qty} × ${esc(l.name)}</span><span>${money((r.is_refund ? -1 : 1) * l.line_total)}</span></div>`).join("")}<hr>
-    <div class="row big"><span>Total</span><span>${money(r.total)}</span></div><div class="row"><span>Includes VAT at 20%</span><span>${money(vat)}</span></div>
-    <div class="row"><span>${r.payment_method === "cash" ? "Cash" : "Card"}</span><span>${money(r.total)}</span></div>
+    ${sums}
     ${r.payment_method === "cash" && r.cash_given != null ? `<div class="row"><span>Cash given</span><span>${money(r.cash_given)}</span></div><div class="row"><span>Change</span><span>${money(r.change)}</span></div>` : ""}
     <hr><div>${esc(r.footer || "")}</div></div>`;
 }
@@ -522,10 +569,11 @@ const printReceipt = r => printWin("Receipt", receiptHtml(r));
 async function billFor(t){
   let st = S.settings; if (!st) { try { st = (await call("settings.get")).settings; } catch(e){ st = null; } }
   st = st || { business_name:"Black Horse Beamish", address_lines:"George Ridley Room\nRed Row Estate, Beamish, Co. Durham DH9 0RW", vat_no:"GB113205865", footer:"Thank you, and a very Merry Christmas." };
-  const gl = groupedLines(t), total = tabBal(t);
+  const gl = groupedLines(t), gross = openTotal(t), credit = Number(t.credit) || 0, total = tabBal(t);
   return `<div class="rc"><h2>${esc(st.business_name)}</h2>${String(st.address_lines || "").split("\n").map(a => a.trim()).filter(Boolean).map(a => `<div>${esc(a)}</div>`).join("")}
     <hr><div><b>BILL, not a receipt</b></div><div>Table ${esc(t.table_name)} · ${esc(t.name)}</div><div>${esc(fmtDT(new Date().toISOString()))}</div><hr>
     ${gl.map(g => `<div class="row"><span>${g.qty} × ${esc(g.name)}${g.variant ? ` (${esc(g.variant)})` : ""}</span><span>${money(g.qty * g.unit_price)}</span></div>`).join("") || `<div>Nothing on this tab yet.</div>`}<hr>
+    ${credit > 0 ? `<div class="row"><span>Total</span><span>${money(gross)}</span></div><div class="row"><span>Part payments taken</span><span>-${money(credit)}</span></div>` : ""}
     <div class="row big"><span>To pay</span><span>${money(total)}</span></div><hr><div>${esc(st.footer || "")}</div></div>`;
 }
 async function printBill(t){ printWin("Bill", await billFor(t)); }
@@ -545,7 +593,7 @@ async function viewTabs(){
   S.hist = d.sales;
   v.innerHTML = `<div class="pagehead"><h2>Sales so far</h2><span class="hint">Newest first. Reprint a receipt, or give something back.</span></div>
     ${d.sales.length ? `<div class="card tw"><table class="t"><thead><tr><th>Time</th><th>No.</th><th>Tab</th><th>Paid by</th><th>By</th><th class="r">Total</th><th></th></tr></thead><tbody>
-    ${d.sales.map(s => `<tr><td>${esc(fmtT(s.ts))}</td><td>${esc(s.seq)}</td><td>${esc(s.tab_label || "")}${s.is_refund ? ` <span class="tag bad">Refund</span>` : ""}</td><td>${s.payment_method === "cash" ? "Cash" : "Card"}</td><td>${esc(s.team_member || "")}</td><td class="r">${money(s.total)}</td>
+    ${d.sales.map(s => `<tr><td>${esc(fmtT(s.ts))}</td><td>${esc(s.seq)}</td><td>${esc(s.tab_label || "")}${s.is_refund ? ` <span class="tag bad">Refund</span>` : ""}${s.is_part ? ` <span class="tag">Part payment</span>` : ""}${Number(s.tip) > 0 ? ` <span class="tag">Tip ${money(s.tip)}</span>` : ""}</td><td>${s.payment_method === "cash" ? "Cash" : "Card"}</td><td>${esc(s.team_member || "")}</td><td class="r">${money(Number(s.total) + (s.is_refund ? 0 : Number(s.tip) || 0))}</td>
       <td class="r"><button class="btn ghost small" data-rc="${s.id}">Receipt</button>${!s.is_refund && s.lines.some(l => !l.refunded) ? ` <button class="btn danger small" data-rf="${s.id}">Refund</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No sales yet.</div>`}`;
   $$("[data-rc]").forEach(b => b.onclick = async () => { try { printReceipt((await call("receipt.get", { sale_id:b.dataset.rc })).receipt); } catch(e){ toast(e.message, true); } });
   $$("[data-rf]").forEach(b => b.onclick = () => refundDialog(S.hist.find(s => s.id === b.dataset.rf)));
@@ -577,7 +625,8 @@ async function viewReports(){
   S.rep = d; S.settings = st.settings;
   const sm = d.summary, m = sm.by_method, sx = d.sumup;
   v.innerHTML = `<div class="pagehead"><h2>Reports</h2><span class="hint">${d.from ? "Since the last Z read at " + esc(fmtDT(d.from)) : "Since the till opened"}</span><span class="spacer"></span><button class="btn ghost small" id="xr">X read</button> <button class="btn danger small" id="zr">Z read (close the period)</button></div>
-    <div class="kpis"><div class="kpi"><div class="l">Takings</div><div class="v">${money(sm.net)}</div><div class="s">${sm.sales_count} sales${sm.refund_count ? ` · ${money(sm.refunds)} refunded` : ""}</div></div>
+    <div class="kpis"><div class="kpi"><div class="l">Takings</div><div class="v">${money(sm.net)}</div><div class="s">${sm.sales_count} sales${sm.part_count ? ` · ${sm.part_count} part payments` : ""}${sm.refund_count ? ` · ${money(sm.refunds)} refunded` : ""}</div></div>
+      <div class="kpi"><div class="l">Tips</div><div class="v">${money(sm.tips || 0)}</div><div class="s">already in card and cash</div></div>
       <div class="kpi"><div class="l">Card</div><div class="v">${money(m.card.net)}</div><div class="s">${m.card.count} payments</div></div>
       <div class="kpi"><div class="l">Cash in the till</div><div class="v">${money(m.cash.net)}</div><div class="s">${m.cash.count} payments${m.cash.refunds ? ` · ${money(m.cash.refunds)} given back` : ""}</div></div>
       <div class="kpi"><div class="l">Still on open tabs</div><div class="v">${money(d.open_tabs.reduce((a, t) => a + t.unpaid, 0))}</div><div class="s">${d.open_tabs.length} tabs</div></div></div>
@@ -605,8 +654,8 @@ async function doRead(action){
   try {
     const s = (await call(action)).summary, m = s.by_method;
     const html = `<h2>${s.kind}-read · George Ridley</h2><div>${esc(fmtDT(s.at))}${s.from ? " (since " + esc(fmtDT(s.from)) + ")" : ""}</div><hr>
-      <div class="row"><span>Sales (${s.sales_count})</span><span>${money(s.gross)}</span></div><div class="row"><span>Refunds (${s.refund_count})</span><span>-${money(s.refunds)}</span></div><div class="row big"><span>Net takings</span><span>${money(s.net)}</span></div><hr>
-      <div class="row"><span>Card net</span><span>${money(m.card.net)}</span></div><div class="row"><span>Cash net</span><span>${money(m.cash.net)}</span></div><hr>
+      <div class="row"><span>Sales (${s.sales_count})</span><span>${money(s.gross)}</span></div><div class="row"><span>Refunds (${s.refund_count})</span><span>-${money(s.refunds)}</span></div><div class="row big"><span>Net takings</span><span>${money(s.net)}</span></div><div class="row"><span>Tips</span><span>${money(s.tips || 0)}</span></div><div class="row"><span>Banked (takings + tips)</span><span>${money(s.banked != null ? s.banked : s.net)}</span></div><hr>
+      <div class="row"><span>Card (with tips)</span><span>${money(m.card.net)}</span></div><div class="row"><span>Cash (with tips)</span><span>${money(m.cash.net)}</span></div><hr>
       ${s.by_category.map(c => `<div class="row"><span>${c.qty} × ${esc(c.name)}</span><span>${money(c.value)}</span></div>`).join("")}<hr>
       ${s.team.map(t => `<div class="row"><span>${esc(t.name)} (${t.sales})</span><span>${money(t.takings)}</span></div>`).join("")}<hr>
       <div class="row"><span>Unpaid on open tabs (${s.unpaid_lines} items)</span><span>${money(s.unpaid_on_tabs)}</span></div>`;
