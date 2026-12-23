@@ -10,7 +10,7 @@
 
   var NAME_FONTS = ["Raleway", "Orpheus Pro","Cormorant Garamond", "Georgia", "Arial"];
   var DEFAULTS = {
-    sheet: { cols: 2, rows: 4, labelW: 100.6, labelH: 67.7, firstX: 3.9, firstY: 13.1, pitchX: 101.6, pitchY: 67.7 },   // 8 per A4 page, measured from a photo of the blank sheet (die-cut lines)
+    sheet: { cols: 2, rows: 4, labelW: 100.6, labelH: 74, firstX: 3.9, firstY: 0, pitchX: 101.6, pitchY: 74 },   // 8 per A4 page; labelH/pitchY/firstY corrected 23 Dec 2026 from a ruler measurement of the real sheet (74mm tall, no gap above label 1 - not the earlier photo-eyeballed 67.7mm/13.1mm)
     adjust: { offsetX: 0, offsetY: 0, scale: 100 },
     printer: { name: "Office Printer", copies: 1 },
     design: {
