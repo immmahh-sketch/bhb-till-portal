@@ -128,6 +128,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 #planPaper table.host td.nm b{font-size:11.5pt}
 #planPaper table.host td.ar2{font-size:9.5pt;font-weight:700;letter-spacing:.03em;color:#5E4E33;white-space:nowrap}
 #planPaper table.host td.gs b{font-size:12pt}
+#planPaper table.host td.dr b{font-size:11.5pt;color:#8A1C2B}
 #planPaper table.host td.gs span{display:block;font-size:8pt;color:#6B5B5B}
 #planPaper table.host td.chk{text-align:center}
 #planPaper .tag{display:inline-block;font-size:6.5pt;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border-radius:2px;padding:0 3px;margin-left:4px;vertical-align:1px;background:#F4EFD3;color:#6B5B20}
@@ -1801,12 +1802,13 @@ function hostArrivalsPrint(d, side){
   const rows = d.placed.filter(g => g.side === side).slice().sort((a, b) => dgMin(a.time) - dgMin(b.time) || a.names.localeCompare(b.names));
   const tot = rows.reduce((t, g) => t + g.size, 0);
   const hdr = `<div class="ph"><img src="../app/logo-dark.png" alt=""><div class="tt"><h1>${esc(side === "marquee" ? "Marquee: who's here" : "Restaurant: who's here")}</h1><div class="sub">${esc(side === "marquee" ? fmtDay : "Restaurant, Orangery and George Ridley Room \u00b7 " + fmtDay)}</div></div><div class="tot"><b>${tot} covers</b>${rows.length} booking${rows.length === 1 ? "" : "s"} \u00b7 printed ${esc(now)}</div></div>`;
-  const areaTh = side === "restaurant" ? `<th style="width:26mm">Area</th>` : "";
+  const areaTh = side === "restaurant" ? `<th style="width:24mm">Area</th>` : "";
   const trs = rows.map(g => {
     const area = side === "restaurant" ? (areaOf[parts(g.table)[0]] || "") : "";
-    return `<tr><td class="tm">${esc(g.time)}</td><td class="tb"><b>${esc(g.table || "?")}</b></td><td class="nm"><b>${esc(g.names)}</b></td>${side === "restaurant" ? `<td class="ar2">${esc(area)}</td>` : ""}<td class="gs"><b>${g.size}</b><span>${esc(gmix(g.adults, g.children, g.under3_seats || g.infants))}</span></td><td class="chk"><span class="box"></span></td><td class="chk"><span class="box"></span></td></tr>`;
+    const drinks = Number(g.drinks) || 0;
+    return `<tr><td class="tm">${esc(g.time)}</td><td class="nm"><b>${esc(g.names)}</b></td><td class="tb"><b>${esc(g.table || "?")}</b></td>${side === "restaurant" ? `<td class="ar2">${esc(area)}</td>` : ""}<td class="gs"><b>${g.size}</b><span>${esc(gmix(g.adults, g.children, g.under3_seats || g.infants))}</span></td><td class="dr">${drinks > 0 ? "<b>\u00a3" + drinks.toFixed(2) + "</b>" : ""}</td><td class="chk"><span class="box"></span></td><td class="chk"><span class="box"></span></td></tr>`;
   }).join("");
-  const html = `<section class="pg">${hdr}<table class="host"><thead><tr><th style="width:16mm">Time</th><th style="width:18mm">Table</th><th>Name</th>${areaTh}<th style="width:28mm">Covers</th><th style="width:26mm" class="chk">Part arrived</th><th style="width:30mm" class="chk">Fully arrived and seated</th></tr></thead><tbody>${trs}</tbody></table></section>`;
+  const html = `<section class="pg">${hdr}<table class="host"><thead><tr><th style="width:16mm">Time</th><th>Name</th><th style="width:16mm">Table</th>${areaTh}<th style="width:26mm">Covers</th><th style="width:22mm">Drinks pre-order</th><th style="width:26mm" class="chk">Part arrived</th><th style="width:30mm" class="chk">Fully arrived and seated</th></tr></thead><tbody>${trs}</tbody></table></section>`;
   const old = $("#planOv"); if (old) old.remove();
   const ov = document.createElement("div"); ov.id = "planOv";
   ov.innerHTML = `<div class="planbar"><button type="button" class="btn" id="planGo">Print</button><button type="button" class="btn ghost" id="planX">Close</button><span class="small muted">A4 landscape, 1 page or more. If the print window asks, choose A4 and Landscape, and tick &ldquo;Background graphics&rdquo; for the colours.</span></div><div id="planPaper">${html}</div>`;
