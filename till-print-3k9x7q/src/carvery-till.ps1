@@ -8,7 +8,7 @@
 #   mode gdi  draws the check as a picture and prints it through the printer's Windows driver. Works with a normal driver when raw does not.
 #   mode com  sends the same commands down a serial (COM) port, for a printer that has no Windows printer set up.
 #   checks    any of bar (drinks only), kitchen (food only), pass (food only), guest (the full guest copy / VAT receipt of the whole carvery order, with prices),
-#             botanicals (the Black Horse Botanicals shop receipts; these are not carvery orders)
+#             botanicals (the Black Horse Botanicals shop receipts; these are not carvery orders), george-ridley (bills and paid receipts from the George Ridley till, on its own serial printer)
 #   role      "main" (the default) prints its checks as they arrive. "backup" only prints a check the main printer has not printed within backupDelaySeconds (default 45):
 #             nobody has printed it (no power, lost connection, out of paper, cover open, till off). Backup prints say BACKUP PRINT at the top.
 #   statusCheck  true: before printing, ask a serial (COM) printer how it is (it must answer: switched off, offline, cover open and paper out are all caught); a printer that is not ready does not take the job.
@@ -27,7 +27,7 @@ using System.Runtime.InteropServices;
 public class BhbAwake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
 "@
 
-$VERSION = "2026-12-23e"
+$VERSION = "2026-12-23f"
 $SUPABASE = "https://safcrtrfdzsnftghibot.supabase.co"
 $KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU"
 
@@ -39,8 +39,8 @@ function Log($m) { if ("$m" -match "^(FAILED|printer not ready|check failed|upda
 
 $cfg = Get-Content (Join-Path $here "config.json") -Raw | ConvertFrom-Json
 $mode = if ($cfg.mode) { "$($cfg.mode)".ToLower() } else { "raw" }
-$checks = @($cfg.checks | ForEach-Object { "$_".ToLower() } | Where-Object { $_ -in @("bar", "kitchen", "pass", "guest", "botanicals") })
-if (-not $checks.Count) { Log "config.json lists no checks (bar, kitchen, pass, guest, botanicals): nothing to do"; exit 1 }
+$checks = @($cfg.checks | ForEach-Object { "$_".ToLower() } | Where-Object { $_ -in @("bar", "kitchen", "pass", "guest", "botanicals", "george-ridley") })
+if (-not $checks.Count) { Log "config.json lists no checks (bar, kitchen, pass, guest, botanicals, george-ridley): nothing to do"; exit 1 }
 $role = if ($cfg.role) { "$($cfg.role)".ToLower() } else { "main" }
 $backupDelay = if ($cfg.backupDelaySeconds) { [int]$cfg.backupDelaySeconds } else { 45 }
 $statusCheck = ($cfg.statusCheck -eq $true)
@@ -203,8 +203,79 @@ function Botanicals-Lines($job) {
   if ($p.footer) { $o += (RuleL); foreach ($w in (Wrap ("" + $p.footer) $LINE)) { $o += @{ t = $w; c = $true } } }
   return $o
 }
-function Receipt-Lines($job) { if ("$($job.payload.copy)".ToLower() -eq "guest") { return @(Guest-Lines $job) } else { return @(Botanicals-Lines $job) } }
-$RECEIPTS = @("guest", "botanicals")
+function Receipt-Lines($job) {
+  $copy = "$($job.payload.copy)".ToLower()
+  if ($copy -eq "guest") { return @(Guest-Lines $job) }
+  if ($copy -eq "george-ridley") { return @(GeorgeRidley-Lines $job) }
+  return @(Botanicals-Lines $job)
+}
+$RECEIPTS = @("guest", "botanicals", "george-ridley")
+
+# George Ridley till (23 Dec 2026): bills (what is on a tab so far, not a VAT receipt) and paid receipts, queued by gr-till-api as destination "carvery", copy "george-ridley",
+# payload.kind "bill" or "receipt" - same shape as gr-till's own on-screen bill/receipt (receiptFor / the tab's open lines), so this is just that same wording on paper instead of a browser print window.
+function GeorgeRidley-Lines($job) {
+  $p = $job.payload; $o = @(Backup-Lines $p); $kind = "$($p.kind)".ToLower()
+  if ($p.is_test -eq $true) { $o += @{ t = "*** TEST ***"; b = $true; c = $true; z = 1 }; $o += (RuleL) }
+  $name = if ($p.business_name) { "$($p.business_name)" } else { "Black Horse Beamish" }
+  foreach ($w in (Wrap $name.ToUpper() $LINE)) { $o += @{ t = $w; b = $true; c = $true; z = 1 } }
+  foreach ($a in @($p.address_lines | Select-Object -First 6)) { foreach ($w in (Wrap ("" + $a) $LINE)) { $o += @{ t = $w; c = $true } } }
+  if ($p.vat_no -and $kind -ne "bill") { $o += @{ t = ("VAT no. " + $p.vat_no); c = $true } }
+  $o += (RuleL)
+  if ($kind -eq "bill") {
+    $o += @{ t = "BILL, NOT A RECEIPT"; b = $true }
+    $o += @{ t = ("Table " + $p.table_name + " - " + $p.name) }
+    $o += @{ t = (When-Of $job $p.ts) }
+    $o += (RuleL)
+    $n = 0
+    foreach ($l in @($p.lines)) {
+      $n++; $nm = "" + $l.name; if ($l.variant) { $nm += " (" + $l.variant + ")" }
+      foreach ($r in (PRows ("" + $l.qty + " x " + $nm) ([double]$l.qty * [double]$l.unit_price) ($LINE - 9))) { $o += @{ t = $r } }
+    }
+    if (-not $n) { $o += @{ t = "(nothing on this tab yet)" } }
+    $o += (RuleL)
+    if ([double]$p.credit -gt 0.004) {
+      foreach ($r in (PRows "Total" ([double]$p.gross))) { $o += @{ t = $r } }
+      foreach ($r in (PRows "Part payments taken" (-[double]$p.credit))) { $o += @{ t = $r } }
+    }
+    foreach ($r in (PRows "To pay" ([double]$p.total))) { $o += @{ t = $r; b = $true } }
+  } else {
+    $o += @{ t = ((When-Of $job $p.ts) + "  No. " + $p.receipt_no) }
+    if ($p.tab_label) { $o += @{ t = ("" + $p.tab_label) } }
+    if ($p.team_member) { $o += @{ t = ("Served by " + $p.team_member) } }
+    if ($p.is_refund -eq $true) { $o += @{ t = "REFUND"; b = $true } }
+    $o += (RuleL)
+    $sign = if ($p.is_refund -eq $true) { -1 } else { 1 }
+    $n = 0
+    foreach ($l in @($p.lines)) { $n++; foreach ($r in (PRows ("" + $l.qty + " x " + $l.name) ($sign * [double]$l.line_total) ($LINE - 9))) { $o += @{ t = $r } } }
+    if (-not $n) { $o += @{ t = "(no items)" } }
+    $o += (RuleL)
+    $how = if ("$($p.payment_method)".ToLower() -eq "cash") { "Cash" } else { "Card" }
+    $tip = [double]$p.tip; $credit = [double]$p.credit_applied; $goods = [double]$p.goods_total; $vat = $goods - ($goods / 1.2)
+    if ($p.is_part -eq $true) {
+      foreach ($r in (PRows "Part payment on account" ([double]$p.total))) { $o += @{ t = $r; b = $true } }
+      foreach ($r in (PRows $how ([double]$p.total))) { $o += @{ t = $r } }
+    } elseif ($p.is_refund -ne $true -and ($credit -gt 0.004 -or $tip -gt 0.004)) {
+      foreach ($r in (PRows "Bill total" $goods)) { $o += @{ t = $r } }
+      if ($credit -gt 0.004) { foreach ($r in (PRows "Part payments already made" (-$credit))) { $o += @{ t = $r } } }
+      foreach ($r in (PRows "Paid now" ([double]$p.total))) { $o += @{ t = $r } }
+      if ($tip -gt 0.004) { foreach ($r in (PRows "Tip" $tip)) { $o += @{ t = $r } } }
+      foreach ($r in (PRows "Total paid" ([double]$p.total + $tip))) { $o += @{ t = $r; b = $true } }
+      foreach ($r in (PRows "Bill includes VAT at 20%" $vat)) { $o += @{ t = $r } }
+      foreach ($r in (PRows $how ([double]$p.total + $tip))) { $o += @{ t = $r } }
+    } else {
+      foreach ($r in (PRows $(if ($p.is_refund -eq $true) { "Total refunded" } else { "Total" }) ($sign * $goods))) { $o += @{ t = $r; b = $true } }
+      foreach ($r in (PRows "Includes VAT at 20%" $vat)) { $o += @{ t = $r } }
+      foreach ($r in (PRows $how ($sign * $goods))) { $o += @{ t = $r } }
+    }
+    if ("$($p.payment_method)".ToLower() -eq "cash" -and $p.cash_given -ne $null) {
+      foreach ($r in (PRows "Cash given" ([double]$p.cash_given))) { $o += @{ t = $r } }
+      foreach ($r in (PRows "Change" ([double]$p.change))) { $o += @{ t = $r } }
+    }
+  }
+  if ($p.footer) { $o += (RuleL); foreach ($w in (Wrap ("" + $p.footer) $LINE)) { $o += @{ t = $w; c = $true } } }
+  if ($p.is_test -eq $true) { $o += (RuleL); $o += @{ t = "*** TEST ***"; b = $true; c = $true } }
+  return $o
+}
 
 # Christmas Day Marquee pre-order tickets (23 Dec 2026): queued as destination "carvery", copy kitchen/pass/bar, with payload.xmas true, so these two tills print them
 # alongside carvery checks instead of the network pass/bar bridge. payload: { xmas:true, copy_label, venue, time, name, ref, table, adults, children, infants, under3, courses:[{label,lines}], diet, standard_note, is_test }
@@ -449,6 +520,7 @@ function Is-ServiceTime {      # when new checks can arrive: a carvery Sunday, o
   $n = Get-Date
   if (($checks -contains "bar" -or $checks -contains "kitchen" -or $checks -contains "pass" -or $checks -contains "guest") -and $n.DayOfWeek -eq [DayOfWeek]::Sunday -and $n.Hour -ge 11 -and $n.Hour -lt 17) { return $true }
   if ($checks -contains "botanicals" -and $n.Hour -ge 8 -and $n.Hour -lt 19) { return $true }
+  if ($checks -contains "george-ridley") { return $true }      # a dedicated till: someone is standing at it waiting for the bill or receipt, so always poll quickly
   return $false
 }
 function Queue-Url($copy, $status) {
@@ -549,6 +621,9 @@ if ($Test) {
     } elseif ($copy -eq "botanicals") {
       $bl = @([pscustomobject]@{ name = "Dried Flower Bouquet"; qty = 1; unit_price = 25.00; line_total = 25.00 }, [pscustomobject]@{ name = "Candle"; qty = 2; unit_price = 7.50; line_total = 15.00 })
       $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ copy = "botanicals"; test = $true; business_name = "Black Horse Botanicals"; address_lines = @("Red Row", "Beamish", "DH9 0RW"); receipt_no = "TEST1"; ts = $now; team_member = "Test"; lines = $bl; total = 40.00; payment_method = "card"; footer = "Thank you for shopping with us" } }
+    } elseif ($copy -eq "george-ridley") {
+      $rl = @([pscustomobject]@{ name = "Mulled Wine"; qty = 2; unit_price = 6.50; line_total = 13.00 }, [pscustomobject]@{ name = "Mince Pie"; qty = 1; unit_price = 3.50; line_total = 3.50 })
+      $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ copy = "george-ridley"; kind = "receipt"; is_test = $true; business_name = "Black Horse Beamish"; address_lines = @("George Ridley Room", "Red Row Estate, Beamish", "Co. Durham DH9 0RW"); vat_no = "GB113205865"; footer = "Thank you, and a very Merry Christmas."; ts = $now; receipt_no = "TEST"; team_member = "Test"; tab_label = "Test print"; is_refund = $false; lines = $rl; total = 16.50; tip = 0; is_part = $false; credit_applied = 0; goods_total = 16.50; payment_method = "card"; cash_given = $null; change = $null } }
     } else {
       $lines = if ($copy -eq "bar") { @(@{ qty = 2; name = "Pint of Lager" }, @{ qty = 1; name = "Large Glass of Merlot" }) } else { @(@{ qty = 2; name = "Soup of the Day" }, @{ qty = 1; name = "Sticky Toffee Pudding" }) }
       $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ copy = $copy; order_no = 999; room_number = "12"; guest_name = "Test Guest"; is_test = $true; notes = "Test check from the installer"; allergy_notes = ""; lines = $lines } }

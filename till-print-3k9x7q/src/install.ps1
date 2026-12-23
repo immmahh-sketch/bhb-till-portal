@@ -54,7 +54,7 @@ if (-not $Unattended) {
 if (-not $Printer -and $Mode -ne "com") { throw "No printer chosen." }
 
 # ---- which checks
-$names = @{ "1" = "bar"; "2" = "kitchen"; "3" = "pass"; "4" = "guest"; "5" = "botanicals" }
+$names = @{ "1" = "bar"; "2" = "kitchen"; "3" = "pass"; "4" = "guest"; "5" = "botanicals"; "6" = "george-ridley" }
 if (-not $Unattended) {
   Say ""
   Say "Which should this till print?" "Yellow"
@@ -63,7 +63,8 @@ if (-not $Unattended) {
   Say "  3.  Pass check         (carvery food)"
   Say "  4.  Guest copy         (carvery: the full VAT receipt for the customer, with prices)"
   Say "  5.  Botanicals receipts (the Black Horse Botanicals shop: choose ONLY this on the Botanicals till)"
-  Say "Type the numbers, with commas between them. For example 1 for a bar till, 2,3 for a till that prints both the kitchen and pass checks, 5 for Botanicals." "Gray"
+  Say "  6.  George Ridley bills and receipts (the George Ridley till: choose ONLY this on that till)"
+  Say "Type the numbers, with commas between them. For example 1 for a bar till, 2,3 for a till that prints both the kitchen and pass checks, 6 for George Ridley." "Gray"
   do {
     $t = Ask "Checks for this till"
     $Checks = @($t -split '[,\s]+' | Where-Object { $names.ContainsKey($_) } | ForEach-Object { $names[$_] } | Select-Object -Unique)
