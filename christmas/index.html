@@ -223,7 +223,7 @@ const S = { dg:null, dgId:"", pre:{ events:null, id:"", data:null }, me:null, pe
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const gmix = (a, c, u) => [(Number(a) || 0) ? (Number(a) || 0) + "A" : "", (Number(c) || 0) ? (Number(c) || 0) + "C" : "", (Number(u) || 0) ? (Number(u) || 0) + "U3" : ""].filter(Boolean).join(", ");   // 7A, 3C, 1U3: adults, children, under 3s with a seat
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"]];
+const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["tickets","Ticket Setup"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"]];
 const staffEmail = () => { try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } };
 const money = n => { n = Number(n) || 0; return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.abs(n % 1) > 0.004 ? 2 : 0, maximumFractionDigits: 2 }); };
 const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
@@ -2157,6 +2157,139 @@ function renderWeb(){
   });
 }
 
+/* ============================ TICKET SETUP (22 Dec 2026) ============================
+   Price, terms, picture and dates for every web_events event - a Christmas Day, a party night, or a plain
+   ticket like Wreath Making - so staff can set up and adjust a whole season, including a later year, without
+   a code change. "Website bookings" above only opens/closes and sets capacity; this is everything else. */
+S.tix = S.tix || { data:null };
+async function viewTickets(){
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
+  try { S.tix.data = await px("admin.tickets_list"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (S.view === "tickets") renderTickets();
+}
+const tixYear = e => e.starts_at ? new Date(e.starts_at).getFullYear() : "Undated";
+const tixLocal = iso => { if (!iso) return ""; const d = new Date(iso), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+function renderTickets(){
+  const d = S.tix.data, edit = canEdit();
+  const years = [...new Set(d.events.map(tixYear))].sort();
+  const stat = e => e.cancelled ? `<span class="pill bad">Cancelled</span>` : e.open ? `<span class="pill ok">Open</span>` : `<span class="pill">Closed</span>`;
+  const priceText = e => !e.price_adult ? `<span class="muted">Not set</span>` : money(e.early_bird_on && e.early_bird_price_adult != null ? e.early_bird_price_adult : e.price_adult) + (e.price_child != null ? " / " + money(e.price_child) + " child" : " per ticket");
+  $("#views").innerHTML = `<div class="pagehead"><h2>Ticket Setup</h2><span class="hint">Price, terms, picture and dates for every event on the website booking page. Switch one on in "Website bookings" when it is ready to sell.</span><span class="spacer"></span>${edit ? `<button class="btn small" data-tixnew>Add a new event</button>` : ""}</div>` +
+    (years.length ? years.map(y => `<h3 style="margin:22px 0 8px">${esc(String(y))}</h3><div class="card" style="padding:0;overflow:hidden"><div style="overflow-x:auto"><table class="t"><thead><tr><th>Event</th><th>When</th><th>On the page</th><th>Price</th><th></th></tr></thead><tbody>${
+      d.events.filter(e => tixYear(e) === y).map(e => `<tr>
+        <td>${e.image_url ? `<img src="${esc(e.image_url)}" style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px">` : ""}<b>${esc(e.title)}</b><div class="small muted">${esc(e.tagline || "")}</div></td>
+        <td class="small">${e.starts_at ? esc(fmtDT(e.starts_at)) : ""}</td>
+        <td>${stat(e)}${e.early_bird_on ? `<div class="small" style="margin-top:3px"><b>Early bird on</b></div>` : ""}${e.free_per_paid ? `<div class="small muted">Book ${e.free_per_paid}, get 1 free</div>` : ""}</td>
+        <td class="small">${priceText(e)}</td>
+        <td style="white-space:nowrap">${edit ? `<button class="btn small ghost" data-tixedit="${esc(e.date_id)}">Edit</button>` : ""}</td></tr>`).join("")
+    }</tbody></table></div></div>`).join("") : `<div class="empty">No events yet.</div>`);
+  $$("[data-tixedit]").forEach(b => b.onclick = () => ticketEditModal(d.events.find(x => x.date_id === b.dataset.tixedit)));
+  const nb = $("[data-tixnew]"); if (nb) nb.onclick = ticketNewModal;
+}
+function ticketNewModal(){
+  const f = (label, input) => `<div class="field"><label>${label}</label>${input}</div>`;
+  openModal(`<h3>Add a new event</h3><p class="small muted" style="margin-top:0">It is created closed, with no price: set everything else after.</p>
+    ${f("Kind", `<select id="nkind"><option value="day">Christmas Day</option><option value="party">A party night (Hits of the 90s, Flash Freddie, or The Stevie D Party Band)</option><option value="wreath">A plain ticket (like Wreath Making)</option></select>`)}
+    ${f("Title", `<input id="ntitle" maxlength="80" placeholder="e.g. Wreath Making">`)}
+    <p class="small muted" style="margin:-6px 0 10px">For a party night, the title has to be one the kitchen's pre-order form recognises: Hits of the 90s, Flash Freddie, or The Stevie D Party Band.</p>
+    ${f("Date and time", `<input type="datetime-local" id="nstart">`)}
+    ${f("The adult ticket's name", `<input id="ncata" maxlength="60" value="Adult" placeholder="e.g. Admission + Two-Course Meal">`)}
+    <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="ncreate">Add it</button><button class="btn ghost" data-close>Cancel</button></div>`);
+  $("[data-close]").onclick = closeModal;
+  $("#ncreate").onclick = async () => {
+    const kind = $("#nkind").value, title = $("#ntitle").value.trim(), start = $("#nstart").value, cata = $("#ncata").value.trim();
+    if (!title) { toast("Give it a title.", true); return; }
+    if (!start) { toast("Choose a date.", true); return; }
+    const btn = $("#ncreate"); btn.disabled = true;
+    try { const r = await px("admin.ticket_create", { kind, title, starts_at: new Date(start).toISOString(), category_adult: cata || "Adult" }); closeModal(); await viewTickets(); const e = S.tix.data.events.find(x => x.date_id === r.date_id); if (e) ticketEditModal(e); toast("Added. Now set its price and other details below."); }
+    catch(e){ toast(e.message, true); btn.disabled = false; }
+  };
+}
+function ticketEditModal(e){
+  const inc = (e.includes || []).join("\n");
+  const f = (label, input) => `<div class="field"><label>${label}</label>${input}</div>`;
+  const chk = (id, checked, label) => `<label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 10px"><input type="checkbox" id="${id}"${checked ? " checked" : ""}> ${label}</label>`;
+  const html = `<h3>${esc(e.title)}</h3><p class="small muted" style="margin-top:0">${esc(e.event_name || "")}</p>
+    <h4 style="margin:14px 0 8px">Basics</h4>
+    ${f("Title", `<input id="tTitle" maxlength="80" value="${esc(e.title)}">`)}
+    ${f("Tagline (shown under the title)", `<input id="tTagline" maxlength="120" value="${esc(e.tagline || "")}">`)}
+    ${f("Date and time", `<input type="datetime-local" id="tStart" value="${tixLocal(e.starts_at)}">`)}
+    ${f("Description", `<textarea id="tInfo" maxlength="4000">${esc(e.info || "")}</textarea>`)}
+    ${f("What's included (one per line)", `<textarea id="tInc">${esc(inc)}</textarea>`)}
+    ${f("A note on the confirmation email (optional)", `<textarea id="tNote">${esc(e.confirm_note || "")}</textarea>`)}
+    <h4 style="margin:18px 0 8px">Picture</h4>
+    ${e.image_url ? `<img src="${esc(e.image_url)}" style="width:100%;max-width:260px;border-radius:8px;display:block;margin-bottom:8px">` : ""}
+    <input type="file" id="tImg" accept="image/*"><div class="small muted" id="tImgMsg" style="margin-top:4px"></div>
+    <h4 style="margin:18px 0 8px">Ticket names and price</h4>
+    ${f("Adult ticket's name", `<input id="tCatA" maxlength="60" value="${esc(e.category_adult || "")}">`)}
+    ${f("Child ticket's name (leave empty for no child price)", `<input id="tCatC" maxlength="60" value="${esc(e.category_child || "")}">`)}
+    ${f("Adult price (£)", `<input type="number" step="0.01" min="0" id="tPA" value="${e.price_adult || ""}">`)}
+    ${f("Child price (£, optional)", `<input type="number" step="0.01" min="0" id="tPC" value="${e.price_child == null ? "" : e.price_child}">`)}
+    ${e.kind === "day" ? f("Under-3-eating price (£)", `<input type="number" step="0.01" min="0" id="tPI" value="${e.price_infant == null ? "" : e.price_infant}">`) : ""}
+    ${f("Most one booking can take", `<input type="number" min="1" max="60" id="tMax" value="${e.max_per_booking || 20}">`)}
+    ${e.kind !== "day" ? f("Total places (leave empty for no limit)", `<input type="number" min="0" id="tCap" value="${e.capacity == null ? "" : e.capacity}">`) : ""}
+    <h4 style="margin:18px 0 8px">Early-bird rate</h4><p class="small muted" style="margin-top:0">The cheaper rate shows automatically up to the date below, then reverts to the normal price. Leave the date empty to turn it off.</p>
+    ${f("Early-bird adult price (£)", `<input type="number" step="0.01" min="0" id="tEA" value="${e.early_bird_price_adult == null ? "" : e.early_bird_price_adult}">`)}
+    ${f("Early-bird child price (£, optional)", `<input type="number" step="0.01" min="0" id="tEC" value="${e.early_bird_price_child == null ? "" : e.early_bird_price_child}">`)}
+    ${f("Book and pay in full by", `<input type="date" id="tEDl" value="${e.early_bird_deadline || ""}">`)}
+    ${chk("tEShot", e.early_bird_shot, "Includes a free shot on arrival")}
+    <h4 style="margin:18px 0 8px">"Book N, get one free"</h4><p class="small muted" style="margin-top:0">A free extra place is added automatically once a booking pays for this many. Leave empty to turn it off.</p>
+    ${f("Free place after every", `<input type="number" min="2" max="100" id="tFree" value="${e.free_per_paid || ""}" style="max-width:120px">`)}
+    <h4 style="margin:18px 0 8px">Staff tickets (optional)</h4>
+    ${f("Staff price (£)", `<input type="number" step="0.01" min="0" id="tSP" value="${e.staff_price == null ? "" : e.staff_price}">`)}
+    ${f("Most per booking", `<input type="number" min="1" max="60" id="tSMax" value="${e.staff_max || 10}">`)}
+    ${f("Staff code (the secret word in the staff link)", `<input id="tSCode" maxlength="40" value="${esc(e.staff_code || "")}">`)}
+    ${f("Staff ticket terms (one line each)", `<textarea id="tSTerms">${esc(e.staff_terms || "")}</textarea>`)}
+    <h4 style="margin:18px 0 8px">Voucher (optional)</h4>
+    ${f("Voucher code", `<input id="tVCode" maxlength="40" value="${esc(e.voucher_code || "")}">`)}
+    ${f("Amount off each ticket (£)", `<input type="number" step="0.01" min="0" id="tVOff" value="${e.voucher_off == null ? "" : e.voucher_off}">`)}
+    ${chk("tVDrink", e.voucher_drink, "Includes a free drink")}
+    ${f("Free drink's value (£)", `<input type="number" step="0.01" min="0" id="tVDVal" value="${e.voucher_drink_value == null ? "" : e.voucher_drink_value}" style="max-width:140px">`)}
+    ${chk("tVSale", e.voucher_follows_sale, "Only while the Black Friday sale is on")}
+    ${f("Voucher terms (one line each)", `<textarea id="tVTerms">${esc(e.voucher_terms || "")}</textarea>`)}
+    <h4 style="margin:18px 0 8px">Sales window</h4>
+    ${f("Opens itself at (optional)", `<input type="datetime-local" id="tOpensAt" value="${tixLocal(e.opens_at)}">`)}
+    ${f("Closes to new bookings at (optional, defaults to the event's start)", `<input type="datetime-local" id="tCloseAt" value="${tixLocal(e.close_at)}">`)}
+    ${f("Message shown while closed (optional)", `<textarea id="tClosedMsg">${esc(e.closed_message || "")}</textarea>`)}
+    <div id="tMsg" class="small" style="color:var(--alert);margin:4px 0"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="tSave">Save</button><button class="btn ghost" data-close>Close</button></div>`;
+  openModal(html);
+  const mbox = $("#modalbg .modal"); if (mbox) mbox.style.maxWidth = "640px";
+  $("[data-close]").onclick = closeModal;
+  const num = id => { const v = $("#" + id).value; return v === "" ? null : Number(v); };
+  $("#tImg").onchange = async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    const msg = $("#tImgMsg"); msg.textContent = "Uploading…";
+    try {
+      const ext = (f.name.split(".").pop() || "jpg").toLowerCase();
+      const sign = await px("admin.ticket_image_sign", { date_id: e.date_id, ext });
+      const up = await fetch(sign.upload_url, { method: "PUT", headers: { "Content-Type": f.type || "image/jpeg" }, body: f });
+      if (!up.ok) throw new Error("The upload did not go through.");
+      await px("admin.ticket_set", { date_id: e.date_id, image_url: sign.public_url });
+      e.image_url = sign.public_url; msg.textContent = "Picture saved."; await viewTickets();
+    } catch (err) { msg.textContent = err.message || "Something went wrong."; }
+  };
+  $("#tSave").onclick = async () => {
+    const msg = $("#tMsg"), btn = $("#tSave"); msg.innerHTML = ""; btn.disabled = true;
+    try {
+      await px("admin.ticket_set", { date_id: e.date_id,
+        title: $("#tTitle").value.trim(), tagline: $("#tTagline").value.trim(), info: $("#tInfo").value.trim(), confirm_note: $("#tNote").value.trim(),
+        includes: $("#tInc").value.split("\n").map(x => x.trim()).filter(Boolean),
+        starts_at: $("#tStart").value ? new Date($("#tStart").value).toISOString() : undefined,
+        category_adult: $("#tCatA").value.trim(), category_child: $("#tCatC").value.trim() || null,
+        price_adult: num("tPA") || 0, price_child: num("tPC"), ...(e.kind === "day" ? { price_infant: num("tPI") } : {}),
+        max_per_booking: num("tMax") || 20, ...(e.kind !== "day" ? { capacity: num("tCap") } : {}),
+        early_bird_price_adult: num("tEA"), early_bird_price_child: num("tEC"), early_bird_deadline: $("#tEDl").value || null, early_bird_shot: $("#tEShot").checked,
+        free_per_paid: num("tFree"),
+        staff_price: num("tSP"), staff_max: num("tSMax") || 10, staff_code: $("#tSCode").value.trim(), staff_terms: $("#tSTerms").value.trim(),
+        voucher_code: $("#tVCode").value.trim(), voucher_off: num("tVOff"), voucher_drink: $("#tVDrink").checked, voucher_drink_value: num("tVDVal"), voucher_follows_sale: $("#tVSale").checked, voucher_terms: $("#tVTerms").value.trim(),
+        opens_at: $("#tOpensAt").value ? new Date($("#tOpensAt").value).toISOString() : null, close_at: $("#tCloseAt").value ? new Date($("#tCloseAt").value).toISOString() : null, closed_message: $("#tClosedMsg").value.trim(),
+      });
+      closeModal(); toast("Saved."); await viewTickets();
+    } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+  };
+}
+
 
 /* ============================ MARQUEE PLAN ============================
    The Marquee bookings from the Diary set out on the real furniture, in the real room (34.4 m x 14.75 m, two teams: the room is split down the middle). The engine is marqueeplan.js; the layout is kept by xmas-api (admin.mq_get / admin.mq_save).
@@ -2466,7 +2599,7 @@ function renderStaffing(){
   };
 }
 
-const VIEWS = { events: viewEvents, dining: viewDining, day: viewDay, preorders: viewPreorders, diary: viewDiary, marquee: viewMarquee, waiting: viewWaiting, website: viewWeb, corporate: viewCorporate, decorations: viewDecor, actions: viewActions, staffing: viewStaffing };
+const VIEWS = { events: viewEvents, dining: viewDining, day: viewDay, preorders: viewPreorders, diary: viewDiary, marquee: viewMarquee, waiting: viewWaiting, website: viewWeb, tickets: viewTickets, corporate: viewCorporate, decorations: viewDecor, actions: viewActions, staffing: viewStaffing };
 /* ---- live: the Pre-orders and Diary pages ask every 5 seconds whether anything changed (a tiny fingerprint, not the data) and reload only when it did.
    They wait while a pop-up is open, a field is being typed in or a booking is being dragged, and keep the scroll position. */
 const PULSE = { key:"", sig:null, busy:false };
