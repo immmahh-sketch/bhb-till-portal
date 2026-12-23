@@ -176,6 +176,12 @@ body.embed footer{padding-bottom:24px}
 .signup input{background:rgba(0,0,0,.55)}.signup .cta{width:100%}
 .signok{background:rgba(204,205,180,.14);border:1px solid rgba(204,205,180,.5);border-radius:var(--radius);padding:20px 18px;text-align:center;font-size:18px}
 .signup .fine{text-align:center}.signup .fine a{color:var(--olive)}
+.orline{display:flex;align-items:center;gap:14px;margin:24px 0;color:var(--soft);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.orline::before,.orline::after{content:"";flex:1;height:1px;background:var(--line)}
+.joinhead{font-family:var(--display);font-size:22px;margin:0 0 4px}
+.joinsub{color:var(--soft);font-size:14px;margin:0 0 16px}
+.cta.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)}
+.cta.ghost:hover{background:rgba(255,255,255,.08);color:#fff}
 #snow{position:absolute;top:0;left:0;width:100%;height:100%;z-index:3;pointer-events:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}.spin{animation-duration:3s}#snow{display:none}}
 @media print{body{background:#fff;color:#000}.hero,.strip,.bar,footer,.noprint{display:none!important}.v{box-shadow:none;border:2px solid #000;break-inside:avoid}.thanks p{color:#333}}
@@ -387,6 +393,13 @@ const PRIVACY = "https://www.blackhorsebeamish.co.uk/privacy-policy";
 function logoHtml(){ return EMBED ? "" : '<a href="https://www.blackhorsebeamish.co.uk" target="_top"><img class="logo" src="../app/logo-light.png" alt="Black Horse Beamish"></a>'; }
 function band(){ return '<section><div class="wrap"><div class="band"><figure><img src="img/house.jpg" alt="The Red Row cottages at Black Horse Beamish" loading="lazy"><figcaption>Red Row, Beamish</figcaption></figure><figure><img src="img/hero.jpg" alt="Afternoon tea board beside the fire" loading="lazy"><figcaption>By the fire</figcaption></figure><figure><img src="img/bath.jpg" alt="Copper bath in a Red Row room" loading="lazy" style="object-position:50% 70%"><figcaption>Your room awaits</figcaption></figure></div></div></section>'; }
 function footerHtml(){ return '<footer><div class="brandline"><b>Black Horse Beamish</b><br>Red Row Estate, Beamish, Co. Durham DH9 0RW</div>Questions? Phone <a href="' + TEL + '">' + PHONE + '</a> or email <a href="mailto:stay@blackhorsebeamish.co.uk">stay@blackhorsebeamish.co.uk</a>.</footer>'; }
+function signFormHtml(ghost){
+  return '<form id="sform" novalidate><div class="srow"><div><label class="f" for="se">Email address</label><input id="se" type="email" autocomplete="email" maxlength="120" required></div>' +
+    '<div><label class="f" for="sn">First name <span style="text-transform:none;letter-spacing:0;font-weight:500">(optional)</span></label><input id="sn" type="text" autocomplete="given-name" maxlength="60"></div></div>' +
+    '<div class="hp" aria-hidden="true"><label>Website<input id="sweb" type="text" tabindex="-1" autocomplete="off"></label></div>' +
+    '<div id="smsg"></div><button class="cta' + (ghost ? ' ghost' : '') + '" id="sgo" type="submit" style="margin-top:18px">Sign up</button>' +
+    '<p class="fine" style="margin-top:14px">We\'ll email you the early access code and occasional news from Black Horse Beamish. Unsubscribe any time. <a href="' + PRIVACY + '" target="_blank" rel="noopener">Privacy policy</a></p></form>';
+}
 function renderComingSoon(done){
   const when = I.sale.early_text || "the early access date";
   $("#app").innerHTML =
@@ -394,22 +407,21 @@ function renderComingSoon(done){
     '<p class="sub">Sign up to our mailing list for exclusive access on ' + esc(when) + '</p>' +
     '<div id="signup" class="signup">' + (done
       ? '<div class="signok"><b>You\'re on the list.</b> We\'ll email your early access code on ' + esc(when) + '.</div>'
-      : '<form id="sform" novalidate><div class="srow"><div><label class="f" for="se">Email address</label><input id="se" type="email" autocomplete="email" maxlength="120" required></div>' +
-        '<div><label class="f" for="sn">First name <span style="text-transform:none;letter-spacing:0;font-weight:500">(optional)</span></label><input id="sn" type="text" autocomplete="given-name" maxlength="60"></div></div>' +
-        '<div class="hp" aria-hidden="true"><label>Website<input id="sweb" type="text" tabindex="-1" autocomplete="off"></label></div>' +
-        '<div id="smsg"></div><button class="cta" id="sgo" type="submit" style="margin-top:18px">Sign up</button>' +
-        '<p class="fine" style="margin-top:14px">We\'ll email you the early access code and occasional news from Black Horse Beamish. Unsubscribe any time. <a href="' + PRIVACY + '" target="_blank" rel="noopener">Privacy policy</a></p></form>') + '</div></header>' +
+      : signFormHtml()) + '</div></header>' +
     band() + footerHtml();
-  const f = $("#sform"); if (f) f.addEventListener("submit", ev => { ev.preventDefault(); signUp(); });
+  const f = $("#sform"); if (f) f.addEventListener("submit", ev => { ev.preventDefault(); signUp("coming_soon"); });
   tellHeight();
 }
-let SBUSY = false;
-async function signUp(){
+let SBUSY = false, lockedSignedUp = false;
+async function signUp(ctx){
   if (SBUSY) return; const msg = $("#smsg"); msg.innerHTML = "";
   const email = $("#se").value.trim(), first = $("#sn").value.trim(), bad = t => { msg.innerHTML = '<div class="err">' + esc(t) + '</div>'; tellHeight(); };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("That email address doesn't look right.");
   SBUSY = true; const go = $("#sgo"); go.disabled = true; go.textContent = "Signing you up...";
-  try { await call("bd.signup", { email, first_name:first, website:$("#sweb").value }); renderComingSoon(true); }
+  try {
+    await call("bd.signup", { email, first_name:first, website:$("#sweb").value });
+    if (ctx === "locked") { lockedSignedUp = true; renderLocked(""); } else renderComingSoon(true);
+  }
   catch (e) { SBUSY = false; go.disabled = false; go.textContent = "Sign up"; bad(e.message || "Sorry, we couldn't add you just now. Please try again in a few minutes."); }
 }
 function renderLocked(err){
@@ -418,8 +430,14 @@ function renderLocked(err){
     '<p class="sub">Early access for our mailing list. Enter the access code from our email to see the vouchers and buy.</p>' +
     '<div class="signup"><form id="cform" novalidate><label class="f" for="cc">Access code</label><input id="cc" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="Your access code">' +
     '<div id="cmsg">' + (err ? '<div class="err">' + esc(err) + '</div>' : '') + '</div><button class="cta" id="cgo" type="submit" style="margin-top:18px">See the vouchers</button>' +
-    '<p class="fine" style="margin-top:14px">Not got a code? Everyone can buy from <b>' + esc(I.sale.public_text) + '</b>.</p></form></div></header>' + band() + footerHtml();
+    '<p class="fine" style="margin-top:14px">Everyone can buy from <b>' + esc(I.sale.public_text) + '</b>.</p></form>' +
+    '<div class="orline">or</div>' +
+    (lockedSignedUp
+      ? '<div class="signok"><b>You\'re on the list.</b> Your early access code is on its way by email. Pop it in the box above when it arrives.</div><p class="fine" style="margin-top:14px">Already on our mailing list? We emailed your code on the morning of 23 December. Please check your junk folder, or phone us on <a href="' + TEL + '">' + PHONE + '</a>.</p>'
+      : '<div class="joinhead">Not got a code?</div><p class="joinsub">Join our mailing list and we\'ll email you one.</p>' + signFormHtml(true)) +
+    '</div></header>' + band() + footerHtml();
   $("#cform").addEventListener("submit", ev => { ev.preventDefault(); unlock(); });
+  const f = $("#sform"); if (f) f.addEventListener("submit", ev => { ev.preventDefault(); signUp("locked"); });
   tellHeight();
 }
 async function unlock(){
