@@ -487,11 +487,20 @@ function doneScreen(d){
     <p>${d.method === "cash" ? `Cash taken. ${d.change != null ? `<b>Change ${money(d.change)}</b>` : ""}` : "Card payment recorded."}</p>
     ${d.offline ? `<div class="note">The connection dropped. This payment is kept on this device and will be sent as soon as it is back.</div>` : ""}
     ${d.receipt ? `<div id="d_prompt"><p style="margin-top:14px"><b>Print a receipt?</b></p><button class="btn ghost big" id="d_rc">Yes, print it</button><button class="btn ghost big" id="d_no">No thanks</button></div>` : ""}
+    ${d.receipt && d.receipt.sale_id ? `<div id="d_mail"><p style="margin-top:14px"><b>Email a receipt?</b></p>
+      <div class="field" style="text-align:left"><label>Send to (from the booking, change it if needed)</label><input id="d_em" type="email" inputmode="email" autocomplete="off" value="${esc((d.tab && d.tab.email) || "")}" placeholder="name@example.com"></div>
+      <button class="btn ghost big" id="d_send">Email the receipt</button></div>` : ""}
     <button class="btn big" id="d_ok">Next tab</button></div>`);
   if (d.receipt) {
     $("#d_rc").onclick = () => { printReceipt(d.receipt); $("#d_prompt").remove(); };
     $("#d_no").onclick = () => $("#d_prompt").remove();
   }
+  if ($("#d_send")) $("#d_send").onclick = async () => {
+    const to = $("#d_em").value.trim(); if (!to) { toast("Type an email address first.", true); return; }
+    const btn = $("#d_send"); btn.disabled = true; btn.textContent = "Sending…";
+    try { const res = await call("receipt.email", { sale_id:d.receipt.sale_id, to }); $("#d_mail").innerHTML = `<p style="margin-top:14px">Receipt emailed to <b>${esc(res.sent_to)}</b>.</p>`; }
+    catch(e){ toast(e.message, true); btn.disabled = false; btn.textContent = "Email the receipt"; }
+  };
   $("#d_ok").onclick = () => { closeOv(); S.cur = null; S.sel = {}; drawTabs(); };
 }
 function receiptHtml(r){
