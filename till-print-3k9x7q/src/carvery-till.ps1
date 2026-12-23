@@ -27,7 +27,7 @@ using System.Runtime.InteropServices;
 public class BhbAwake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
 "@
 
-$VERSION = "2026-12-23c"
+$VERSION = "2026-12-23d"
 $SUPABASE = "https://safcrtrfdzsnftghibot.supabase.co"
 $KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU"
 
@@ -465,21 +465,25 @@ function Xmas-Queue-Url($status) {
 
 function Work-Queue-Xmas {
   if (-not (@("bar", "kitchen", "pass") | Where-Object { $_ -in $checks })) { return }
-  $extra = ""
   if ($role -eq "backup") {
+    # A job the main printer left alone for too long is this printer's. One stuck "printing" (the main till stopped half way) is released first.
     $stuck = (Get-Date).ToUniversalTime().AddSeconds(-120).ToString("yyyy-MM-ddTHH:mm:ssZ")
     try { Rest (((Xmas-Queue-Url "printing") -replace "&order=.*$", "") + "&created_at=lt.$stuck") "PATCH" @{ status = "pending" } | Out-Null } catch {}
-    # 23 Dec 2026 (GM): if the main printer is genuinely still printing a Christmas ticket right now (not stuck), leave every pending one alone however long it has waited - a big batch takes a while to get through
-    # one at a time, and that is not the main printer failing. Only once nothing of this kind is actively printing does a pending one become this printer's to pick up.
-    $busy = Rows (Rest (((Xmas-Queue-Url "printing") -replace "&order=.*$", "") + "&limit=1&select=id"))
-    if ($busy.Count) { return }
-    $extra = "&created_at=lt." + (Get-Date).ToUniversalTime().AddSeconds(-$backupDelay).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    # 23 Dec 2026 (GM): the backup only ever takes over once the main printer has not printed a single Christmas ticket in the last 3 minutes - not just because one job has waited a while. A big batch is now
+    # paced 20 seconds apart on purpose (see below), so a later ticket waiting its turn is normal, not the main printer failing.
+    $since = (Get-Date).ToUniversalTime().AddSeconds(-180).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $recentlyPrinted = Rows (Rest (((Xmas-Queue-Url "printed") -replace "&order=.*$", "") + "&printed_at=gt.$since&limit=1&select=id"))
+    if ($recentlyPrinted.Count) { return }
   }
-  $recent = "&created_at=gt." + (Get-Date).ToUniversalTime().AddHours(-6).ToString("yyyy-MM-ddTHH:mm:ssZ")
-  $jobs = Rows (Rest ((Xmas-Queue-Url "pending") + $extra + $recent))
+  $recent = "&created_at=gt." + (Get-Date).ToUniversalTime().AddHours(-6).ToString("yyyy-MM-ddTHH:mm:ssZ")      # nothing older than 6 hours: an old backlog must never flood the printer when a till comes back
+  $jobs = Rows (Rest ((Xmas-Queue-Url "pending") + $recent))
   if (-not $jobs.Count) { return }
   if (-not (Printer-Ready)) { return }
+  $first = $true
   foreach ($job in $jobs) {
+    # 23 Dec 2026 (GM): a deliberate 20-second pause between tickets, so staff have time to organise each check as it comes off the printer, before the next arrives.
+    if (-not $first) { Start-Sleep -Seconds 20 }
+    $first = $false
     if ($role -eq "backup") { $job.payload | Add-Member -NotePropertyName backup -NotePropertyValue $true -Force }
     $label = "$($job.payload.copy) pre-order check, table $($job.payload.room_number)"
     try {
