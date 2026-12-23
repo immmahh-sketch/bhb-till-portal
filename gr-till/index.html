@@ -248,13 +248,28 @@ async function viewTill(){
   if (!S.tabs.length && !S.loaded) { v.innerHTML = `<div class="loading">Loading the tabs and drinks…</div>`; try { await loadTill(true); S.loaded = true; } catch(e){ v.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } }
   S.cur ? drawOrder() : drawTabs();
 }
+/* "Ad hoc sale": a sale that is not for a table (over the counter, a drink for someone not dining). It is a tab behind the scenes, made when the button is pressed
+   and taken off the list once it is paid, so it only shows in the tab list if it was left with something unpaid on it. */
+const isAdhoc = t => t.table_name === "Ad hoc";
+const tabTitle = t => isAdhoc(t) ? "Ad hoc sale" : `Table ${t.table_name} · ${t.name}`;
+async function startAdhoc(){
+  try {
+    let t = S.tabs.find(x => isAdhoc(x) && !openLines(x).length);      // an empty one is reused, so pressing the button twice does not leave a spare
+    if (!t) { const d = await call("tab.adhoc"); t = d.tab; S.tabs.push(t); }
+    S.cur = t.id; S.sel = {}; S.find = ""; drawOrder(); window.scrollTo(0, 0);
+  } catch(e){ toast(e.message, true); }
+}
+async function dropAdhoc(t){      // finished or abandoned: off the list (the server refuses if anything unpaid is still on it)
+  if (!t || !isAdhoc(t)) return;
+  try { await call("tab.hide", { tab_id:t.id }); S.tabs = S.tabs.filter(x => x.id !== t.id); } catch(_){ /* stays in the list; the next reload sorts it */ }
+}
 function drawTabs(){
   document.body.classList.remove("hasbar");
   const v = $("#views"), f = S.tabFind.trim().toLowerCase();
-  const tabs = S.tabs.filter(t => (!f || (`${t.table_name} ${t.name} ${t.booking_ref || ""}`).toLowerCase().includes(f)) && (f || S.showGone || !gone(t)));
+  const tabs = S.tabs.filter(t => (!isAdhoc(t) || openLines(t).length) && (!f || (`${t.table_name} ${t.name} ${t.booking_ref || ""}`).toLowerCase().includes(f)) && (f || S.showGone || !gone(t)));
   const goneN = S.tabs.filter(gone).length;
   const owed = S.tabs.reduce((s, t) => s + tabBal(t), 0);
-  v.innerHTML = `<div class="pagehead"><h2>Choose a tab</h2><span class="hint">${S.tabs.length} tabs · ${money(owed)} on open tabs</span><span class="spacer"></span><button class="btn ghost small" id="resync">Check the diary for new bookings</button></div>
+  v.innerHTML = `<div class="pagehead"><h2>Choose a tab</h2><span class="hint">${S.tabs.filter(t => !isAdhoc(t) || openLines(t).length).length} tabs · ${money(owed)} on open tabs</span><span class="spacer"></span><button class="btn" id="adhoc">Ad hoc sale</button><button class="btn ghost small" id="resync">Check the diary for new bookings</button></div>
     <div id="pendbox" class="pend" hidden></div>
     <input class="srch" id="tabfind" placeholder="Find a table number or name" value="${esc(S.tabFind)}" autocomplete="off">
     <div class="tabgrid">${tabs.map(t => { const b = tabBal(t); return `<button class="tabtile${b ? " has" : ""}${t.pass === "here" ? " here" : ""}" data-tab="${t.id}"><span><span class="tn">${esc(t.table_name)}</span>${t.dining_time ? ` <span class="sub">${esc(t.dining_time)}</span>` : ""}<div class="nm">${esc(t.name)}</div></span><span class="sub">${t.party ? t.party + " guests" : ""}${t.source === "manual" ? " · added by hand" : ""}${t.pass === "here" ? ` <span class="arr">· Arrived</span>` : ""}${t.pass === "left" ? " · Has left" : ""}${b ? ` <span class="bal">${money(b)}</span>` : ""}</span></button>`; }).join("")}
@@ -264,7 +279,7 @@ function drawTabs(){
   renderPendBadge();
   $("#tabfind").addEventListener("input", e => { S.tabFind = e.target.value; const p = e.target.selectionStart; drawTabs(); const n = $("#tabfind"); n.focus(); try { n.setSelectionRange(p, p); } catch(_){} });
   $$("[data-tab]").forEach(b => b.addEventListener("click", () => { S.cur = b.dataset.tab; S.sel = {}; S.find = ""; drawOrder(); window.scrollTo(0, 0); }));
-  $("#addtab").addEventListener("click", addTabDialog);
+  $("#addtab").addEventListener("click", addTabDialog); $("#adhoc").addEventListener("click", startAdhoc);
   if ($("#showgone")) $("#showgone").onclick = () => { S.showGone = !S.showGone; drawTabs(); };
   $("#resync").addEventListener("click", async () => { try { const s = await call("tabs.sync"); await loadTill(false); toast(s.added || s.updated ? `${s.added} new, ${s.updated} changed` : "Nothing new in the diary"); drawTabs(); } catch(e){ toast(e.message, true); } });
 }
@@ -305,7 +320,7 @@ function drawOrder(){
   <div class="card order" id="orderbox"></div></div>
   <div id="paybar"><div class="pb" id="pb_view"></div><button class="btn" id="pb_pay">Pay</button></div>`;
   renderPendBadge();
-  $("#back").onclick = () => { S.cur = null; drawTabs(); };
+  $("#back").onclick = async () => { const t0 = tabById(S.cur); S.cur = null; if (t0 && isAdhoc(t0) && !openLines(t0).length) await dropAdhoc(t0); drawTabs(); };
   $("#dfind").addEventListener("input", e => { S.find = e.target.value; const p = e.target.selectionStart; drawOrder(); const n = $("#dfind"); n.focus(); try { n.setSelectionRange(p, p); } catch(_){} });
   $$("[data-g]").forEach(b => b.addEventListener("click", () => { S.group = b.dataset.g; drawOrder(); }));
   $$("[data-s]").forEach(b => b.addEventListener("click", () => { S.sub = b.dataset.s; drawOrder(); }));
@@ -320,7 +335,7 @@ function drawOrderBox(){
   // every open line is ticked for payment unless the person has un-ticked it
   const selIds = () => gl.flatMap(g => (S.sel[g.key] === false ? [] : g.ids));
   const selTotal = () => r2(gl.reduce((s, g) => s + (S.sel[g.key] === false ? 0 : g.qty * g.unit_price), 0));
-  box.innerHTML = `<div class="ohead"><div><div class="tt">Table ${esc(t.table_name)}</div><div>${esc(t.name)}</div><div class="muted" style="font-size:12px">${t.dining_time ? esc(t.dining_time) + " · " : ""}${t.party ? t.party + " guests" : ""}${t.booking_ref ? " · " + esc(t.booking_ref) : ""}</div></div></div>
+  box.innerHTML = `<div class="ohead"><div>${isAdhoc(t) ? `<div class="tt">Ad hoc sale</div><div class="muted" style="font-size:12px">Not on a table. Pay when ready.</div>` : `<div class="tt">Table ${esc(t.table_name)}</div><div>${esc(t.name)}</div><div class="muted" style="font-size:12px">${t.dining_time ? esc(t.dining_time) + " · " : ""}${t.party ? t.party + " guests" : ""}${t.booking_ref ? " · " + esc(t.booking_ref) : ""}</div>`}</div></div>
     ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
     ${gl.length ? gl.map(g => `<div class="oline"><input type="checkbox" data-k="${esc(g.key)}" ${S.sel[g.key] === false ? "" : "checked"} aria-label="Include in payment">
       <div class="nm">${esc(g.name)}${g.variant ? ` <small>${esc(g.variant)}</small>` : ""}<small>${money(g.unit_price)} each</small></div><div class="lt">${money(g.qty * g.unit_price)}</div>
@@ -330,9 +345,9 @@ function drawOrderBox(){
     <div class="totalv" id="otot">${money(selTotal())}</div>
     ${gl.length && selTotal() !== total ? `<div class="muted" style="margin:-6px 0 8px">of ${money(total)} on the tab</div>` : ""}
     ${credit > 0 ? `<div class="muted" style="margin:-6px 0 8px">Part payments already taken: ${money(credit)}</div>` : ""}
-    ${gl.length ? `<button class="btn ghost big" id="bill" style="margin-bottom:8px">Print bill</button>` : ""}
+    ${gl.length && !isAdhoc(t) ? `<button class="btn ghost big" id="bill" style="margin-bottom:8px">Print bill</button>` : ""}
     <button class="btn big" id="pay" ${selIds().length ? "" : "disabled"}>Pay ${selIds().length ? money(dueOf()) : ""}</button>
-    ${!gl.length && t.source === "manual" ? `<button class="btn ghost big" id="hidetab" style="margin-top:8px">Remove this tab</button>` : ""}`;
+    ${!gl.length && t.source === "manual" ? `<button class="btn ghost big" id="hidetab" style="margin-top:8px">${isAdhoc(t) ? "Cancel this sale" : "Remove this tab"}</button>` : ""}`;
   $$("[data-k]", box).forEach(c => c.addEventListener("change", () => { S.sel[c.dataset.k] = c.checked; drawOrderBox(); }));
   $$("[data-minus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.minus); if (g) removeLine(g.ids[g.ids.length - 1]); }));
   $$("[data-plus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.plus); if (g) dupLine(g); }));
@@ -342,7 +357,7 @@ function drawOrderBox(){
   const pb = $("#pb_pay"), pv = $("#pb_view");
   if (pb && pv) {
     const n = gl.reduce((x, g) => x + g.qty, 0);
-    pv.innerHTML = `<b>${money(dueOf())}</b><span>Table ${esc(t.table_name)} · ${n} item${n === 1 ? "" : "s"}${selTotal() !== total ? " ticked" : ""} · tap to see the tab</span>`;
+    pv.innerHTML = `<b>${money(dueOf())}</b><span>${isAdhoc(t) ? "Ad hoc sale" : "Table " + esc(t.table_name)} · ${n} item${n === 1 ? "" : "s"}${selTotal() !== total ? " ticked" : ""} · tap to see the tab</span>`;
     pv.onclick = () => box.scrollIntoView({ behavior:"smooth", block:"start" });
     pb.disabled = !selIds().length; pb.textContent = selIds().length ? "Pay " + money(dueOf()) : "Pay";
     pb.onclick = () => payDialog(t, selIds(), selTotal());
@@ -391,7 +406,7 @@ function payInfo(t, goods){ const credit = Number(t.credit) || 0, applied = r2(M
 const payNote = p => p.part ? "Part payment." : p.tip > 0 ? `Includes a tip of ${money(p.tip)}.` : "";
 function payDialog(t, ids, goods){
   const { applied, due, bal } = payInfo(t, goods);
-  overlay(`<div class="ovcard"><h3>${esc(`Table ${t.table_name} · ${t.name}`)}</h3><div class="amt">${money(due)}</div>
+  overlay(`<div class="ovcard"><h3>${esc(tabTitle(t))}</h3><div class="amt">${money(due)}</div>
     ${applied > 0 ? `<p class="muted" style="margin:-4px 0 8px">${money(goods)} of drinks, less ${money(applied)} already paid</p>` : ""}
     ${due > 0 ? `<div class="field" style="text-align:left"><label>Amount being paid (£)</label><input id="p_amt" inputmode="decimal" autocomplete="off" value="${due.toFixed(2)}"></div>
       <div class="quick"><button class="btn ghost small" id="p_half">Half</button><button class="btn ghost small" id="p_full">All ${money(due)}</button></div>
@@ -552,9 +567,9 @@ function doneScreen(d){
     ${d.offline ? `<div class="note">The connection dropped. This payment is kept on this device and will be sent as soon as it is back.</div>` : ""}
     ${d.receipt ? `<div id="d_prompt"><p style="margin-top:14px"><b>Print a receipt?</b></p><button class="btn ghost big" id="d_rc">Yes, print it</button><button class="btn ghost big" id="d_no">No thanks</button></div>` : ""}
     ${d.receipt && d.receipt.sale_id ? `<div id="d_mail"><p style="margin-top:14px"><b>Email a receipt?</b></p>
-      <div class="field" style="text-align:left"><label>Send to (from the booking, change it if needed)</label><input id="d_em" type="email" inputmode="email" autocomplete="off" value="${esc((d.tab && d.tab.email) || "")}" placeholder="name@example.com"></div>
+      <div class="field" style="text-align:left"><label>${d.tab && isAdhoc(d.tab) ? "Send to" : "Send to (from the booking, change it if needed)"}</label><input id="d_em" type="email" inputmode="email" autocomplete="off" value="${esc((d.tab && d.tab.email) || "")}" placeholder="name@example.com"></div>
       <button class="btn ghost big" id="d_send">Email the receipt</button></div>` : ""}
-    <button class="btn big" id="d_ok">${d.part ? "Back to the tab" : "Next tab"}</button></div>`);
+    <button class="btn big" id="d_ok">${d.part ? "Back to the tab" : d.tab && isAdhoc(d.tab) ? "Done" : "Next tab"}</button></div>`);
   if (d.receipt) {
     $("#d_rc").onclick = () => { printReceipt(d.receipt.sale_id); $("#d_prompt").remove(); };
     $("#d_no").onclick = () => $("#d_prompt").remove();
@@ -565,7 +580,7 @@ function doneScreen(d){
     try { const res = await call("receipt.email", { sale_id:d.receipt.sale_id, to }); $("#d_mail").innerHTML = `<p style="margin-top:14px">Receipt emailed to <b>${esc(res.sent_to)}</b>.</p>`; }
     catch(e){ toast(e.message, true); btn.disabled = false; btn.textContent = "Email the receipt"; }
   };
-  $("#d_ok").onclick = () => { closeOv(); if (d.part) { S.sel = {}; drawOrder(); } else { S.cur = null; S.sel = {}; drawTabs(); } };
+  $("#d_ok").onclick = async () => { closeOv(); if (d.part) { S.sel = {}; drawOrder(); } else { S.cur = null; S.sel = {}; if (d.tab && isAdhoc(d.tab) && !tabBal(d.tab)) await dropAdhoc(d.tab); drawTabs(); } };
 }
 function printWin(title, body){
   const w = window.open("", "_blank"); if (!w) { toast("Allow pop-ups to print.", true); return; }
