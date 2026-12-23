@@ -188,11 +188,11 @@ body.fs #fsbar .zoomctl{margin:0}
 "use strict";
 const CFG = { URL:"https://safcrtrfdzsnftghibot.supabase.co", KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
 const TESTDAY = (new URLSearchParams(location.search).get("day") || "").trim();
-const STEPS = ["seated","starters_served","starters_check","starters_cleared","mains_served","mains_check","mains_cleared","desserts_served","desserts_check","desserts_cleared","coffee","finished"];
+const STEPS = ["seated","starters_served","starters_check","starters_cleared","sorbet_served","mains_served","mains_check","mains_cleared","desserts_served","desserts_check","desserts_cleared","coffee","finished"];
 /* button wording, and the line in the log */
 const UI = {
   seated:["Seated","Seated"], starters_served:["Starters served","Starters served"], starters_check:["Service checked","Service checked (starters)","Starters"],
-  starters_cleared:["Starters cleared","Starters cleared"], mains_served:["Mains served","Mains served"], mains_check:["Service checked","Service checked (mains)","Mains"],
+  starters_cleared:["Starters cleared","Starters cleared"], sorbet_served:["Sorbet served","Sorbet served"], mains_served:["Mains served","Mains served"], mains_check:["Service checked","Service checked (mains)","Mains"],
   mains_cleared:["Mains cleared","Mains cleared"], desserts_served:["Desserts served","Desserts served"], desserts_check:["Service checked","Service checked (desserts)","Desserts"],
   desserts_cleared:["Desserts cleared","Desserts cleared"], coffee:["Coffee offered","Coffee offered"], finished:["Table finished","Table finished"],
   closed:["Closed: no more bookings today","Closed: no more bookings today"]
@@ -200,7 +200,8 @@ const UI = {
 const RED_LABELS = [
   ["seated","Seated and waiting for starters","Table seated, starters not served yet"],
   ["starters","Had starters","Starters served, not cleared yet"],
-  ["wait_mains","Waiting for mains","Starters cleared, mains not served yet"],
+  ["wait_sorbet","Waiting for sorbet","Starters cleared, sorbet not served yet"],
+  ["wait_mains","Waiting for mains","Sorbet served, mains not served yet"],
   ["mains","Had mains","Mains served, not cleared yet"],
   ["wait_desserts","Cleared mains, no desserts","Mains cleared, desserts not served yet"],
   ["desserts","Had desserts","Desserts served, not cleared yet"]
@@ -234,7 +235,8 @@ const STAGES = {
   seated:           { code:"seated",   label:"Seated, waiting for starters",        short:"Seated",   cls:"st-seated",      anchor:"seated",           lim:"seated" },
   starters_served:  { code:"starters", label:"Has starters",                        short:"Starters", cls:"st-starters",    anchor:"starters_served",  lim:"starters" },
   starters_check:   { code:"starters", label:"Has starters (service checked)",      short:"Starters", cls:"st-starters",    anchor:"starters_served",  lim:"starters", tick:true },
-  starters_cleared: { code:"sorbet",   label:"Clear of starters, waiting for mains",short:"Sorbet",   cls:"st-gold-border", anchor:"starters_cleared", lim:"wait_mains" },
+  starters_cleared: { code:"waitsorbet", label:"Clear of starters, waiting for sorbet",short:"Sorbet due",cls:"st-gold-border",anchor:"starters_cleared", lim:"wait_sorbet" },
+  sorbet_served:    { code:"sorbet",   label:"Sorbet served, waiting for mains",    short:"Sorbet",   cls:"st-gold-border", anchor:"sorbet_served",    lim:"wait_mains" },
   mains_served:     { code:"mains",    label:"Has mains",                           short:"Mains",    cls:"st-mains",       anchor:"mains_served",     lim:"mains" },
   mains_check:      { code:"mains",    label:"Has mains (service checked)",         short:"Mains",    cls:"st-mains",       anchor:"mains_served",     lim:"mains", tick:true },
   mains_cleared:    { code:"waitdes",  label:"Clear of mains, waiting for desserts",short:"Dessert due",cls:"st-gold-border",anchor:"mains_cleared",   lim:"wait_desserts" },
@@ -349,9 +351,10 @@ function planSvg(){
 function rtFoot(t){
   const seats = Math.max(1, Number(t.seats) || 2);
   if (t.shape === "square") { const s = 0.55 + 0.2 * Math.min(seats, 8); return { w:s, h:s }; }
-  if (t.shape === "rect") { const w = 0.5 + 0.32 * seats, h = 0.9; return (t.rot || 0) % 180 ? { w:h, h:w } : { w, h }; }
+  if (t.shape === "rect") { const w = 0.5 + 0.32 * seats, h = 0.9; return { w, h }; }      // unrotated: the table's group is rotated when drawn, chairs and all (rtBox gives the turned footprint)
   const d = 0.55 + 0.19 * Math.min(seats, 12); return { w:d, h:d };      // round
 }
+function rtBox(t){ const f = rtFoot(t); return t.shape === "rect" && (t.rot || 0) % 180 ? { w:f.h, h:f.w } : f; }
 function rtChairs(t){
   const f = rtFoot(t), r = 0.13, seats = Math.max(1, Number(t.seats) || 2), out = [];
   if (t.shape === "round") { const R = f.w / 2 + 0.3; for (let i = 0; i < seats; i++) { const a = i / seats * Math.PI * 2 - Math.PI / 2; out.push([Math.cos(a) * R, Math.sin(a) * R]); } }
@@ -376,6 +379,16 @@ const RT_DEFS = `<defs>
   <pattern id="pGW" width=".5" height=".5" patternUnits="userSpaceOnUse"><rect width=".5" height=".5" fill="#fff"/><rect width=".25" height=".25" fill="#BDBDB8"/><rect x=".25" y=".25" width=".25" height=".25" fill="#BDBDB8"/></pattern>
   <pattern id="pGG" width=".5" height=".5" patternUnits="userSpaceOnUse"><rect width=".5" height=".5" fill="#E2B93B"/><rect width=".25" height=".25" fill="#4D604F"/><rect x=".25" y=".25" width=".25" height=".25" fill="#4D604F"/></pattern>
   <pattern id="pST" width=".5" height=".5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width=".5" height=".5" fill="#C62828"/><rect width=".25" height=".5" fill="#4D604F"/></pattern></defs>`;      // matches planSvg's own defs; an SVG with its own ids keeps them local, so having both on a page is fine
+/* Fixed parts of a room that are not tables (walls, doorways, bar, stairs), drawn under the tables. Keyed by the area name in the diary; room is 12.6 x 10.2.
+   George Ridley Room, from the hand-drawn plan of 23 Dec 2026: a wall across the room with two arched doorways joining the back part (top) to the front part. */
+const RT_DECOR = {
+  "George Ridley Room": `<g pointer-events="none" fill="none" stroke="#3F2F28" stroke-width=".12" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M0 5.9 H.81 V5.075 A.875 .875 0 0 1 2.56 5.075 V5.9 H7.78 V5.585 A1.385 1.385 0 0 1 10.55 5.585 V5.9 H12.6"/>
+      <rect x=".25" y="6.3" width=".75" height="2.7" rx=".05" fill="#E9E3D6" stroke-width=".07"/>
+      <rect x="3.3" y="9.5" width="2.9" height=".7" rx=".05" fill="#E9E3D6" stroke-width=".07"/>
+      <g fill="#8a7f78" stroke="none" font-size=".36" font-weight="700" text-anchor="middle"><text transform="translate(.72 7.65) rotate(-90)">BAR</text><text x="4.75" y="9.97">STAIRS</text>
+        <text x="1.68" y="5.55" font-size=".28" font-weight="600">doorway</text><text x="9.16" y="5.6" font-size=".28" font-weight="600">doorway</text></g></g>`,
+};
 function rtPlanSvg(plan, opts){
   const o = opts || {}, rooms = plan.rooms || {};
   const areas = Object.keys(rooms).length ? Object.keys(rooms) : [...new Set(plan.tables.map(t => t.area))];
@@ -384,7 +397,7 @@ function rtPlanSvg(plan, opts){
     const r = rooms[area] || { w:10, h:7 };
     const ts = plan.tables.filter(t => t.area === area && t.x != null && t.y != null);
     parts.push(`<g data-room="${esc(area)}" transform="translate(0 ${y})">
-      <rect width="${r.w}" height="${r.h}" fill="#FBF9F3" stroke="#3F2F28" stroke-width=".07"/>
+      <rect width="${r.w}" height="${r.h}" fill="#FBF9F3" stroke="#3F2F28" stroke-width=".07"/>${RT_DECOR[area] || ""}
       ${o.label === false ? "" : `<text x="${r.w / 2}" y="-.35" text-anchor="middle" font-size=".55" font-weight="700" fill="#3F2F28">${esc(area)}</text>`}
       ${ts.map(t => rtTableSvg(t, o)).join("")}</g>`);
     y += r.h + 1.7;
@@ -397,13 +410,13 @@ function alertsHtml(side){
   return `<div class="alerts"><b>Needs checking:</b>${reds.map(t => { const c = calc(side, t.key); return `<button class="chipbtn" data-t="${esc(t.key)}">${esc(t.name)} &middot; ${esc(c.short)} ${c.mins} min</button>`; }).join("")}</div>`;
 }
 function tallyHtml(side){
-  const n = { seated:0, starters:0, sorbet:0, mains:0, waitdes:0, desserts:0, clear:0, coffee:0 }; let people = 0;
+  const n = { seated:0, starters:0, waitsorbet:0, sorbet:0, mains:0, waitdes:0, desserts:0, clear:0, coffee:0 }; let people = 0;
   tableList(side).forEach(t => { const c = calc(side, t.key); if (n[c.code] != null) n[c.code]++; if (c.code !== "empty") people += (tdata(side, t.key).sitting || {}).size || 0; });
   const seatedAll = Object.values(n).reduce((a, b) => a + b, 0);
-  return `<div class="tally"><span><b>${seatedAll}</b> tables sat (${people} guests)</span><span>Waiting for starters <b>${n.seated}</b></span><span>Starters <b>${n.starters}</b></span><span>Sorbet <b>${n.sorbet}</b></span><span>Mains <b>${n.mains}</b></span><span>Dessert due <b>${n.waitdes}</b></span><span>Desserts <b>${n.desserts}</b></span><span>Cleared <b>${n.clear}</b></span><span>Coffee <b>${n.coffee}</b></span></div>`;
+  return `<div class="tally"><span><b>${seatedAll}</b> tables sat (${people} guests)</span><span>Waiting for starters <b>${n.seated}</b></span><span>Starters <b>${n.starters}</b></span><span>Sorbet due <b>${n.waitsorbet}</b></span><span>Sorbet <b>${n.sorbet}</b></span><span>Mains <b>${n.mains}</b></span><span>Dessert due <b>${n.waitdes}</b></span><span>Desserts <b>${n.desserts}</b></span><span>Cleared <b>${n.clear}</b></span><span>Coffee <b>${n.coffee}</b></span></div>`;
 }
 function legendHtml(){
-  const it = [["st-empty","Grey: nobody sat"],["st-seated","Chequered grey and white: seated, no starters yet"],["st-starters","Chequered green and gold: have starters"],["st-gold-border","Grey with a gold edge: clear of starters (sorbet), or clear of mains waiting for desserts"],["st-mains","Striped green and red: main courses"],["st-desserts","Blue: desserts"],["st-gold","Gold: clear of desserts"],["st-coffee","Brown: coffee offered"],["st-red","Solid red: needs checking"],["st-closed","Black: closed, no more bookings today"]];
+  const it = [["st-empty","Grey: nobody sat"],["st-seated","Chequered grey and white: seated, no starters yet"],["st-starters","Chequered green and gold: have starters"],["st-gold-border","Grey with a gold edge: clear of starters or sorbet served, waiting for the next course, or clear of mains waiting for desserts"],["st-mains","Striped green and red: main courses"],["st-desserts","Blue: desserts"],["st-gold","Gold: clear of desserts"],["st-coffee","Brown: coffee offered"],["st-red","Solid red: needs checking"],["st-closed","Black: closed, no more bookings today"]];
   return `<div class="legend">${it.map(([c, l]) => `<div><i class="${c}"></i><span>${l}</span></div>`).join("")}<div><i style="background:#D4A017;display:flex;align-items:center;justify-content:center"><span style="width:20px;height:20px;display:block">${tickSvg()}</span></i><span>Golden tick: service check done for the course on the table</span></div></div>`;
 }
 /* a short key that sits above the tables on the front page (the full wording is on the Red times tab) */
@@ -670,7 +683,7 @@ function bindRoomDrag(svg){
   svg.addEventListener("pointermove", e => {
     if (!rtDrag || rtDrag.svg !== svg) return;
     if (!rtDrag.moved && Math.hypot(e.clientX - rtDrag.sx, e.clientY - rtDrag.sy) < 6) return;
-    rtDrag.moved = true; const p = pt(e), r = S.rt.plan.rooms[rtDrag.t.area] || { w:10, h:7 }, f = rtFoot(rtDrag.t);
+    rtDrag.moved = true; const p = pt(e), r = S.rt.plan.rooms[rtDrag.t.area] || { w:10, h:7 }, f = rtBox(rtDrag.t);
     const x = Math.min(r.w - f.w / 2, Math.max(f.w / 2, round1(p.x - rtDrag.off.x))), y = Math.min(r.h - f.h / 2, Math.max(f.h / 2, round1(p.y - rtDrag.off.y)));
     rtDrag.t.x = x; rtDrag.t.y = y; rtDrag.g.setAttribute("transform", `translate(${x} ${y})`);
   });
