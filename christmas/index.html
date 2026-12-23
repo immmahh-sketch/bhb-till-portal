@@ -75,6 +75,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 #planOv{position:fixed;inset:0;z-index:300;background:#d9d6cf;overflow:auto;padding:14px}
 #planOv .planbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:297mm;margin:0 auto 12px}
 #planPaper{width:297mm;max-width:100%;margin:0 auto;color:#262626;font-family:Raleway,"Helvetica Neue",Arial,sans-serif;font-size:9pt;line-height:1.25}
+#planPaper.po{width:210mm}
 #planPaper .pg{background:#fff;padding:8mm 9mm;margin:0 0 10px;box-shadow:0 6px 24px rgba(0,0,0,.22);min-height:210mm;box-sizing:border-box}
 #planPaper .ph{display:flex;align-items:center;gap:12px;border-bottom:3px solid #C1A51D;padding:0 0 5px;margin:0 0 6px}
 #planPaper .ph img{height:26px;width:auto}
@@ -202,6 +203,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 @page brief{size:A4 portrait;margin:14mm}
 @page expo{size:A4 landscape;margin:8mm}
 @page cards{size:A4 landscape;margin:0}
+@page hostsheet{size:A4 portrait;margin:10mm}
 @media print{
   @page{size:A4 landscape;margin:6mm}
   html,body{background:#fff!important}
@@ -216,6 +218,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
   #planPaper{width:auto;max-width:none;margin:0}
   #planPaper .pg{box-shadow:none;margin:0;padding:2mm 3mm;min-height:0;break-after:page}
   #planPaper .pg:last-child{break-after:auto}
+  #planPaper .pg.host{page:hostsheet}
   #planPaper *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
@@ -1808,10 +1811,10 @@ function hostArrivalsPrint(d, side){
     const drinks = Number(g.drinks) || 0;
     return `<tr><td class="tm">${esc(g.time)}</td><td class="nm"><b>${esc(g.names)}</b></td><td class="tb"><b>${esc(g.table || "?")}</b></td>${side === "restaurant" ? `<td class="ar2">${esc(area)}</td>` : ""}<td class="gs"><b>${g.size}</b><span>${esc(gmix(g.adults, g.children, g.under3_seats || g.infants))}</span></td><td class="dr">${drinks > 0 ? "<b>\u00a3" + drinks.toFixed(2) + "</b>" : ""}</td><td class="chk"><span class="box"></span></td><td class="chk"><span class="box"></span></td></tr>`;
   }).join("");
-  const html = `<section class="pg">${hdr}<table class="host"><thead><tr><th style="width:16mm">Time</th><th>Name</th><th style="width:16mm">Table</th>${areaTh}<th style="width:26mm">Covers</th><th style="width:22mm">Drinks pre-order</th><th style="width:26mm" class="chk">Part arrived</th><th style="width:30mm" class="chk">Fully arrived and seated</th></tr></thead><tbody>${trs}</tbody></table></section>`;
+  const html = `<section class="pg host">${hdr}<table class="host"><thead><tr><th style="width:16mm">Time</th><th>Name</th><th style="width:16mm">Table</th>${areaTh}<th style="width:26mm">Covers</th><th style="width:22mm">Drinks pre-order</th><th style="width:26mm" class="chk">Part arrived</th><th style="width:30mm" class="chk">Fully arrived and seated</th></tr></thead><tbody>${trs}</tbody></table></section>`;
   const old = $("#planOv"); if (old) old.remove();
   const ov = document.createElement("div"); ov.id = "planOv";
-  ov.innerHTML = `<div class="planbar"><button type="button" class="btn" id="planGo">Print</button><button type="button" class="btn ghost" id="planX">Close</button><span class="small muted">A4 landscape, 1 page or more. If the print window asks, choose A4 and Landscape, and tick &ldquo;Background graphics&rdquo; for the colours.</span></div><div id="planPaper">${html}</div>`;
+  ov.innerHTML = `<div class="planbar"><button type="button" class="btn" id="planGo">Print</button><button type="button" class="btn ghost" id="planX">Close</button><span class="small muted">A4 portrait, 1 page or more. If the print window asks, choose A4 and Portrait, and tick &ldquo;Background graphics&rdquo; for the colours.</span></div><div id="planPaper" class="po">${html}</div>`;
   document.body.appendChild(ov);
   $("#planGo").onclick = () => window.print(); $("#planX").onclick = () => ov.remove();
 }
