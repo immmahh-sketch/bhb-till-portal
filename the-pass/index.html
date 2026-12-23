@@ -448,12 +448,27 @@ function applyZoom(){
   document.documentElement.style.setProperty("--vh", Math.round(window.innerHeight / (z / 100)) + "px");
   $$(".zoomval").forEach(n => { n.textContent = z + "%"; });
 }
-function setZoom(delta){ const z = Math.max(PZ.MIN, Math.min(PZ.MAX, (delta === 0 ? 100 : pageZoom() + delta))); try { localStorage.setItem("bhb_pass_zoom", String(z)); } catch(e){} if (delta === 0) setPlanScale(1); applyZoom(); }
+function setZoom(delta){ const z = Math.max(PZ.MIN, Math.min(PZ.MAX, (delta === 0 ? 100 : pageZoom() + delta))); try { localStorage.setItem("bhb_pass_zoom", String(z)); } catch(e){} applyZoom(); if (delta === 0) fitPlan(); }
 /* The live plan (Marquee and Restaurant): pinch with two fingers to zoom, drag with one finger or the mouse to move it, Ctrl + wheel to zoom on a computer.
    The plan has its own scale (--pp) on top of the page zoom; the 100% button puts both back. A drag does not open a table, a tap does. */
-const PP = { MIN:0.5, MAX:5 };
+const PP = { MIN:0.15, MAX:5 };
 function setPlanScale(v){ S.pp = Math.max(PP.MIN, Math.min(PP.MAX, v)); document.documentElement.style.setProperty("--pp", String(S.pp)); }
+/* Fit the whole plan on the screen (width and height): done when a plan first opens, when the 100% button is pressed, and again if the window changes size
+   (turning the tablet, full screen) until the person pinches or zooms it themselves. */
+function fitPlan(){
+  const wrap = $("#boardwrap"), svg = wrap && wrap.classList.contains("planwrap") ? wrap.querySelector("#plansvg") : null;
+  if (!svg) return;
+  const vb = svg.viewBox.baseVal; if (!vb || !vb.width || !vb.height) return;
+  const mh = parseFloat(getComputedStyle(wrap).maxHeight), avail = (isFinite(mh) ? mh : wrap.clientHeight) - 6;      // full screen has no max height: the box is as tall as the screen allows
+  const h1 = wrap.clientWidth * (pageZoom() / 100) * vb.height / vb.width;      // height of the plan when it is as wide as the box
+  setPlanScale(Math.min(1, avail / h1)); S.ppAuto = true;
+  wrap.scrollLeft = 0; wrap.scrollTop = 0;
+}
+let fitTimer = 0;
+function refitSoon(){ clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (S.ppAuto !== false) fitPlan(); }, 120); }
+window.addEventListener("resize", refitSoon);
 function planZoomAt(wrap, v, cx, cy){
+  S.ppAuto = false;
   const wr = wrap.getBoundingClientRect(), k = wrap.clientWidth / (wr.width || 1);
   const lx = (cx - wr.left) * k, ly = (cy - wr.top) * k;      // the point under the fingers, in the wrap's own pixels
   const fx = (wrap.scrollLeft + lx) / (wrap.scrollWidth || 1), fy = (wrap.scrollTop + ly) / (wrap.scrollHeight || 1);
@@ -512,7 +527,7 @@ function setFs(on){
     if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
   } catch(e){}
-  applyZoom(); window.scrollTo(0, 0);
+  applyZoom(); window.scrollTo(0, 0); refitSoon();
 }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && S.fs) setFs(false); });
 function renderBoard(){
@@ -537,6 +552,7 @@ async function viewSide(side){
   $("#views").onclick = e => { const t = e.target.closest("[data-t]"); if (t && S.view === side) openSheet(side, t.dataset.t); };
   if (!S.lay[side]) { try { await loadLayout(side); } catch(e){ $("#board").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } }
   renderBoard();
+  if (S.mode[side] === "plan") fitPlan();      // a plan opens fitted to the screen
 }
 async function loadLayout(side, force){
   const d = await call("layout", { side }); S.lay[side] = d; S.layAt = Date.now();
