@@ -27,7 +27,7 @@ using System.Runtime.InteropServices;
 public class BhbAwake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
 "@
 
-$VERSION = "2026-12-23a"
+$VERSION = "2026-12-23b"
 $SUPABASE = "https://safcrtrfdzsnftghibot.supabase.co"
 $KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU"
 
@@ -453,10 +453,51 @@ function Is-ServiceTime {      # when new checks can arrive: a carvery Sunday, o
 }
 function Queue-Url($copy, $status) {
   if ($copy -eq "botanicals") { return "print_jobs?destination=eq.botanicals&status=eq.$status&order=created_at.asc&limit=50&select=*" }
-  return "print_jobs?destination=eq.carvery&$copyFilter=eq.$copy&status=eq.$status&order=created_at.asc&limit=50&select=*"
+  # Christmas Day pre-order tickets (payload.xmas) are excluded here: Xmas-Queue-Url below handles them together, across copies, so a table's Kitchen/Pass/Drinks checks print one after another instead of all of one copy at a time.
+  return "print_jobs?destination=eq.carvery&$copyFilter=eq.$copy&payload-%3E%3Exmas=is.null&status=eq.$status&order=created_at.asc&limit=50&select=*"
+}
+# Christmas Day pre-order tickets, across whichever of kitchen/pass/bar this till has: fetched and printed in the exact order xmas-api queued them in (table by table, Kitchen then Pass then Drinks),
+# instead of the ordinary per-copy buckets below (which would print every table's Kitchen copy, then every table's Pass copy, defeating the point of printing one table's checks together to staple them).
+function Xmas-Queue-Url($status) {
+  $copyList = (@("bar", "kitchen", "pass") | Where-Object { $_ -in $checks }) -join ","
+  return "print_jobs?destination=eq.carvery&payload-%3E%3Exmas=eq.true&$copyFilter=in.($copyList)&status=eq.$status&order=created_at.asc&limit=200&select=*"
+}
+
+function Work-Queue-Xmas {
+  if (-not (@("bar", "kitchen", "pass") | Where-Object { $_ -in $checks })) { return }
+  $extra = ""
+  if ($role -eq "backup") {
+    $stuck = (Get-Date).ToUniversalTime().AddSeconds(-120).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    try { Rest (((Xmas-Queue-Url "printing") -replace "&order=.*$", "") + "&created_at=lt.$stuck") "PATCH" @{ status = "pending" } | Out-Null } catch {}
+    # 23 Dec 2026 (GM): if the main printer is genuinely still printing a Christmas ticket right now (not stuck), leave every pending one alone however long it has waited - a big batch takes a while to get through
+    # one at a time, and that is not the main printer failing. Only once nothing of this kind is actively printing does a pending one become this printer's to pick up.
+    $busy = Rows (Rest (((Xmas-Queue-Url "printing") -replace "&order=.*$", "") + "&limit=1&select=id"))
+    if ($busy.Count) { return }
+    $extra = "&created_at=lt." + (Get-Date).ToUniversalTime().AddSeconds(-$backupDelay).ToString("yyyy-MM-ddTHH:mm:ssZ")
+  }
+  $recent = "&created_at=gt." + (Get-Date).ToUniversalTime().AddHours(-6).ToString("yyyy-MM-ddTHH:mm:ssZ")
+  $jobs = Rows (Rest ((Xmas-Queue-Url "pending") + $extra + $recent))
+  if (-not $jobs.Count) { return }
+  if (-not (Printer-Ready)) { return }
+  foreach ($job in $jobs) {
+    if ($role -eq "backup") { $job.payload | Add-Member -NotePropertyName backup -NotePropertyValue $true -Force }
+    $label = "$($job.payload.copy) pre-order check, table $($job.payload.room_number)"
+    try {
+      $claimed = Rows (Rest "print_jobs?id=eq.$($job.id)&status=eq.pending" "PATCH" @{ status = "printing" } "return=representation")
+      if (-not $claimed.Count) { continue }      # another till or a retry already has it
+      Print-Job $job
+      Rest "print_jobs?id=eq.$($job.id)" "PATCH" @{ status = "printed"; printed_at = (Get-Date).ToUniversalTime().ToString("o") } | Out-Null
+      Log "printed $label"
+    } catch {
+      Log "FAILED to print $label : $($_.Exception.Message)"
+      try { Rest "print_jobs?id=eq.$($job.id)&status=eq.printing" "PATCH" @{ status = "pending" } | Out-Null } catch {}
+      return      # the printer is probably off or out of paper: stop here and try again next time, keeping the order
+    }
+  }
 }
 
 function Work-Queue {
+  Work-Queue-Xmas
   foreach ($copy in $checks) {
     $extra = ""
     if ($role -eq "backup") {
@@ -562,7 +603,10 @@ function Check-Update {
   } catch { Log "update check failed: $($_.Exception.Message)" }
 }
 Log "printer program started ($role, version $VERSION): $($checks -join ', '), mode $mode, '$($cfg.printer)$($cfg.port)'"
-if ($role -ne "backup") { foreach ($copy in $checks) { try { Rest ((Queue-Url $copy "printing") -replace "&order=.*$", "") "PATCH" @{ status = "pending" } | Out-Null } catch { Log "start-up release failed: $($_.Exception.Message)" } } }      # (a backup never touches the main printer's jobs)
+if ($role -ne "backup") {
+  foreach ($copy in $checks) { try { Rest ((Queue-Url $copy "printing") -replace "&order=.*$", "") "PATCH" @{ status = "pending" } | Out-Null } catch { Log "start-up release failed: $($_.Exception.Message)" } }      # (a backup never touches the main printer's jobs)
+  try { Rest ((Xmas-Queue-Url "printing") -replace "&order=.*$", "") "PATCH" @{ status = "pending" } | Out-Null } catch { Log "start-up release failed: $($_.Exception.Message)" }
+}
 while ($true) {
   [void][BhbAwake]::SetThreadExecutionState(0x80000001)      # do not let this till go to sleep while the program is running
   try { Work-Queue } catch { Log "check failed: $($_.Exception.Message)" }
