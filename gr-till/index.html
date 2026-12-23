@@ -371,13 +371,84 @@ function payDialog(t, ids, total){
   $("#p_card").onclick = () => { if (needWho()) cardScreen(t, ids, total); };
   $("#p_cash").onclick = () => { if (needWho()) cashScreen(t, ids, total); };
 }
+/* card on the Solo reader: the till sends the amount, the guest pays on the reader, and the server records the sale once SumUp says it is paid */
+let READER = null, WATCH = 0;
+async function findReader(){
+  if (READER) return READER;
+  const d = await call("reader.list", {});
+  const paired = (d.readers || []).filter(x => /paired/i.test(x.status));
+  if (!paired.length) return null;
+  let saved = ""; try { saved = localStorage.getItem("gr_reader_id") || ""; } catch(e){}
+  READER = paired.find(x => x.id === saved) || paired[0];
+  try { localStorage.setItem("gr_reader_id", READER.id); } catch(e){}
+  return READER;
+}
 function cardScreen(t, ids, total){
   overlay(`<div class="ovcard"><h3>Card payment</h3><div class="amt">${money(total)}</div>
-    <p>Take <b>${money(total)}</b> on the SumUp reader.<br>Type <b>George Ridley</b> as the description so the cash up can find it.</p>
-    <p class="muted">Then tap the button below once the reader shows the payment went through.</p>
-    <button class="btn big" id="c_ok">Card payment taken</button><button class="btn ghost big" id="c_x">Back</button></div>`);
+    <div id="c_rd" class="muted" style="min-height:24px;font-size:15px">Finding the card reader…</div>
+    <button class="btn big" id="c_send" disabled>Send ${money(total)} to the reader</button>
+    <p class="muted" style="font-size:13px">Or take it on the reader by hand: type <b>George Ridley</b> as the description so the cash up can find it, then tap below once it has gone through.</p>
+    <button class="btn ghost big" id="c_ok">Card payment taken by hand</button><button class="btn ghost big" id="c_x">Back</button></div>`);
   $("#c_x").onclick = () => payDialog(t, ids, total);
   $("#c_ok").onclick = () => recordSale(t, ids, total, "card", null);
+  $("#c_send").onclick = () => sendToReader(t, ids, total);
+  findReader().then(rd => {
+    if (!$("#c_rd")) return;
+    if (!rd) { $("#c_rd").textContent = "No card reader is ready. Check the Solo is switched on and connected, then try again."; return; }
+    $("#c_rd").textContent = `Reader: ${rd.name}`;
+    $("#c_send").disabled = false;
+  }).catch(e => { if ($("#c_rd")) { $("#c_rd").textContent = e.message; $("#c_rd").style.color = "var(--alert)"; } });
+}
+async function sendToReader(t, ids, total){
+  if (!READER) { toast("No card reader is ready.", true); return; }
+  const id = newId(), reader = READER, token = ++WATCH;
+  overlay(`<div class="ovcard"><h3>Card payment</h3><div class="amt">${money(total)}</div>
+    <p id="r_msg">Sending to the reader…</p>
+    <button class="btn ghost big" id="r_cancel" disabled>Cancel on the reader</button></div>`);
+  let attempt = 0;
+  for (;;) {
+    try { await call("reader.charge", { id, tab_id:t.id, line_ids:ids, reader_id:reader.id, team_member:S.who }); break; }
+    catch(e) {
+      attempt++;
+      if (e instanceof NetErr && attempt < 4) { await new Promise(r => setTimeout(r, 2000)); continue; }
+      toast(e instanceof NetErr ? "No connection to the till server. Check the reader before trying again." : e.message, true);
+      if (/already|reload/i.test(e.message)) { closeOv(); await loadTill(false); drawOrder(); } else cardScreen(t, ids, total);
+      return;
+    }
+  }
+  if ($("#r_msg")) $("#r_msg").textContent = "Ask the guest to tap, insert or wave their card on the reader.";
+  if ($("#r_cancel")) {
+    $("#r_cancel").disabled = false;
+    $("#r_cancel").onclick = async () => {
+      $("#r_cancel").disabled = true;
+      try { await call("reader.cancel", { id }); if ($("#r_msg")) $("#r_msg").textContent = "Stopping the reader…"; }
+      catch(e){ toast(e.message, true); if ($("#r_cancel")) $("#r_cancel").disabled = false; }
+    };
+  }
+  watchReader(id, t, ids, total, token);
+}
+async function watchReader(id, t, ids, total, token){
+  for (;;) {
+    await new Promise(r => setTimeout(r, 2000));
+    if (token !== WATCH) return;
+    let res;
+    try { res = await call("reader.status", { id }); }
+    catch(e){ if (!(e instanceof NetErr)) toast(e.message, true); continue; }
+    if (token !== WATCH) return;
+    if (res.status === "successful") {
+      const set = new Set(ids); t.lines.forEach(l => { if (set.has(l.id)) l.sale_id = id; });
+      doneScreen({ total, method:"card", change:null, receipt:res.receipt, tab:t }); return;
+    }
+    if (res.status === "failed" || res.status === "cancelled" || res.status === "amount_mismatch") {
+      const why = res.status === "amount_mismatch" ? "The amount SumUp has does not match the till, so nothing has been recorded. Check the reader's history with GM before taking anything else."
+        : res.status === "cancelled" ? "The payment was cancelled on the reader. Nothing has been taken."
+        : `The payment did not go through${res.failure_reason ? ` (${esc(res.failure_reason)})` : ""}. Nothing has been taken.`;
+      overlay(`<div class="ovcard"><h3>Not paid</h3><p>${why}</p><button class="btn big" id="r_again">Try again</button><button class="btn ghost big" id="r_back">Back to the tab</button></div>`);
+      $("#r_again").onclick = () => cardScreen(t, ids, total);
+      $("#r_back").onclick = () => payDialog(t, ids, total);
+      return;
+    }
+  }
 }
 function cashScreen(t, ids, total){
   const buttons = [["Exact", total], ["£5", 5], ["£10", 10], ["£20", 20], ["£50", 50]];
