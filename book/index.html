@@ -116,6 +116,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const gbp = n => "£" + Number(n).toLocaleString("en-GB", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
 const timeLabel = t => { const [h, m] = t.split(":").map(Number); return (h > 12 ? h - 12 : h) + (m ? ":" + String(m).padStart(2, "0") : "") + (h >= 12 ? "pm" : "am"); };
+const dateWord = iso => { try { return new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); } catch (e) { return iso; } };
 const nums = (lo, hi, sel) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(n => '<option value="' + n + '"' + (n === sel ? " selected" : "") + '>' + n + '</option>').join("");
 let I = null, EV = null, OPTS = [], BUSY = false;
 
@@ -135,9 +136,12 @@ const PHOTOS = {
 };
 const ORN = '<svg class="orn" aria-hidden="true"><use href="#holly"/></svg>';
 function pics(e){
+  if (e.image_url) return '<div class="pics one"><img src="' + esc(e.image_url) + '" alt="' + esc(e.title) + '" loading="lazy" onload="tellHeight()"></div>';
   const p = PHOTOS[e.title]; if (!p) return "";
   return '<div class="pics ' + (p.poster ? "poster" : p.imgs.length === 1 ? "one" : "") + '">' + p.imgs.map(n => '<img src="img/' + n + '.jpg" alt="' + esc(p.alt + ", " + e.short) + '" loading="lazy" onload="tellHeight()">').join("") + '</div>';
 }
+/** "Book N, get one free": the extra places this many paid tickets earn. Mirrors the server's own rule (freeAdultsFor in xmas-api). */
+function freeAdultsFor(e, paid){ return e.free_per_paid > 0 ? Math.floor(paid / e.free_per_paid) : 0; }
 function tiles(){
   const seen = [], out = [];
   I.events.forEach(e => {
@@ -172,6 +176,8 @@ function infoCard(e){
     (e.includes.length ? '<p style="margin:14px 0 2px"><b>' + (e.kind === "day" ? "Included" : "Your ticket includes") + '</b></p><ul class="inc">' + e.includes.map(t => '<li>' + esc(t) + '</li>').join("") + '</ul>' : "") +
     (e.staff ? '<div class="note"><b>Staff price: ' + gbp(e.staff.price) + ' per ticket</b> (usual price ' + gbp(e.staff.usual) + '). You pay in full when you book.</div><div class="note"><b>Staff ticket terms</b><ul class="inc" style="margin:6px 0 0">' + e.staff.terms.map(t => '<li>' + esc(t) + '</li>').join("") + '</ul></div>' : e.voucher ? '<div class="note"><b>Voucher applied: ' + gbp(e.voucher.price) + ' per ticket</b> (usual price ' + gbp(e.voucher.usual) + ')' + (e.voucher.drink ? ', and every ticket includes a free drink, which a ticket does not normally include: ' + esc(e.voucher.drinks.join(", ").replace(/, ([^,]*)$/, " or $1").toLowerCase()) + ' (worth up to ' + gbp(e.voucher.drink_value) + '). You choose it on the pre-order form we email you' : '') + '. You pay in full when you book.</div>' + (e.voucher.terms.length ? '<div class="note"><b>Voucher terms</b><ul class="inc" style="margin:6px 0 0">' + e.voucher.terms.map(t => '<li>' + esc(t) + '</li>').join("") + '</ul></div>' : "")
       : '<div class="note"><b>Price:</b> ' + esc(price) + (e.kind === "day" ? ' You pay in full when you book, and all bookings are non-refundable.' : ' You pay in full when you book.') + '</div>' + (e.has_voucher ? voucherBox(e) : "")) +
+    (!e.staff && e.early_bird ? '<div class="note"><b>Early-bird rate: ' + gbp(e.early_bird.price_adult) + ' per ticket</b> (usual price ' + gbp(e.early_bird.usual_adult) + '), if you book and pay in full by ' + esc(dateWord(e.early_bird.until)) + (e.early_bird.shot ? '. Includes a free shot on arrival for everyone in your party' : '') + '.</div>' : "") +
+    (e.free_per_paid ? '<div class="note"><b>Book ' + e.free_per_paid + ', get one free.</b> For every ' + e.free_per_paid + ' tickets you pay for, we add one more place free, automatically, when you book.</div>' : "") +
     (e.few ? '<div class="warn"><b>Only ' + e.few + ' place' + (e.few === 1 ? "" : "s") + ' left.</b></div>' : "") + '</div>';
 }
 function closedCard(e){
@@ -198,7 +204,7 @@ function formCard(e){
       '<div class="cols two" style="margin-top:6px"><div><label class="f" for="u3" style="font-size:14px">Under 3s not having their own meal (free)</label><select id="u3">' + nums(0, 10, 0) + '</select></div><div><label class="f" for="hc" style="font-size:14px">High chairs needed</label><select id="hc">' + nums(0, 10, 0) + '</select></div></div>' +
       '<label class="f" for="dietary" style="margin-top:12px">Allergies or dietary needs for the whole party (optional)</label><textarea id="dietary" maxlength="1500"></textarea>'
     : "";
-  return '<form class="card" id="form" novalidate><h2>Your booking</h2>' + who + when + mealsBlock +
+  return '<form class="card" id="form" novalidate><h2>Your booking</h2>' + who + '<div id="freeNote"></div>' + when + mealsBlock +
     '<div class="qrow"><label class="f" for="name">Your name<span class="req">*</span></label><input type="text" id="name" maxlength="80" autocomplete="name"></div>' +
     '<div class="qrow"><label class="f" for="email">Email address<span class="req">*</span></label><p class="hint">' + (e.staff ? 'Staff tickets: use the work email address you sign in to the staff portal with. Your confirmation is sent here.' : 'Your confirmation is sent here.') + '</p><input type="email" id="email" maxlength="120" autocomplete="email"></div>' +
     '<div class="qrow"><label class="f" for="phone">Phone number<span class="req">*</span></label><input type="tel" id="phone" maxlength="30" autocomplete="tel" inputmode="tel"></div>' +
@@ -212,7 +218,11 @@ function formCard(e){
 function val(id){ const el = $("#" + id); return el ? (el.value || "").trim() : ""; }
 function counts(){ return { adults: val("adults") === "more" ? Math.floor(Number(val("adultsMore"))) || 0 : Number(val("adults")) || 0, children: EV.kind === "day" ? Number(val("children")) || 0 : 0, infants: EV.kind === "day" ? Number(val("infants")) || 0 : 0 }; }
 function total(){ const c = counts(), p = EV.prices; return c.adults * p.adult + c.children * (p.child || 0) + c.infants * (p.infant || 0); }
-function paintTotal(){ const t = $("#total"); if (t) t.textContent = gbp(total()); const g = $("#go"); if (g) g.textContent = "Pay " + gbp(total()) + " and book"; }
+function paintTotal(){
+  const t = $("#total"); if (t) t.textContent = gbp(total());
+  const g = $("#go"); if (g) g.textContent = "Pay " + gbp(total()) + " and book";
+  const fn = $("#freeNote"); if (fn && EV) { const free = freeAdultsFor(EV, counts().adults); fn.innerHTML = free ? '<p class="hint" style="margin:-2px 0 10px"><b>' + free + ' free place' + (free === 1 ? "" : "s") + ' included</b> (book ' + EV.free_per_paid + ', get one free) - we have added ' + (free === 1 ? "it" : "them") + ' to your party below.</p>' : ""; }
+}
 function accessNow(){ const r = document.querySelector('input[name="access"]:checked'); return r ? r.value === "yes" : null; }
 
 let TIMES_SEQ = 0;
@@ -240,7 +250,7 @@ function slotChanged(){
 }
 const WTOK = /^[0-9a-f]{32}$/.test(Q.get("w") || "") ? Q.get("w") : "";      // the link from the waiting-list email: it takes that guest off the list once they have booked
 let MEALSAVE = {};
-function guestKinds(){ const c = counts(); return [].concat(Array(c.adults).fill("adult"), Array(c.children).fill("child"), Array(c.infants).fill("infant")); }
+function guestKinds(){ const c = counts(), free = EV ? freeAdultsFor(EV, c.adults) : 0; return [].concat(Array(c.adults + free).fill("adult"), Array(c.children).fill("child"), Array(c.infants).fill("infant")); }
 function guestLabel(kinds, i){ const kind = kinds[i], n = kinds.slice(0, i + 1).filter(k => k === kind).length; return (kind === "adult" ? "Adult " : kind === "child" ? "Child " : "Under 3 (eating) ") + n; }
 function dishOpts(list, sel){ return '<option value="">Choose...</option>' + list.map(d => '<option value="' + esc(d.key) + '"' + (d.key === sel ? " selected" : "") + '>' + esc(d.name) + (d.tags ? " (" + esc(d.tags) + ")" : "") + '</option>').join(""); }
 function saveMeals(){ const k = guestKinds().length; for (let i = 0; i < Math.max(k, 40); i++) { const el = $("#g" + i + "_main") || $("#g" + i + "_starter"); if (!el && i >= k) break; ["starter", "main", "dessert", "diet"].forEach(f => { const x = $("#g" + i + "_" + f); if (x) MEALSAVE[i + "|" + f] = x.value; }); } }
