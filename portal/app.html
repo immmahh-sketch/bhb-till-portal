@@ -431,7 +431,7 @@ body.hkmode #app{padding-bottom:40px}
          this href instead of doing nothing. A cache-busting query string
          forces an actual fresh network request for a URL that's never been
          cached before, rather than reusing whatever cached this page. -->
-    <a href="./?nocache=1" onclick="continueInBrowser();return false;" class="muted" style="display:block;margin-top:14px;font-size:12px">Having trouble? Continue in browser</a>
+    <a href="./?nocache=1" onclick="continueInBrowser(true);return false;" class="muted" style="display:block;margin-top:14px;font-size:12px">Having trouble? Continue in browser</a>
   </div>
 </div>
 
@@ -3241,7 +3241,10 @@ function devicePlatform(){
 // everywhere; the real cause was the #install CSS rule above overriding
 // the hidden attribute. This logic was fine the whole time.)
 function hasHomeScreen(){ return devicePlatform() !== "desktop"; }
-function mustInstall(){ return hasHomeScreen() && !isStandalone(); }
+// A device that cannot add the icon (some tablets: no Install / Add to Home
+// screen in Chrome at all) is let through once, on purpose, and remembered.
+function browserOk(){ try{ return localStorage.getItem("bhb_browser_ok") === "1"; }catch(e){ return false; } }
+function mustInstall(){ return hasHomeScreen() && !isStandalone() && !browserOk(); }
 
 // Chrome hands over a real install prompt, but only if this is kept from
 // the moment it fires.
@@ -3281,6 +3284,18 @@ function renderInstallScreen(){
     }
   }
 
+  if (p === "android") {
+    // Some tablets never offer Install / Add to Home screen. After a few
+    // seconds with no install prompt, offer the way through plainly.
+    clearTimeout(window.__noInstallT);
+    window.__noInstallT = setTimeout(()=>{
+      const el = $("#installStuck");
+      if (!el || deferredInstall || el.querySelector("#useBrowser")) return;
+      el.insertAdjacentHTML("afterbegin", `<div class="notice" id="useBrowser" style="margin-bottom:10px">
+        No Install or Add to Home screen option in the menu? Some tablets don't offer one.
+        <button onclick="continueInBrowser(true)" style="margin-top:8px">Use the portal in this browser instead</button></div>`);
+    }, 6000);
+  }
   h += `<p style="margin-top:4px">Once it's added, close this tab and open <strong>BHB Staff</strong> from your home screen — it opens straight to the portal. For safety it signs you out after a few minutes without use.</p>
     <button onclick="recheckStandalone()">I've added it — check again</button>
     <div id="installStuck"></div>`;
@@ -3343,7 +3358,8 @@ function proceedPastInstallGate(){
 
 // Escape hatch for the rare case this gate misfires on a desktop browser -
 // lets anyone past it without needing DevTools.
-function continueInBrowser(){
+function continueInBrowser(remember){
+  if (remember) { try{ localStorage.setItem("bhb_browser_ok","1"); }catch(e){} }
   $("#install").hidden = true;
   $("#gate").style.display = "";
   $("#app").hidden = false;
