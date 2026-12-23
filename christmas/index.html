@@ -115,6 +115,21 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 #planPaper table.lt td.wh{font-size:8pt;color:#5E4E33}
 #planPaper table.lt td.ar{text-align:center}
 #planPaper .box{display:inline-block;width:5.5mm;height:5.5mm;border:1.4px solid #3F2F28;border-radius:1mm;background:#fff}
+/* ---- host arrivals sheet: a plain tick-off list for whoever is on the door, in big easy-to-read type with two-tone rows */
+#planPaper table.host{width:100%;border-collapse:collapse;font-size:10.5pt}
+#planPaper table.host thead{display:table-header-group}
+#planPaper table.host th{text-align:left;font-size:8pt;letter-spacing:.1em;text-transform:uppercase;color:#fff;background:#3F2F28;padding:4px 6px;font-weight:600}
+#planPaper table.host th.chk{text-align:center}
+#planPaper table.host td{padding:4px 6px;border-bottom:1px solid #D9D6CB;vertical-align:middle;height:9.5mm;box-sizing:border-box}
+#planPaper table.host tr{break-inside:avoid}
+#planPaper table.host tbody tr:nth-child(even){background:#F2EEE0}
+#planPaper table.host td.tm{font-weight:800;font-size:13pt;white-space:nowrap}
+#planPaper table.host td.tb b{font-family:"Cormorant Garamond",Georgia,serif;font-size:16pt;color:#3F2F28}
+#planPaper table.host td.nm b{font-size:11.5pt}
+#planPaper table.host td.ar2{font-size:9.5pt;font-weight:700;letter-spacing:.03em;color:#5E4E33;white-space:nowrap}
+#planPaper table.host td.gs b{font-size:12pt}
+#planPaper table.host td.gs span{display:block;font-size:8pt;color:#6B5B5B}
+#planPaper table.host td.chk{text-align:center}
 #planPaper .tag{display:inline-block;font-size:6.5pt;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border-radius:2px;padding:0 3px;margin-left:4px;vertical-align:1px;background:#F4EFD3;color:#6B5B20}
 #planPaper .tag.acc{background:#8A1C2B;color:#fff}#planPaper .tag.rd{background:#DCE8F4;color:#1E4A73}
 
@@ -1630,7 +1645,7 @@ function renderDiary(){
     return `<div class="dgp ${c}" style="width:${DG.COL}px" title="${p.used} arriving at ${p.time}; room for ${p.allowed}">${p.used || ""}</div>`; }).join("")}</div></div>`;
   const wait = d.waiting.slice().sort((a, b) => (b.submitted - a.submitted) || a.lead.localeCompare(b.lead));
   $("#views").innerHTML = `<div class="pagehead"><h2>Christmas Day diary</h2><span class="hint">${esc(d.event.when)}. Arrivals every 15 minutes, 12:00 to 16:00, 15 covers a slot on each side.</span><span class="spacer"></span>
-      <button class="btn small ghost" data-dg="print">Print table plan</button> <button class="btn small ghost" data-dg="report">Download booking report</button> ${edit ? `<button class="btn small ghost" data-dg="kprint">Print pre-orders via kitchen printer</button> <button class="btn small ghost" data-dg="ktest">Test the kitchen printer</button> ` : ""}${edit ? `<button class="btn small" data-dg="alloc">Place new pre-orders</button> <button class="btn small ghost" data-dg="tables">Restaurant tables</button> <button class="btn small ghost" data-dg="more">More</button>` : ""}</div>
+      <button class="btn small ghost" data-dg="print">Print table plan</button> <button class="btn small ghost" data-dg="hostprint">Print host arrivals sheet</button> <button class="btn small ghost" data-dg="report">Download booking report</button> ${edit ? `<button class="btn small ghost" data-dg="kprint">Print pre-orders via kitchen printer</button> <button class="btn small ghost" data-dg="ktest">Test the kitchen printer</button> ` : ""}${edit ? `<button class="btn small" data-dg="alloc">Place new pre-orders</button> <button class="btn small ghost" data-dg="tables">Restaurant tables</button> <button class="btn small ghost" data-dg="more">More</button>` : ""}</div>
     <div class="tiles"><div class="tile"><div class="v">${t.placed_covers}</div><div class="l">covers placed</div><div class="s">of ${t.covers} booked${t.manual_covers ? `. Includes ${t.manual_covers} from ${t.manual} ResDiary booking${t.manual === 1 ? "" : "s"}, not yet in TicketSource` : ""}</div></div><div class="tile"><div class="v">${t.restaurant_covers}</div><div class="l">Restaurant</div></div><div class="tile"><div class="v">${t.marquee_covers}</div><div class="l">Marquee</div><div class="s">${d.sides.marquee.tables.length} tables so far</div></div><div class="tile"><div class="v">${t.waiting}</div><div class="l">not placed</div><div class="s">waiting for a pre-order or room</div></div></div>
     ${t.restaurant_tables_loaded ? "" : `<div class="flags"><b>The Restaurant's tables are not loaded yet</b>Until they are, Restaurant bookings are only held to the arrival limits and show without a table. Press <b>Restaurant tables</b> and paste the list from ResDiary (name and seats), and everything is placed again onto real tables.</div>`}
     <div class="card" style="padding:0;overflow:hidden"><div class="dgw"><div style="width:${DG.LEFT + total}px">
@@ -1759,6 +1774,30 @@ function dgFree(side, table, seats, time){
 }
 const minToStr = n => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
 /* ====================================================================== print the table plan */
+/* A plain tick-off sheet for whoever is on the door: one line per table (linked bookings already merged into one line by the diary), big
+   type, two-tone rows. "d" is the diary object already loaded by the Restaurant or Marquee view (admin.diary); "side" picks which. */
+function hostArrivalsPrint(d, side){
+  if (!d) return;
+  const fmtDay = new Intl.DateTimeFormat("en-GB", { weekday:"long", day:"numeric", month:"long", year:"numeric", timeZone:"Europe/London" }).format(new Date(d.show.starts_at));
+  const now = new Intl.DateTimeFormat("en-GB", { day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", timeZone:"Europe/London" }).format(new Date());
+  const parts = tb => String(tb || "").split("+").map(x => x.trim()).filter(Boolean);
+  const AREA_LABEL = { "Main Restaurant":"Restaurant", "Orangery":"Orangery", "George Ridley Room":"George Ridley" };
+  const areaOf = {}; (d.sides[side]?.tables || []).forEach(t => { areaOf[t.name] = AREA_LABEL[t.area] || t.area || ""; });
+  const rows = d.placed.filter(g => g.side === side).slice().sort((a, b) => dgMin(a.time) - dgMin(b.time) || a.names.localeCompare(b.names));
+  const tot = rows.reduce((t, g) => t + g.size, 0);
+  const hdr = `<div class="ph"><img src="../app/logo-dark.png" alt=""><div class="tt"><h1>${esc(side === "marquee" ? "Marquee: who's here" : "Restaurant: who's here")}</h1><div class="sub">${esc(side === "marquee" ? fmtDay : "Restaurant, Orangery and George Ridley Room \u00b7 " + fmtDay)}</div></div><div class="tot"><b>${tot} covers</b>${rows.length} booking${rows.length === 1 ? "" : "s"} \u00b7 printed ${esc(now)}</div></div>`;
+  const areaTh = side === "restaurant" ? `<th style="width:26mm">Area</th>` : "";
+  const trs = rows.map(g => {
+    const area = side === "restaurant" ? (areaOf[parts(g.table)[0]] || "") : "";
+    return `<tr><td class="tm">${esc(g.time)}</td><td class="tb"><b>${esc(g.table || "?")}</b></td><td class="nm"><b>${esc(g.names)}</b></td>${side === "restaurant" ? `<td class="ar2">${esc(area)}</td>` : ""}<td class="gs"><b>${g.size}</b><span>${esc(gmix(g.adults, g.children, g.under3_seats || g.infants))}</span></td><td class="chk"><span class="box"></span></td><td class="chk"><span class="box"></span></td></tr>`;
+  }).join("");
+  const html = `<section class="pg">${hdr}<table class="host"><thead><tr><th style="width:16mm">Time</th><th style="width:18mm">Table</th><th>Name</th>${areaTh}<th style="width:28mm">Covers</th><th style="width:26mm" class="chk">Part arrived</th><th style="width:30mm" class="chk">Fully arrived and seated</th></tr></thead><tbody>${trs}</tbody></table></section>`;
+  const old = $("#planOv"); if (old) old.remove();
+  const ov = document.createElement("div"); ov.id = "planOv";
+  ov.innerHTML = `<div class="planbar"><button type="button" class="btn" id="planGo">Print</button><button type="button" class="btn ghost" id="planX">Close</button><span class="small muted">A4 landscape, 1 page or more. If the print window asks, choose A4 and Landscape, and tick &ldquo;Background graphics&rdquo; for the colours.</span></div><div id="planPaper">${html}</div>`;
+  document.body.appendChild(ov);
+  $("#planGo").onclick = () => window.print(); $("#planX").onclick = () => ov.remove();
+}
 function dgPrint(){
   const d = S.dg; if (!d) return;
   const fmtDay = new Intl.DateTimeFormat("en-GB", { weekday:"long", day:"numeric", month:"long", year:"numeric", timeZone:"Europe/London" }).format(new Date(d.show.starts_at));
@@ -1852,6 +1891,7 @@ async function dgKitchenTest(){
 const loadExcelJS = () => new Promise((res, rej) => { if (window.ExcelJS) return res(window.ExcelJS); const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"; s.onload = () => window.ExcelJS ? res(window.ExcelJS) : rej(new Error("no")); s.onerror = () => rej(new Error("no")); document.head.appendChild(s); });
 async function dgAct(a, btn){
   if (a === "print") return dgPrint();
+  if (a === "hostprint") return hostArrivalsPrint(S.dg, "restaurant");
   if (a === "report") {
     if (btn) { btn.disabled = true; btn.textContent = "Preparing..."; }
     try {
@@ -2326,7 +2366,7 @@ function renderMarquee(){
   const furn = [["trestle", "Trestles"], ["round10", "6ft rounds"], ["round8", "5ft rounds"], ["small4", "Small square tables"]].filter(([k]) => used[k] || inv[k] != null).map(([k, l]) => `<div><span class="mqkey" style="background:${MQ.TYPES[k].fill}"></span>${l}: <b>${used[k] || 0}</b>${inv[k] != null ? ` of ${inv[k]}` : " (hire as needed)"}</div>`).join("");
   const un = rec.unassigned, oldPlan = plan.teams !== MQ.TEAMS;
   $("#views").innerHTML = `<div class="pagehead"><h2>Marquee table plan</h2><span class="hint">${m.bookings.length} bookings, ${m.bookings.reduce((t, b) => t + b.size, 0)} guests, from the Diary. Room 34.4 m x 14.75 m, two teams (left and right of the middle). ${edit ? "Drag a table to move it; click a table to change who sits there." : "Click a table to see who sits there."}</span><span class="spacer"></span>
-      <button class="btn small" data-mq="print">Print the plan</button> <button class="btn small ghost" data-mq="full">Full screen</button> ${edit ? `<button class="btn small ghost" data-mq="add">Add a table</button> <button class="btn small ghost" data-mq="furn">Furniture we have</button> <button class="btn small ghost" data-mq="rebuild">Rebuild automatically</button>` : ""}</div>
+      <button class="btn small" data-mq="print">Print the plan</button> <button class="btn small ghost" data-mq="hostprint">Print host arrivals sheet</button> <button class="btn small ghost" data-mq="full">Full screen</button> ${edit ? `<button class="btn small ghost" data-mq="add">Add a table</button> <button class="btn small ghost" data-mq="furn">Furniture we have</button> <button class="btn small ghost" data-mq="rebuild">Rebuild automatically</button>` : ""}</div>
     ${oldPlan ? `<div class="flags"><b>This plan was laid out for three sections</b>The room now has two teams. The tables are still where they were, but they were not arranged to keep the two teams evenly busy.${edit ? ` <button class="btn small" data-mq="rebuild2" style="margin-left:8px">Rebuild for two teams</button>` : ""}</div>` : ""}
     <div class="mqbar"><button class="btn small ghost" data-mq="prev" aria-label="Earlier">&lsaquo;</button><select id="mqAt" aria-label="Time of day">${timeOpts}</select><button class="btn small ghost" data-mq="next" aria-label="Later">&rsaquo;</button>
       <span class="small muted">${m.at == null ? "Showing the whole day: each table shows its first booking." : "Showing who is at each table at " + MQ.hm(m.at) + "; faded tables are free."}</span><span class="spacer"></span><span class="small muted" id="mqSaved">${esc(m.err || (m.dirty ? "Saving…" : m.saved))}</span></div>
@@ -2347,6 +2387,7 @@ function mqAct(a){
   if (a === "prev" || a === "next") { const cur = m.at == null ? (a === "next" ? MQ.T0 - MQ.STEP : MQ.T1) : m.at, n = cur + (a === "next" ? MQ.STEP : -MQ.STEP); m.at = n < MQ.T0 || n >= MQ.T1 ? null : n; return renderMarquee(); }
   if (a === "full" || a === "unfull") { m.full = a === "full"; return renderMarquee(); }
   if (a === "print") return mqPrint();
+  if (a === "hostprint") return hostArrivalsPrint(m.diary, "marquee");
   if (a === "add") return mqAddTable();
   if (a === "furn") return mqFurniture();
   if (a === "rebuild2") { if (!confirm("Rebuild the plan for two teams? Every table goes back to where the plan would put it, and any tables you moved or changed by hand are lost.")) return; m.plan = MQ.autoLayout(m.bookings, m.plan && m.plan.inventory); mqChanged(); return renderMarquee(); }
