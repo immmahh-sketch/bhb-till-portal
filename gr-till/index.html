@@ -308,12 +308,14 @@ function drawOrderBox(){
     <div class="muted" style="font-size:12px;margin-top:8px">${gl.length ? "Un-tick anything that is not being paid for now (to split the bill)." : ""}</div>
     <div class="totalv" id="otot">${money(selTotal())}</div>
     ${gl.length && selTotal() !== total ? `<div class="muted" style="margin:-6px 0 8px">of ${money(total)} on the tab</div>` : ""}
+    ${gl.length ? `<button class="btn ghost big" id="bill" style="margin-bottom:8px">Print bill</button>` : ""}
     <button class="btn big" id="pay" ${selIds().length ? "" : "disabled"}>Pay ${selIds().length ? money(selTotal()) : ""}</button>
     ${!gl.length && t.source === "manual" ? `<button class="btn ghost big" id="hidetab" style="margin-top:8px">Remove this tab</button>` : ""}`;
   $$("[data-k]", box).forEach(c => c.addEventListener("change", () => { S.sel[c.dataset.k] = c.checked; drawOrderBox(); }));
   $$("[data-minus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.minus); if (g) removeLine(g.ids[g.ids.length - 1]); }));
   $$("[data-plus]", box).forEach(b => b.addEventListener("click", () => { const g = gl.find(x => x.key === b.dataset.plus); if (g) dupLine(g); }));
   const pay = $("#pay", box); if (pay) pay.onclick = () => payDialog(t, selIds(), selTotal());
+  const bill = $("#bill", box); if (bill) bill.onclick = () => printBill(t);
   // the pinned bar on phones and tablets: who, how many items, the total, and Pay, so nothing is scrolled for
   const pb = $("#pb_pay"), pv = $("#pb_view");
   if (pb && pv) {
@@ -484,9 +486,12 @@ function doneScreen(d){
   overlay(`<div class="ovcard"><h3>Thank you</h3><div class="amt">${money(d.total)}</div>
     <p>${d.method === "cash" ? `Cash taken. ${d.change != null ? `<b>Change ${money(d.change)}</b>` : ""}` : "Card payment recorded."}</p>
     ${d.offline ? `<div class="note">The connection dropped. This payment is kept on this device and will be sent as soon as it is back.</div>` : ""}
-    ${d.receipt ? `<button class="btn ghost big" id="d_rc">Print a receipt</button>` : ""}
+    ${d.receipt ? `<div id="d_prompt"><p style="margin-top:14px"><b>Print a receipt?</b></p><button class="btn ghost big" id="d_rc">Yes, print it</button><button class="btn ghost big" id="d_no">No thanks</button></div>` : ""}
     <button class="btn big" id="d_ok">Next tab</button></div>`);
-  if (d.receipt) $("#d_rc").onclick = () => printReceipt(d.receipt);
+  if (d.receipt) {
+    $("#d_rc").onclick = () => { printReceipt(d.receipt); $("#d_prompt").remove(); };
+    $("#d_no").onclick = () => $("#d_prompt").remove();
+  }
   $("#d_ok").onclick = () => { closeOv(); S.cur = null; S.sel = {}; drawTabs(); };
 }
 function receiptHtml(r){
@@ -501,9 +506,28 @@ function receiptHtml(r){
 }
 function printWin(title, body){
   const w = window.open("", "_blank"); if (!w) { toast("Allow pop-ups to print.", true); return; }
-  w.document.write(`<!doctype html><title>${esc(title)}</title><style>body{font:14px/1.4 Arial,sans-serif;margin:16px;max-width:340px}h2{margin:0 0 6px;font-size:18px}hr{border:0;border-top:1px dashed #999;margin:8px 0}.row{display:flex;justify-content:space-between;gap:10px}.big{font-weight:700;font-size:16px}@media print{button{display:none}}</style>${body}<p><button onclick="print()">Print</button></p>`); w.document.close();
+  w.document.write(`<!doctype html><title>${esc(title)}</title><style>body{font:14px/1.4 Arial,sans-serif;margin:16px;max-width:340px}h2{margin:0 0 6px;font-size:18px}hr{border:0;border-top:1px dashed #999;margin:8px 0}.row{display:flex;justify-content:space-between;gap:10px}.big{font-weight:700;font-size:16px}@page{size:80mm auto;margin:2mm}@media print{body{margin:0;max-width:none;width:72mm}button{display:none}}</style>${body}<p><button onclick="print()">Print</button></p>`); w.document.close();
 }
 const printReceipt = r => printWin("Receipt", receiptHtml(r));
+/* a bill for the table: what is on the tab so far, not a VAT receipt */
+async function billFor(t){
+  let st = S.settings; if (!st) { try { st = (await call("settings.get")).settings; } catch(e){ st = null; } }
+  st = st || { business_name:"Black Horse Beamish", address_lines:"George Ridley Room\nRed Row Estate, Beamish, Co. Durham DH9 0RW", vat_no:"GB113205865", footer:"Thank you, and a very Merry Christmas." };
+  const gl = groupedLines(t), total = tabBal(t);
+  return `<div class="rc"><h2>${esc(st.business_name)}</h2>${String(st.address_lines || "").split("\n").map(a => a.trim()).filter(Boolean).map(a => `<div>${esc(a)}</div>`).join("")}
+    <hr><div><b>BILL, not a receipt</b></div><div>Table ${esc(t.table_name)} · ${esc(t.name)}</div><div>${esc(fmtDT(new Date().toISOString()))}</div><hr>
+    ${gl.map(g => `<div class="row"><span>${g.qty} × ${esc(g.name)}${g.variant ? ` (${esc(g.variant)})` : ""}</span><span>${money(g.qty * g.unit_price)}</span></div>`).join("") || `<div>Nothing on this tab yet.</div>`}<hr>
+    <div class="row big"><span>To pay</span><span>${money(total)}</span></div><hr><div>${esc(st.footer || "")}</div></div>`;
+}
+async function printBill(t){ printWin("Bill", await billFor(t)); }
+/* a sample receipt with the current wording, to check the printer */
+async function testPrint(){
+  let st = S.settings; if (!st) { try { st = (await call("settings.get")).settings; } catch(e){ st = null; } }
+  st = st || { business_name:"Black Horse Beamish", address_lines:"George Ridley Room\nRed Row Estate, Beamish, Co. Durham DH9 0RW", vat_no:"GB113205865", footer:"Thank you, and a very Merry Christmas." };
+  printWin("Test print", receiptHtml({ business_name:st.business_name, address_lines:String(st.address_lines || "").split("\n").map(a => a.trim()).filter(Boolean), vat_no:st.vat_no, footer:st.footer,
+    ts:new Date().toISOString(), receipt_no:"TEST", team_member:S.who || "", tab_label:"Test print", is_refund:false, payment_method:"card", cash_given:null, change:null,
+    lines:[{ name:"Test print, not a sale", qty:1, unit_price:10, line_total:10 }], total:10 }));
+}
 
 /* =========================================================== history: reprint and refund */
 async function viewTabs(){
@@ -562,7 +586,9 @@ async function viewReports(){
       <div class="field"><label>Address lines</label><textarea id="s_a">${esc(S.settings.address_lines)}</textarea></div>
       <div class="field"><label>VAT number</label><input id="s_v" value="${esc(S.settings.vat_no)}"></div>
       <div class="field"><label>Footer</label><input id="s_f" value="${esc(S.settings.footer)}"></div>
-      <button class="btn small" id="s_save">Save</button></div>`;
+      <button class="btn small" id="s_save">Save</button> <button class="btn ghost small" id="tp">Test print</button>
+      <p class="muted" style="font-size:13px;margin:10px 0 0">Test print opens the receipt on the printer. Set the George Ridley printer as Chrome's default printer, or choose it in the print box, and check the paper width is 80 mm.</p></div>`;
+  $("#tp").onclick = testPrint;
   $("#xr").onclick = () => doRead("read.x"); $("#zr").onclick = () => { if (confirm("Close the period with a Z read? The next sale starts a new one.")) doRead("read.z"); };
   $("#s_save").onclick = async () => { try { await call("settings.save", { business_name:$("#s_n").value, address_lines:$("#s_a").value, vat_no:$("#s_v").value, footer:$("#s_f").value }); toast("Saved"); } catch(e){ toast(e.message, true); } };
 }
