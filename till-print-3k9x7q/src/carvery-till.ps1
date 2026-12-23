@@ -15,7 +15,7 @@
 # Switches:  -Test  prints one test check for each of this till's checks and exits     -Once  one look at the queue, then exit     -Status  asks a COM printer for its status and exits
 # A printer of "PREVIEW:<folder>" writes each check into that folder instead of printing (a .png for gdi, a .bin for raw/com) - for testing.
 
-param([switch]$Test, [switch]$Once, [switch]$Status)
+param([switch]$Test, [switch]$Once, [switch]$Status, [switch]$XmasTest)
 
 $ErrorActionPreference = "Continue"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -27,7 +27,7 @@ using System.Runtime.InteropServices;
 public class BhbAwake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
 "@
 
-$VERSION = "2026-11-08a"
+$VERSION = "2026-12-23a"
 $SUPABASE = "https://safcrtrfdzsnftghibot.supabase.co"
 $KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU"
 
@@ -206,6 +206,41 @@ function Botanicals-Lines($job) {
 function Receipt-Lines($job) { if ("$($job.payload.copy)".ToLower() -eq "guest") { return @(Guest-Lines $job) } else { return @(Botanicals-Lines $job) } }
 $RECEIPTS = @("guest", "botanicals")
 
+# Christmas Day Marquee pre-order tickets (23 Dec 2026): queued as destination "carvery", copy kitchen/pass/bar, with payload.xmas true, so these two tills print them
+# alongside carvery checks instead of the network pass/bar bridge. payload: { xmas:true, copy_label, venue, time, name, ref, table, adults, children, infants, under3, courses:[{label,lines}], diet, standard_note, is_test }
+function Xmas-Lines($job) {
+  $p = $job.payload; $o = @(Backup-Lines $p); $half = [int]($LINE / 2)      # z=2 (double size) text needs half the characters per line to still fit the paper width
+  if ($p.is_test -eq $true) { $o += @{ t = "*** TEST ***"; b = $true; c = $true; z = 2 }; $o += @{ t = "DO NOT MAKE - TEST ORDER"; b = $true; c = $true }; $o += (RuleL) }
+  $o += @{ t = ("" + $p.venue); b = $true; c = $true; z = 2 }
+  $o += @{ t = ("" + $p.copy_label); b = $true; c = $true }
+  $o += (RuleL)
+  $o += @{ t = ("ARRIVE " + $p.time); b = $true; z = 2 }
+  foreach ($w in (Wrap ("" + $p.name) $half)) { $o += @{ t = $w; b = $true; z = 2 } }
+  foreach ($w in (Wrap ("TABLE " + $(if ($p.table) { "$($p.table)" } else { "-" })) $half)) { $o += @{ t = $w; b = $true; z = 2 } }
+  $parts = @()
+  if ([int]$p.adults) { $parts += ("" + [int]$p.adults + " adult" + $(if ([int]$p.adults -eq 1) { "" } else { "s" })) }
+  if ([int]$p.children) { $parts += ("" + [int]$p.children + " child" + $(if ([int]$p.children -eq 1) { "" } else { "ren" })) }
+  if ([int]$p.infants) { $parts += ("" + [int]$p.infants + " under 3") }
+  $totalGuests = [int]$p.adults + [int]$p.children + [int]$p.infants
+  foreach ($w in (Wrap ("$totalGuests guests (" + ($parts -join ", ") + ")") $half)) { $o += @{ t = $w; b = $true; z = 2 } }
+  $o += (RuleL)
+  foreach ($c in @($p.courses)) {
+    $o += @{ t = ("" + $c.label); b = $true }
+    foreach ($l in @($c.lines)) { foreach ($w in (Wrap ("" + $l) $half)) { $o += @{ t = $w; b = $true; z = 2 } } }
+    $o += @{ t = "" }
+  }
+  if (-not @($p.courses).Count) { $o += @{ t = "NO CHOICES"; b = $true } }
+  if ($p.standard_note) { foreach ($w in (Wrap ("* " + $p.standard_note) $half)) { $o += @{ t = $w; b = $true; z = 2 } } }
+  if ($p.diet) {
+    $o += (RuleL); $o += @{ t = "DIETARY"; b = $true }
+    foreach ($w in (Wrap ("" + $p.diet) $half)) { $o += @{ t = $w; b = $true; z = 2 } }
+  }
+  $o += (RuleL)
+  $o += @{ t = ("Ref " + $p.ref); c = $true }
+  if ($p.is_test -eq $true) { $o += (RuleL); $o += @{ t = "*** TEST ***"; b = $true; c = $true; z = 2 }; $o += @{ t = "DO NOT MAKE - TEST ORDER"; b = $true; c = $true } }
+  return $o
+}
+
 function Lines-To-EscPos($lines) {
   $ms = New-Object IO.MemoryStream
   $put = { param([byte[]]$b) $ms.Write($b, 0, $b.Length) }
@@ -224,6 +259,7 @@ function Lines-To-EscPos($lines) {
 
 function Build-EscPos($job) {
   $p = $job.payload; $copy = "$($p.copy)".ToLower()
+  if ($p.xmas -eq $true) { return (Lines-To-EscPos (Xmas-Lines $job)) }
   if ($copy -in $RECEIPTS) { return (Lines-To-EscPos (Receipt-Lines $job)) }
   $ms = New-Object IO.MemoryStream
   $raw = { param([byte[]]$b) $ms.Write($b, 0, $b.Length) }
@@ -292,6 +328,7 @@ function Draw-Lines($g, [float]$w, $lines) {
 function Draw-Check($g, [float]$w, $job) {
   $p = $job.payload
   $copy = "$($p.copy)".ToLower()
+  if ($p.xmas -eq $true) { Draw-Lines $g $w (Xmas-Lines $job); return }
   if ($copy -in $RECEIPTS) { Draw-Lines $g $w (Receipt-Lines $job); return }
   $script:y = 4.0
   if ($p.backup -eq $true) { Put $g $w "*** BACKUP PRINT ***" 12 $true $true; Put $g $w "main printer did not print this" 9 $false $true; Rule $g $w }
@@ -471,6 +508,19 @@ if ($Test) {
       $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ copy = $copy; order_no = 999; room_number = "12"; guest_name = "Test Guest"; is_test = $true; notes = "Test check from the installer"; allergy_notes = ""; lines = $lines } }
     }
     try { Print-Job $job; Log "test $copy sent ($mode, '$($cfg.printer)$($cfg.port)')" } catch { Log "test $copy FAILED: $($_.Exception.Message)"; $bad++ }
+  }
+  exit $bad
+}
+if ($XmasTest) {
+  # A sample Christmas Day Marquee pre-order ticket, one for each of kitchen/pass/bar, to check the new rendering against this till's real printer (or a PREVIEW: folder) without touching print_jobs.
+  $bad = 0
+  foreach ($copy in @("kitchen", "pass", "bar")) {
+    $now = (Get-Date).ToUniversalTime().ToString("o")
+    $courses = if ($copy -eq "bar") { @([pscustomobject]@{ label = "DRINKS"; lines = @("2 x Pint of Lager", "1 x Glass of Prosecco") }) } else {
+      @([pscustomobject]@{ label = "STARTERS"; lines = @("2 x Celeriac & Green Apple Soup", "1 x Pressed Duck Terrine") }, [pscustomobject]@{ label = "MAINS"; lines = @("2 x Roast Turkey", "1 x Roast Beef (gluten free)") }, [pscustomobject]@{ label = "DESSERTS"; lines = @("3 x Christmas Pudding") })
+    }
+    $job = [pscustomobject]@{ created_at = $now; payload = [pscustomobject]@{ xmas = $true; copy = $copy; copy_label = $(if ($copy -eq "kitchen") { "KITCHEN" } elseif ($copy -eq "pass") { "BAR" } else { "DRINKS ONLY" }); venue = "MARQUEE"; time = "13:15"; name = "Test Guest"; ref = "TEST1"; order_no = "TEST1"; room_number = "M5"; table = "M5"; adults = 2; children = 1; infants = 0; under3 = 0; courses = $courses; diet = "Adult 2 (Test Guest): nut allergy"; standard_note = ""; is_test = $true } }
+    try { Print-Job $job; Log "xmas test $copy sent ($mode, '$($cfg.printer)$($cfg.port)')" } catch { Log "xmas test $copy FAILED: $($_.Exception.Message)"; $bad++ }
   }
   exit $bad
 }
