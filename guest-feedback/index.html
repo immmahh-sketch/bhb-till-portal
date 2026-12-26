@@ -121,11 +121,11 @@ table.t{width:100%; border-collapse:collapse; font-size:13.5px} .t th,.t td{padd
 <script src="upsells.js?v=3"></script>
 <script>
 const CFG = { SUPABASE_URL:"https://safcrtrfdzsnftghibot.supabase.co", SUPABASE_KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
-const S = { editBase:null, scores:null, me:null, view:"dashboard", data:null, formUrl:"", src:"all", range:"90", respKind:"all", respFlag:"all", forms:null, fk:"mystery", settings:null, qs:null, reqs:null };
+const S = { editBase:null, scores:null, me:null, view:"dashboard", data:null, formUrl:"", src:"all", range:"90", respKind:"all", respFlag:"all", forms:null, fk:"mystery", settings:null, qs:null, reqs:null, xmasGuests:null, xmasCodes:null, xmasLoading:false };
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = Viz.esc;
-const KIND_NAME = { mystery:"Mystery guest", showround:"Wedding showround", guest:"Guest feedback", noshow:"Showround no-show", stay:"Hotel stay" };
-const SRC = [["all","Everything"],["mystery","Mystery guests"],["showround","Wedding showrounds"],["guest","Guest feedback"],["stay","Hotel stays"],["noshow","No-shows"],["reviews","All reviews"],["tripadvisor","TripAdvisor restaurant"],["tripadvisor_rooms","TripAdvisor rooms"],["google","Google"]];
+const KIND_NAME = { mystery:"Mystery guest", showround:"Wedding showround", guest:"Guest feedback", noshow:"Showround no-show", stay:"Hotel stay", xmas:"Christmas Day lunch" };
+const SRC = [["all","Everything"],["mystery","Mystery guests"],["showround","Wedding showrounds"],["guest","Guest feedback"],["stay","Hotel stays"],["xmas","Christmas Day lunch"],["noshow","No-shows"],["reviews","All reviews"],["tripadvisor","TripAdvisor restaurant"],["tripadvisor_rooms","TripAdvisor rooms"],["google","Google"]];
 /* TripAdvisor has two listings with their own scores: the restaurant ("tripadvisor") and the rooms ("tripadvisor_rooms") */
 const PLAT = { tripadvisor:"TripAdvisor restaurant", tripadvisor_rooms:"TripAdvisor rooms", google:"Google" };
 const PLATS = ["tripadvisor","tripadvisor_rooms","google"];
@@ -146,7 +146,7 @@ function copy(text, ok){ (navigator.clipboard ? navigator.clipboard.writeText(te
 const can = tab => S.me && (S.me.isAdmin || S.me.tabs.includes(tab));
 
 /* =========================================================== dashboard */
-const isFormSrc = s => ["mystery","showround","guest","noshow","stay"].includes(s);
+const isFormSrc = s => ["mystery","showround","guest","noshow","stay","xmas"].includes(s);
 function rangeFrom(){ if (S.range === "all") return ""; const d = new Date(); d.setDate(d.getDate() - +S.range); return d.toISOString().slice(0,10); }
 async function viewDashboard(){
   const v = $("#views"); v.innerHTML = `<div class="loading">Loading…</div>`;
@@ -174,8 +174,8 @@ function paintDashboard(){
   ["#openResp", "#kpiResp"].forEach(sel => { const el = $(sel); if (el) { el.onclick = openList; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openList(); } }; } });
 }
 /* ---- click "emails sent": every email that went out in the period, whether the guest opened the form link, and whether they answered */
-const SENT_SRC = ["stay", "showround", "noshow"];
-function sentRows(d){ const from = rangeFrom(), kinds = S.src === "all" ? ["mystery", "showround", "stay"] : (S.src === "guest" ? [] : [S.src]); return (d.sent_list || []).filter(r => kinds.includes(r.kind) && (!from || String(r.sent_at).slice(0, 10) >= from)); }
+const SENT_SRC = ["stay", "showround", "noshow", "xmas"];
+function sentRows(d){ const from = rangeFrom(), kinds = S.src === "all" ? ["mystery", "showround", "stay", "xmas"] : (S.src === "guest" ? [] : [S.src]); return (d.sent_list || []).filter(r => kinds.includes(r.kind) && (!from || String(r.sent_at).slice(0, 10) >= from)); }
 function sentOpen(rows, title){
   respClose();
   const m = document.createElement("div"); m.className = "rbg"; m.id = "rbg"; document.body.appendChild(m);
@@ -318,7 +318,7 @@ async function viewResponses(){
 function paintResponses(){
   const rows = S.data.responses.filter(r => (S.respKind === "all" || r.kind === S.respKind) && (S.respFlag === "all" || (S.respFlag === "low" ? ((r.nps != null && r.nps <= 6) || (r.avg != null && r.avg <= 3)) : r.high)));
   let h = `<div class="pagehead"><h2>Responses</h2><span class="spacer"></span><button class="btn ghost small" id="csv">Download CSV</button></div>
-  <div class="filters"><select id="fk">${[["all","All forms"],["mystery","Mystery guests"],["showround","Wedding showrounds"],["guest","Guest feedback"],["stay","Hotel stays"],["noshow","No-shows"]].map(([k,l]) => `<option value="${k}" ${S.respKind===k?"selected":""}>${l}</option>`).join("")}</select>
+  <div class="filters"><select id="fk">${[["all","All forms"],["mystery","Mystery guests"],["showround","Wedding showrounds"],["guest","Guest feedback"],["stay","Hotel stays"],["xmas","Christmas Day lunch"],["noshow","No-shows"]].map(([k,l]) => `<option value="${k}" ${S.respKind===k?"selected":""}>${l}</option>`).join("")}</select>
     <select id="ff">${[["all","All scores"],["low","Low scores"],["high","High scores"]].map(([k,l]) => `<option value="${k}" ${S.respFlag===k?"selected":""}>${l}</option>`).join("")}</select><span class="muted">${rows.length} shown</span></div>`;
   if (!rows.length) h += `<div class="card"><div class="empty">Nothing here yet.</div></div>`;
   rows.slice(0, 200).forEach(r => {
@@ -572,6 +572,15 @@ function paintSettings(){
     <p class="muted" style="font-size:13px">Always left out: function rooms, a second room for the same guest on the same day, and anyone with no email address.</p>
     <button class="btn" id="y_save">Save</button> <button class="btn ghost" id="y_test">Email me a test</button>
     <p class="muted" style="font-size:13px;margin-top:8px">The test goes only to you, with a link that shows the form but saves nothing.</p></div>`;
+  if (S.fk === "xmas") h += `<div class="card"><h3>Automatic email to Christmas Day guests</h3>
+    <div class="note">${s.auto_xmas ? "This is ON. " : "This is OFF. "}When it is on, everyone below marked &ldquo;Waiting to send&rdquo; is emailed, in batches, until the whole list has gone out. This is a one-off list for Christmas Day 2026, so unlike the other automatic emails it is not tied to a particular hour or a rolling window &mdash; nothing is sent until you turn this on, however long that takes.${S.emailOk ? "" : " Email is not set up on the server yet (Brevo key missing)."}</div>
+    <div class="sw"><input type="checkbox" id="x_on" ${s.auto_xmas ? "checked" : ""}><label for="x_on">Send the email automatically</label></div>
+    <div class="field"><label>Subject</label><input id="x_sub" value="${esc(s.xmas_subject)}"></div>
+    <div class="field"><label>Heading at the top of the email</label><input id="x_head" value="${esc(s.xmas_heading || "How was your Christmas Day?")}"></div>
+    <div class="field"><label>Message (use {first_name} for their first name; the button with their personal link is added underneath, above your sign-off)</label><textarea id="x_body" rows="9">${esc(s.xmas_body)}</textarea></div>
+    <button class="btn" id="x_save">Save</button> <button class="btn ghost" id="x_test">Email me a test</button>
+    <p class="muted" style="font-size:13px;margin-top:8px">The test goes only to you, with a link that shows the form but saves nothing.</p></div>
+    ${xmasGuestsCardHtml()}${xmasCodesCardHtml()}`;
   h += `<div class="card"><h3>Alert for a low score</h3><div class="sw"><input type="checkbox" id="a_on" ${s.alert_on ? "checked" : ""}><label for="a_on">Email me when someone scores us low</label></div>
     <div class="field"><label>Send it to</label><input id="a_to" value="${esc(s.alert_email || "")}" placeholder="name@blackhorsebeamish.co.uk"></div><button class="btn" id="a_save">Save</button></div>`;
   $("#views").innerHTML = h;
@@ -597,7 +606,39 @@ function paintSettings(){
     $("#y_save").onclick = () => saveS({ auto_stay:$("#y_on").checked, stay_subject:$("#y_sub").value, stay_heading:$("#y_head").value, stay_body:$("#y_body").value, stay_skip_relay:$("#y_relay").checked, stay_skip_wedding:$("#y_wed").checked, stay_repeat_days:+$("#y_rep").value }, $("#y_on").checked ? "Saved. The stay email is ON." : "Saved. The stay email is OFF.");
     $("#y_test").onclick = async () => { const b = $("#y_test"); b.disabled = true; try { const r = await call("stay.test"); toast("Test sent to " + r.sent_to + "."); } catch(e){ toast(e.message, true); } finally { b.disabled = false; } };
   }
+  if ($("#x_save")) {
+    $("#x_save").onclick = () => saveS({ auto_xmas:$("#x_on").checked, xmas_subject:$("#x_sub").value, xmas_heading:$("#x_head").value, xmas_body:$("#x_body").value }, $("#x_on").checked ? "Saved. The Christmas Day email is ON." : "Saved. The Christmas Day email is OFF.");
+    $("#x_test").onclick = async () => { const b = $("#x_test"); b.disabled = true; try { const r = await call("xmas.test"); toast("Test sent to " + r.sent_to + "."); } catch(e){ toast(e.message, true); } finally { b.disabled = false; } };
+    if (S.xmasGuests === null && !S.xmasLoading) { S.xmasLoading = true; call("xmas.list").then(r => { S.xmasGuests = r.guests || []; }).catch(() => { S.xmasGuests = []; }).finally(() => { S.xmasLoading = false; paintSettings(); }); }
+    if (S.xmasCodes === null) call("xmas.codes").then(r => { S.xmasCodes = r.codes || []; paintSettings(); }).catch(() => { S.xmasCodes = []; paintSettings(); });
+    if ($("#xg_load")) $("#xg_load").onclick = async () => {
+      const btn = $("#xg_load"); btn.disabled = true;
+      try { const r = await call("xmas.import"); S.xmasGuests = (await call("xmas.list")).guests || []; toast(`Loaded. ${r.live} live guest${r.live === 1 ? "" : "s"} on the list (of ${r.found} bookings).`); paintSettings(); }
+      catch(e){ toast(e.message, true); btn.disabled = false; }
+    };
+    $$("[data-xskip]").forEach(b => b.onclick = async () => { b.disabled = true; try { await call("xmas.skip", { email:b.dataset.xskip }); S.xmasGuests = (await call("xmas.list")).guests || []; toast("Taken off the list."); paintSettings(); } catch(e){ toast(e.message, true); b.disabled = false; } });
+    $$("[data-xcode]").forEach(b => b.onclick = async () => { b.disabled = true; try { await call("xmas.codes.redeem", { code:b.dataset.xcode, redeemed:b.dataset.redeemed === "1" }); S.xmasCodes = (await call("xmas.codes")).codes || []; toast("Saved."); paintSettings(); } catch(e){ toast(e.message, true); b.disabled = false; } });
+  }
   $("#a_save").onclick = () => saveS({ alert_on:$("#a_on").checked, alert_email:$("#a_to").value });
+}
+/** The real Christmas Day 2026 bookings, loaded on demand (not part of forms.get): who is queued, emailed or taken off the list. */
+function xmasGuestsCardHtml(){
+  if (S.xmasGuests === null) return `<div class="card" id="xg_card"><h3>Christmas Day 2026 guests</h3><div class="loading">Loading…</div></div>`;
+  const rows = S.xmasGuests, nQ = rows.filter(r => r.status === "queued").length, nS = rows.filter(r => r.status === "sent").length, nK = rows.filter(r => r.status === "skipped").length;
+  return `<div class="card" id="xg_card"><h3>Christmas Day 2026 guests</h3>
+    <p class="muted" style="margin-top:0">${rows.length} guest${rows.length === 1 ? "" : "s"}${rows.length ? ` &middot; ${nQ} waiting &middot; ${nS} emailed &middot; ${nK} not emailed` : ""}. Built straight from the real Christmas Day 2026 bookings (bookings cancelled with the deposit kept are left out, and a guest who booked twice gets one survey, not two).</p>
+    <button class="btn ghost small" id="xg_load">${rows.length ? "Reload from the live bookings" : "Load the Christmas Day bookings"}</button>
+    ${rows.length ? `<div class="tw" style="margin-top:12px"><table class="t"><thead><tr><th>Guest</th><th>Email</th><th>Party</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.guest_name || "")}</b>${r.booking_ref ? ` <span class="muted small">${esc(r.booking_ref)}</span>` : ""}</td><td class="small">${esc(r.email)}</td><td>${r.party_size || ""}</td><td><span class="tag ${r.status === "sent" ? "good" : r.status === "skipped" ? "" : "gold"}">${r.status === "sent" ? "Emailed" : r.status === "skipped" ? "Not emailed" : "Waiting to send"}</span> ${r.status === "sent" && r.sent_at ? `<span class="muted small">${fmtDT(r.sent_at)}</span>` : r.status === "skipped" && r.skip_reason ? `<span class="muted small">${esc(r.skip_reason)}</span>` : ""}</td><td>${r.status === "queued" ? `<button class="btn ghost small" data-xskip="${esc(r.email)}">Do not send</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </div>`;
+}
+/** The discount codes issued so far (gf_xmas_codes), so the GM can see them and mark one redeemed by hand when a guest quotes it booking 2027. */
+function xmasCodesCardHtml(){
+  if (S.xmasCodes === null) return `<div class="card" id="xc_card"><h3>Discount codes issued</h3><div class="loading">Loading…</div></div>`;
+  const rows = S.xmasCodes;
+  return `<div class="card" id="xc_card"><h3>Discount codes issued</h3>
+    <p class="muted" style="margin-top:0">10% off Christmas Day lunch 2027, issued automatically to anyone who scored us highly. This is honesty-based &mdash; nobody checks the review was actually left. This list is just so you can see who has a code, and mark one redeemed when a guest quotes it booking next year.</p>
+    ${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Issued</th><th>Guest</th><th>Email</th><th>Code</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td class="small">${fmtDT(r.issued_at)}</td><td>${esc(r.guest_name || "")}</td><td class="small">${esc(r.email)}</td><td><b>${esc(r.code)}</b></td><td>${r.redeemed ? `<span class="tag good">Redeemed</span> <span class="muted small">${fmtDT(r.redeemed_at)}${r.redeemed_by ? " &middot; " + esc(r.redeemed_by) : ""}</span>` : `<span class="tag">Not yet</span>`}</td><td><button class="btn ghost small" data-xcode="${esc(r.code)}" data-redeemed="${r.redeemed ? "0" : "1"}">${r.redeemed ? "Undo" : "Mark redeemed"}</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">None issued yet.</p>`}
+    </div>`;
 }
 
 /* =========================================================== stays */
