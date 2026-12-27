@@ -229,7 +229,7 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
   <a href="https://app.blackhorsebeamish.co.uk/portal/app.html" style="display:block;padding:12px;border-radius:8px;background:var(--sage);color:#fff;text-decoration:none;font-weight:600;letter-spacing:var(--track-label);text-transform:uppercase;font-size:12px">Open the Staff Portal</a>
   <div id="gerr" style="color:var(--alert);font-size:13px;margin-top:10px"></div></div></div>
 <div id="app" hidden>
-  <header class="top"><div class="topin"><div class="brand">Christmas 2026<small>Black Horse Beamish</small></div><div class="who"><span id="whoname"></span></div></div></header>
+  <header class="top"><div class="topin"><div class="brand" id="brandYear">Christmas<small>Black Horse Beamish</small></div><div class="who"><button class="btn small ghost" id="yearsBtn" type="button">Years</button> <span id="whoname"></span></div></div></header>
   <nav class="tabs"><div class="tabsin" id="tabsin" role="tablist"></div></nav>
   <div class="shell"><div id="views"></div></div>
 </div>
@@ -238,11 +238,13 @@ th[data-sort]{cursor:pointer;user-select:none}th[data-sort]:hover{color:var(--in
 <script src="marqueeplan.js?v=20261102c"></script>
 <script>
 const CFG = { URL:"https://safcrtrfdzsnftghibot.supabase.co", KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
-const S = { dg:null, dgId:"", pre:{ events:null, id:"", data:null }, me:null, people:[], view:"", ts:null, tsTimer:null, day:null, plan:null, planFilter:"open", corp:null, decor:null, decorArea:"" };
+const S = { dg:null, dgId:"", diaryYear:"", pre:{ events:null, id:"", data:null }, me:null, people:[], view:"", ts:null, tsTimer:null, day:null, plan:null, planFilter:"open", corp:null, decor:null, decorArea:"",
+  showArchived: (() => { try { return localStorage.getItem("xmasShowArchived") === "1"; } catch(e){ return false; } })() };
+function setShowArchived(on){ S.showArchived = on; try { localStorage.setItem("xmasShowArchived", on ? "1" : "0"); } catch(e){} S.pre.events = null; }
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const gmix = (a, c, u) => [(Number(a) || 0) ? (Number(a) || 0) + "A" : "", (Number(c) || 0) ? (Number(c) || 0) + "C" : "", (Number(u) || 0) ? (Number(u) || 0) + "U3" : ""].filter(Boolean).join(", ");   // 7A, 3C, 1U3: adults, children, under 3s with a seat
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["tickets","Ticket Setup"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"]];
+const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["tickets","Ticket Setup"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"],["debrief","Christmas Debrief"]];
 const staffEmail = () => { try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } };
 const money = n => { n = Number(n) || 0; return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.abs(n % 1) > 0.004 ? 2 : 0, maximumFractionDigits: 2 }); };
 const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
@@ -651,10 +653,10 @@ const px = (action, p) => post("xmas-api", { action, staff_email: staffEmail(), 
 const PRE_STATUS = { "submitted": ["Sent back", "ok"], "started": ["Started", "warn"], "not started": ["Not started", ""] };
 async function viewPreorders(){
   $("#views").innerHTML = `<div class="empty">Loading…</div>`;
-  try { S.pre.events = (await px("admin.events")).events || []; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { S.pre.events = (await px("admin.events", { include_archived:S.showArchived })).events || []; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const evs = S.pre.events;
   if (!evs.length) { $("#views").innerHTML = `<div class="pagehead"><h2>Pre-orders</h2></div><div class="card"><p class="muted" style="margin:0">No upcoming event has a pre-order yet.</p></div>`; return; }
-  if (!S.pre.id || !evs.some(e => e.date_id === S.pre.id)) S.pre.id = evs[0].date_id;
+  if (!S.pre.id || !evs.some(e => e.date_id === S.pre.id)) S.pre.id = (evs.find(e => !e.archived) || evs[0]).date_id;
   await loadPre();
 }
 async function loadPre(){
@@ -663,10 +665,13 @@ async function loadPre(){
   try { S.pre.data = await px("admin.overview", { date_id: S.pre.id }); S.pre.err = ""; } catch(e){ S.pre.data = null; S.pre.err = e.message; }
   if (S.view === "preorders") renderPre();
 }
+function prevYearsToggle(){
+  return `<label class="small" style="display:flex;gap:6px;align-items:center;margin:0 0 10px"><input type="checkbox" id="showArchived"${S.showArchived ? " checked" : ""}> Show previous years</label>`;
+}
 function preEventCards(){
-  return `<div class="grid" style="margin-bottom:14px">${S.pre.events.map(e => {
+  return `${prevYearsToggle()}<div class="grid" style="margin-bottom:14px">${S.pre.events.map(e => {
     const on = e.date_id === S.pre.id;
-    return `<div class="card" style="${on ? "border:2px solid var(--berry);" : ""}"><h3 style="margin:0 0 2px">${esc(e.name)}</h3><div class="small"><b>${esc(e.when)}</b></div>
+    return `<div class="card" style="${on ? "border:2px solid var(--berry);" : ""}"><h3 style="margin:0 0 2px">${esc(e.name)}${e.archived ? ` <span class="pill">${e.year || "previous year"}</span>` : ""}</h3><div class="small"><b>${esc(e.when)}</b></div>
       <div class="small muted" style="margin:4px 0 6px">${e.guests ?? e.tickets} guest${(e.guests ?? e.tickets) === 1 ? "" : "s"} · ${e.bookings} booking${e.bookings === 1 ? "" : "s"} · choices ${e.closed ? "closed" : "close"} ${esc(e.deadline)}</div>
       <div class="row small"><span class="pill ${e.invited ? "ok" : ""}">${e.invited} invited</span><span class="pill ${e.submitted ? "ok" : ""}">${e.submitted} sent back</span></div>
       <div style="margin-top:10px"><button class="btn small${on ? "" : " ghost"}" data-preev="${esc(e.date_id)}">${on ? "Showing" : "Open"}</button></div></div>`;
@@ -776,6 +781,7 @@ function renderPre(loading){
   }
   $("#views").innerHTML = `<div class="pagehead"><h2>Pre-orders</h2><span class="hint">One page for each event: its own menu, deadline and emails.</span></div>${preEventCards()}${body}`;
   $$("[data-preev]").forEach(b => b.onclick = () => { if (b.dataset.preev !== S.pre.id) { S.pre.id = b.dataset.preev; S.pre.note = ""; loadPre(); } });
+  if ($("#showArchived")) $("#showArchived").onchange = e => { setShowArchived(e.target.checked); S.pre.id = ""; viewPreorders(); };
   $$("[data-copy]").forEach(b => b.onclick = () => { const v = b.dataset.copy; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast("Link copied."), () => { window.prompt("Copy this link", v); }); });
   $$("[data-one]").forEach(b => b.onclick = () => preSend([b.dataset.one], b.dataset.rem === "1", b));
   $$("[data-act]").forEach(b => b.onclick = () => preAct(b.dataset.act, b));
@@ -1606,8 +1612,11 @@ function openFullInPreorders(id){ closeModal(); S.pre.pendingFull = id; S.pre.id
 const DG = { COL:34, ROW:36, LEFT:112, START:12 * 60 };
 const dgMin = t => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
 async function dgDayId(){
-  if (!S.pre.events) S.pre.events = (await px("admin.events")).events || [];
-  const e = S.pre.events.find(x => x.event.key === "day"); if (!e) throw new Error("Christmas Day is not set up for pre-orders."); return e.date_id;
+  if (!S.pre.events) S.pre.events = (await px("admin.events", { include_archived:S.showArchived })).events || [];
+  const days = S.pre.events.filter(x => x.event.key === "day"); if (!days.length) throw new Error("Christmas Day is not set up for pre-orders.");
+  // prefer the one the diary year picker has chosen; otherwise the current (non-archived) year; otherwise whichever is first
+  const e = (S.diaryYear && days.find(x => x.date_id === S.diaryYear)) || days.find(x => !x.archived) || days[0];
+  return e.date_id;
 }
 async function viewDiary(){
   $("#views").innerHTML = `<div class="empty">Loading…</div>`;
@@ -1648,7 +1657,9 @@ function renderDiary(){
     const r = p.allowed ? p.used / p.allowed : (p.used ? 2 : 0), c = r > 1.001 ? "over" : r > .8 ? "near" : r > 0 ? "some" : "";
     return `<div class="dgp ${c}" style="width:${DG.COL}px" title="${p.used} arriving at ${p.time}; room for ${p.allowed}">${p.used || ""}</div>`; }).join("")}</div></div>`;
   const wait = d.waiting.slice().sort((a, b) => (b.submitted - a.submitted) || a.lead.localeCompare(b.lead));
-  $("#views").innerHTML = `<div class="pagehead"><h2>Christmas Day diary</h2><span class="hint">${esc(d.event.when)}. Arrivals every 15 minutes, 12:00 to 16:00, 15 covers a slot on each side.</span><span class="spacer"></span>
+  const dgDays = (S.pre.events || []).filter(x => x.event.key === "day");
+  const dgYearPicker = dgDays.length > 1 ? `<select id="dgYear" class="small" style="width:auto">${dgDays.map(e => `<option value="${esc(e.date_id)}"${e.date_id === S.dgId ? " selected" : ""}>${esc(e.year || e.name)}${e.archived ? " (previous year)" : ""}</option>`).join("")}</select>` : "";
+  $("#views").innerHTML = `<div class="pagehead"><h2>Christmas Day diary</h2><span class="hint">${esc(d.event.when)}. Arrivals every 15 minutes, 12:00 to 16:00, 15 covers a slot on each side.</span><span class="spacer"></span>${dgYearPicker}
       <button class="btn small ghost" data-dg="print">Print table plan</button> <button class="btn small ghost" data-dg="hostprint">Print host arrivals sheet</button> <button class="btn small ghost" data-dg="report">Download booking report</button> <!-- one button, Restaurant or Marquee --> ${edit ? `<button class="btn small ghost" data-dg="kprint">Print pre-orders via kitchen printer</button> <button class="btn small ghost" data-dg="ktest">Test the kitchen printer</button> ` : ""}${edit ? `<button class="btn small" data-dg="alloc">Place new pre-orders</button> <button class="btn small ghost" data-dg="tables">Restaurant tables</button> <button class="btn small ghost" data-dg="more">More</button>` : ""}</div>
     <div class="tiles"><div class="tile"><div class="v">${t.placed_covers}</div><div class="l">covers placed</div><div class="s">of ${t.covers} booked${t.manual_covers ? `. Includes ${t.manual_covers} from ${t.manual} ResDiary booking${t.manual === 1 ? "" : "s"}, not yet in TicketSource` : ""}</div></div><div class="tile"><div class="v">${t.restaurant_covers}</div><div class="l">Restaurant</div></div><div class="tile"><div class="v">${t.marquee_covers}</div><div class="l">Marquee</div><div class="s">${d.sides.marquee.tables.length} tables so far</div></div><div class="tile"><div class="v">${t.waiting}</div><div class="l">not placed</div><div class="s">waiting for a pre-order or room</div></div></div>
     ${t.restaurant_tables_loaded ? "" : `<div class="flags"><b>The Restaurant's tables are not loaded yet</b>Until they are, Restaurant bookings are only held to the arrival limits and show without a table. Press <b>Restaurant tables</b> and paste the list from ResDiary (name and seats), and everything is placed again onto real tables.</div>`}
@@ -1662,6 +1673,7 @@ function renderDiary(){
     ${dgManualCard(d)}<div class="card"><h3>Not placed (${wait.length})</h3>${wait.length ? `<table class="t"><thead><tr><th>Booking</th><th class="n">Guests</th><th>Asked for</th><th>Why</th><th></th></tr></thead><tbody>${wait.map(g => `<tr><td>${esc(g.names)}<div class="tiny muted">${esc(g.refs.join(", "))}</div></td><td class="n">${g.size}</td><td class="small">${g.submitted ? esc(g.asked || "any time") + (g.area_pref ? ", " + esc(g.area_pref) : "") : ""}</td><td class="small">${g.submitted ? "No room found: place it by hand" : "Has not sent their pre-order yet"}</td><td><button class="btn small ghost" data-gid="${esc(g.gid)}">Open</button></td></tr>`).join("")}</tbody></table>` : `<p class="small muted" style="margin:0">Everyone is placed.</p>`}</div>`;
   $$("[data-gid]").forEach(b => b.onclick = () => dgOpen(b.dataset.gid));
   $$("[data-dg]").forEach(b => b.onclick = () => dgAct(b.dataset.dg, b));
+  if ($("#dgYear")) $("#dgYear").onchange = e => { S.diaryYear = e.target.value; viewDiary(); };
   $$("[data-madd]").forEach(b => b.onclick = () => dgManualForm(null));
   $$("[data-medit]").forEach(b => b.onclick = () => dgManualForm(S.dg.placed.find(x => x.id === b.dataset.medit)));
   $$("[data-mtick]").forEach(b => b.onchange = async () => {
@@ -2659,7 +2671,44 @@ function renderStaffing(){
   };
 }
 
-const VIEWS = { events: viewEvents, dining: viewDining, day: viewDay, preorders: viewPreorders, diary: viewDiary, marquee: viewMarquee, waiting: viewWaiting, website: viewWeb, tickets: viewTickets, corporate: viewCorporate, decorations: viewDecor, actions: viewActions, staffing: viewStaffing };
+const VIEWS = { events: viewEvents, dining: viewDining, day: viewDay, preorders: viewPreorders, diary: viewDiary, marquee: viewMarquee, waiting: viewWaiting, website: viewWeb, tickets: viewTickets, corporate: viewCorporate, decorations: viewDecor, actions: viewActions, staffing: viewStaffing, debrief: viewDebrief };
+
+/* ====================================================================== Christmas Debrief: a shared after-action note per year, section and subsection */
+const DEBRIEF_SECTION_LABEL = { party_nights:"Party Nights", wreath_making:"Wreath Making", other_events:"Other Events", dining:"Dining (not Christmas Day)", xmas_day:"Christmas Day" };
+const DEBRIEF_SUB_LABEL = { planning:"Planning", food:"Food", operations:"Operations", complaints:"Complaints" };
+async function viewDebrief(){
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
+  if (!S.debrief) S.debrief = { year:null, seasons:null, data:null };
+  await loadDebrief();
+}
+async function loadDebrief(){
+  try {
+    if (!S.debrief.seasons) S.debrief.seasons = (await api("seasons.list")).seasons || [];
+    if (!S.debrief.year) S.debrief.year = (S.debrief.seasons.find(s => s.is_current) || S.debrief.seasons[0] || {}).year || new Date().getFullYear();
+    S.debrief.data = await api("debrief.get", { year:S.debrief.year });
+  } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  renderDebrief();
+}
+function renderDebrief(){
+  const d = S.debrief.data, seasons = S.debrief.seasons || [];
+  const yearPicker = seasons.length > 1 ? `<select id="dbYear" class="small" style="width:auto">${seasons.map(s => `<option value="${s.year}"${s.year === S.debrief.year ? " selected" : ""}>${esc(s.label || String(s.year))}${s.archived ? " (previous year)" : ""}</option>`).join("")}</select>` : "";
+  const sections = d.sections.map(sec => `<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 10px">${esc(DEBRIEF_SECTION_LABEL[sec] || sec)}</h3>
+    <div class="two">${d.subsections.map(sub => { const k = sec + ":" + sub, n = d.notes[k] || {}; return `<div class="field"><label>${esc(DEBRIEF_SUB_LABEL[sub] || sub)}</label>
+      <textarea data-db="${sec}|${sub}" rows="5" placeholder="Notes…">${esc(n.note || "")}</textarea>
+      <div class="tiny muted" data-dbmeta="${sec}|${sub}">${n.updated_at ? "Saved " + esc(fmtDT(n.updated_at)) + (n.updated_by ? " by " + esc(n.updated_by) : "") : ""}</div></div>`; }).join("")}</div></div>`).join("");
+  $("#views").innerHTML = `<div class="pagehead"><h2>Christmas Debrief</h2><span class="hint">What worked, what didn't: shared notes for next time.</span><span class="spacer"></span>${yearPicker}</div>${sections}`;
+  if ($("#dbYear")) $("#dbYear").onchange = e => { S.debrief.year = Number(e.target.value); S.debrief.data = null; viewDebrief(); };
+  const timers = {};
+  $$("[data-db]").forEach(ta => ta.oninput = () => {
+    const key = ta.dataset.db; clearTimeout(timers[key]);
+    const meta = document.querySelector(`[data-dbmeta="${key}"]`); if (meta) meta.textContent = "Saving…";
+    timers[key] = setTimeout(async () => {
+      const [section, subsection] = key.split("|");
+      try { const r = await api("debrief.save", { year:S.debrief.year, section, subsection, note:ta.value }); if (meta) meta.textContent = "Saved " + fmtDT(r.updated_at) + (r.updated_by ? " by " + r.updated_by : ""); }
+      catch(e){ if (meta) meta.textContent = "Not saved: " + e.message; toast(e.message, true); }
+    }, 700);
+  });
+}
 /* ---- live: the Pre-orders and Diary pages ask every 5 seconds whether anything changed (a tiny fingerprint, not the data) and reload only when it did.
    They wait while a pop-up is open, a field is being typed in or a booking is being dragged, and keep the scroll position. */
 const PULSE = { key:"", sig:null, busy:false };
@@ -2689,10 +2738,101 @@ function goView(v){
   $$(".tabbtn").forEach(b => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
   window.scrollTo(0, 0); (VIEWS[v] || viewEvents)();
 }
+/* ====================================================================== Christmas years: the year switcher, the editable offering, and self-service "Add a year" */
+const SHOW_SLOT_TITLE = { day:"Christmas Day", hits90:"Hits of the 90s", freddie:"Flash Freddie", stevie:"The Stevie D Party Band" };
+async function openYearsModal(){
+  let seasons; try { seasons = (await px("admin.seasons_list")).seasons || []; } catch(e){ toast(e.message, true); return; }
+  renderYearsModal(seasons);
+}
+function renderYearsModal(seasons){
+  openModal(`<h3 style="margin:0 0 4px">Christmas years</h3>
+    <p class="small muted" style="margin:0 0 12px">${seasons.length ? `Only the current year shows by default on Pre-orders, Diary, Marquee, Waiting list and Ticket Setup; tick "Show previous years" there to bring an earlier year back.` : `No years are set up yet - everything on this tile is still running on its original 2026 settings.`}</p>
+    <div style="margin:0 0 14px">${seasons.map(s => `<div class="row" style="justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--mist);flex-wrap:wrap;gap:6px"><div><b>${esc(s.label || String(s.year))}</b>${s.is_current ? ` <span class="pill ok">Current</span>` : ""}${s.archived ? ` <span class="pill">Previous year</span>` : ""}</div>
+      <div class="row small" style="flex-wrap:wrap">${!s.is_current ? `<button class="btn small ghost" data-yrcur="${s.year}">Make current</button> ` : ""}${!s.archived ? `<button class="btn small ghost" data-yrarch="${s.year}">Archive</button>` : `<button class="btn small ghost" data-yrunarch="${s.year}">Unarchive</button>`} <button class="btn small" data-yredit="${s.year}">Edit offering</button></div></div>`).join("")}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn ghost" onclick="closeModal()">Close</button><button class="btn small ghost" id="yrLink">Link an existing show</button><button class="btn" id="yrAdd">+ Add a year</button></div>`);
+  $$("[data-yrcur]").forEach(b => b.onclick = () => yrAction(() => px("admin.season_set_current", { year:Number(b.dataset.yrcur) })));
+  $$("[data-yrarch]").forEach(b => b.onclick = () => yrAction(() => px("admin.season_archive_set", { year:Number(b.dataset.yrarch), archived:true })));
+  $$("[data-yrunarch]").forEach(b => b.onclick = () => yrAction(() => px("admin.season_archive_set", { year:Number(b.dataset.yrunarch), archived:false })));
+  $$("[data-yredit]").forEach(b => b.onclick = () => openOfferingEditor(Number(b.dataset.yredit)));
+  $("#yrAdd").onclick = () => openAddYearModal(seasons);
+  $("#yrLink").onclick = () => openLinkShowModal(seasons);
+}
+async function yrAction(fn){
+  try { await fn(); S.pre.events = null; await openYearsModal(); if ($("#brandYear")) setBrandYear(); toast("Saved."); }
+  catch(e){ toast(e.message, true); }
+}
+function setBrandYear(){ api("seasons.list").then(d => { const cur = (d.seasons || []).find(s => s.is_current); $("#brandYear").innerHTML = `${esc(cur ? cur.label : "Christmas")}<small>Black Horse Beamish</small>`; }).catch(() => {}); }
+const dishLine = d => { const p = [d.name || "", d.note || "", d.tags || ""]; while (p.length > 1 && !p[p.length - 1]) p.pop(); return p.join(" | "); };
+const dishLinesText = (list, dropKeys) => (list || []).filter(d => !(dropKeys || []).includes(d.key)).map(dishLine).join("\n");
+const parseDishLines = text => text.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [name, note, tags] = l.split("|").map(x => (x || "").trim()); return { name, note, tags }; });
+async function openOfferingEditor(year){
+  let row; try { row = await px("admin.season_get", { year }); } catch(e){ toast(e.message, true); return; }
+  const off = row.offering || {}, day = off.day || {}, party = off.party || {};
+  const pp = title => party.prices?.[title] || {};
+  openModal(`<h3 style="margin:0 0 4px">${esc(row.label || String(year))}: the offering</h3>
+    <p class="small muted" style="margin:0 0 14px">${row.is_current ? "" : `<b>This is not the current year.</b> `}Prices, dates and the menu for ${year}. Nothing here changes any other year.</p>
+    <h4 style="margin:14px 0 6px">Christmas Day</h4>
+    <div class="three"><div class="field"><label>Adult price</label><input type="number" id="ofAdult" step="0.01" value="${esc(day.adult_price ?? 119)}"></div><div class="field"><label>Child price</label><input type="number" id="ofChild" step="0.01" value="${esc(day.child_price ?? 59)}"></div><div class="field"><label>Under-3 (eating)</label><input type="number" id="ofInfant" step="0.01" value="${esc(day.infant_price ?? 10)}"></div></div>
+    <div class="two"><div class="field"><label>Deposit accepted up to and including</label><input type="date" id="ofDeposit" value="${esc(day.deposit_last_day || "")}"></div><div class="field"><label>Pre-order choices close (days before Christmas Day)</label><input type="number" id="ofDayDl" min="1" max="90" value="${esc(day.deadline_offset_days ?? 14)}"></div></div>
+    <div class="field"><label>Cancellation / booking terms note (shown on confirmation emails)</label><input type="text" id="ofCancel" maxlength="400" value="${esc(day.cancellation_note || "All Christmas Day bookings are non-refundable.")}"></div>
+    <p class="tiny muted" style="margin:0 0 4px">Menu: one dish per line, as <b>Name | note | tags</b> (note and tags are optional). A child can always have a smaller version of any adult dish too, so only list extra, children-only dishes below.</p>
+    <div class="three"><div class="field"><label>Adult starters</label><textarea id="ofAS" rows="5">${esc(dishLinesText(day.menu?.adult?.starter, ["no_starter"]))}</textarea></div><div class="field"><label>Adult mains</label><textarea id="ofAM" rows="5">${esc(dishLinesText(day.menu?.adult?.main))}</textarea></div><div class="field"><label>Adult desserts</label><textarea id="ofAD" rows="5">${esc(dishLinesText(day.menu?.adult?.dessert, ["no_dessert"]))}</textarea></div></div>
+    <div class="three"><div class="field"><label>Children-only starters</label><textarea id="ofCS" rows="3">${esc(dishLinesText((day.menu?.child?.starter || []).filter(d => !day.menu?.adult?.starter?.some(a => a.key === d.key)), ["no_starter"]))}</textarea></div><div class="field"><label>Children-only mains</label><textarea id="ofCM" rows="3">${esc(dishLinesText((day.menu?.child?.main || []).filter(d => !day.menu?.adult?.main?.some(a => a.key === d.key))))}</textarea></div><div class="field"><label>Children-only desserts</label><textarea id="ofCD" rows="3">${esc(dishLinesText((day.menu?.child?.dessert || []).filter(d => !day.menu?.adult?.dessert?.some(a => a.key === d.key)), ["no_dessert"]))}</textarea></div></div>
+    <h4 style="margin:18px 0 6px">Party nights</h4>
+    <div class="field" style="max-width:360px"><label>Pre-order choices close (days before the night)</label><input type="number" id="ofPartyDl" min="1" max="90" value="${esc(party.deadline_offset_days ?? 7)}"></div>
+    ${Object.values(SHOW_SLOT_TITLE).filter(t => t !== "Christmas Day").map(title => `<div class="three" style="align-items:end"><div class="field"><label>${esc(title)}: full price</label><input type="number" step="0.01" data-pp="${esc(title)}|full" value="${esc(pp(title).full ?? "")}"></div><div class="field"><label>Early-bird price</label><input type="number" step="0.01" data-pp="${esc(title)}|early" value="${esc(pp(title).early ?? "")}"></div><div class="field"><label>Deposit</label><input type="number" step="0.01" data-pp="${esc(title)}|deposit" value="${esc(pp(title).deposit ?? 10)}"></div></div>`).join("")}
+    <div class="two"><div class="field"><label>Party mains</label><textarea id="ofPM" rows="5">${esc(dishLinesText(party.menu?.adult?.main))}</textarea></div><div class="field"><label>Party desserts</label><textarea id="ofPD" rows="5">${esc(dishLinesText(party.menu?.adult?.dessert))}</textarea></div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="ofSave">Save</button></div>`);
+  $("#ofSave").onclick = async () => {
+    const b = $("#ofSave"); b.disabled = true;
+    const party_prices = {};
+    for (const title of Object.values(SHOW_SLOT_TITLE)) { if (title === "Christmas Day") continue; const full = $(`[data-pp="${title}|full"]`).value; if (full === "") continue; party_prices[title] = { full, early: $(`[data-pp="${title}|early"]`).value || full, deposit: $(`[data-pp="${title}|deposit"]`).value || 10 }; }
+    try {
+      await px("admin.season_save", { year,
+        adult_price:$("#ofAdult").value, child_price:$("#ofChild").value, infant_price:$("#ofInfant").value, deposit_last_day:$("#ofDeposit").value, day_deadline_offset_days:$("#ofDayDl").value, cancellation_note:$("#ofCancel").value,
+        day_adult_starters: parseDishLines($("#ofAS").value), day_adult_mains: parseDishLines($("#ofAM").value), day_adult_desserts: parseDishLines($("#ofAD").value),
+        day_child_starters: parseDishLines($("#ofCS").value), day_child_mains: parseDishLines($("#ofCM").value), day_child_desserts: parseDishLines($("#ofCD").value),
+        party_deadline_offset_days:$("#ofPartyDl").value, party_prices, party_mains: parseDishLines($("#ofPM").value), party_desserts: parseDishLines($("#ofPD").value) });
+      closeModal(); toast("Saved.");
+    } catch(e){ toast(e.message, true); b.disabled = false; }
+  };
+}
+async function openAddYearModal(seasons){
+  const latest = seasons.reduce((m, s) => Math.max(m, s.year), new Date().getFullYear());
+  openModal(`<h3 style="margin:0 0 4px">Add a year</h3><p class="small muted" style="margin:0 0 14px">Sets up a new Christmas year, starting from ${latest}'s prices and menu to edit. It becomes the current year (previous years are hidden behind "Show previous years").</p>
+    <div class="field" style="max-width:160px"><label>Year</label><input type="number" id="ayYear" value="${latest + 1}"></div>
+    <p class="small" style="margin:0 0 8px">For each show, either sell tickets through this website (a new event is set up on Ticket Setup, closed, for you to price and open) or keep selling it through TicketSource.com (paste its link here for reference; once that event's sync appears, link it to this year with "Link an existing show").</p>
+    ${Object.entries(SHOW_SLOT_TITLE).map(([slot, title]) => `<div class="two" style="align-items:end;margin-bottom:4px"><label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" id="ay_ss_${slot}" checked> Sell ${esc(title)} through this website</label><div class="field" style="margin:0 0 8px"><input type="text" id="ay_url_${slot}" placeholder="TicketSource.com link (if not using this website)"></div></div>`).join("")}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="aySave">Add the year</button></div>`);
+  $("#aySave").onclick = async () => {
+    const b = $("#aySave"); b.disabled = true;
+    const year = Math.round(Number($("#ayYear").value)); const self_serve = {}; const body = { year, self_serve };
+    for (const slot of Object.keys(SHOW_SLOT_TITLE)) { self_serve[slot] = $(`#ay_ss_${slot}`).checked; const url = $(`#ay_url_${slot}`).value.trim(); if (url) body[`${slot}_ticket_url`] = url; }
+    try { await px("admin.season_create", body); closeModal(); toast(`${year} is set up.`); openYearsModal(); setBrandYear(); }
+    catch(e){ toast(e.message, true); b.disabled = false; }
+  };
+}
+async function openLinkShowModal(seasons){
+  let shows; try { shows = (await px("admin.season_unlinked")).shows || []; } catch(e){ toast(e.message, true); return; }
+  if (!shows.length) { openModal(`<h3 style="margin:0 0 8px">Link an existing show</h3><p class="small muted" style="margin:0">Every Christmas Day or party-night show already belongs to a year.</p><div style="text-align:right"><button class="btn" onclick="closeModal()">Close</button></div>`); return; }
+  openModal(`<h3 style="margin:0 0 4px">Link an existing show</h3><p class="small muted" style="margin:0 0 12px">A show found in the ticket sales that is not yet part of any year (most likely just synced in from a TicketSource.com event). Pick which year and which of the four shows it is.</p>
+    ${shows.map((s, i) => `<div class="card" style="margin-bottom:10px"><div class="small"><b>${esc(s.event_name)}</b><div class="muted">${esc(fmtDayY(s.starts_at))}</div></div>
+      <div class="two" style="margin-top:8px"><select id="lsYear${i}">${seasons.map(s2 => `<option value="${s2.year}">${esc(s2.label || String(s2.year))}</option>`).join("")}</select><select id="lsSlot${i}">${Object.entries(SHOW_SLOT_TITLE).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join("")}</select></div>
+      <div style="text-align:right;margin-top:8px"><button class="btn small" data-lsgo="${i}" data-dateid="${esc(s.date_id)}">Link</button></div></div>`).join("")}
+    <div style="text-align:right"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+  $$("[data-lsgo]").forEach(b => b.onclick = async () => {
+    const i = b.dataset.lsgo;
+    try { await px("admin.season_link_show", { year:Number($(`#lsYear${i}`).value), slot:$(`#lsSlot${i}`).value, date_id:b.dataset.dateid }); toast("Linked."); openLinkShowModal(seasons); }
+    catch(e){ toast(e.message, true); }
+  });
+}
+
 async function boot(){
   $("#app").hidden = false; $("#views").innerHTML = `<div class="empty">Loading…</div>`;
   let d; try { d = await api("bootstrap"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}<br><br><span class="muted">Open this from the Staff Portal so it knows who you are.</span></div>`; return; }
   S.me = d.me; S.people = d.people; $("#whoname").textContent = S.me.name;
+  $("#yearsBtn").onclick = () => openYearsModal();
+  setBrandYear();
   const mine = TABS.filter(t => S.me.isAdmin || S.me.tabs.includes(t[0]));
   if (!mine.length) { $("#views").innerHTML = `<div class="empty">You do not have any tabs on Christmas yet. Ask the GM.</div>`; return; }
   $("#tabsin").innerHTML = mine.map(t => `<button class="tabbtn" role="tab" data-view="${t[0]}">${esc(t[1])}</button>`).join("");
