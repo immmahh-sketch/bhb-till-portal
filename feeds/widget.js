@@ -65,7 +65,7 @@ section.bhw-shrink h3{font-size:clamp(14px,1.3vw,18px) !important;margin:0 !impo
     var items = (data.items || []).filter(function (i) { return i.end >= t; });
     items.sort(function (a, b) { var x = a.start < t ? t : a.start, y = b.start < t ? t : b.start; return x < y ? -1 : x > y ? 1 : (a.start < b.start ? -1 : 1); });
     if (!items.length) return;
-    var art = document.querySelector('article.sections');
+    var art = document.querySelector('article.sections, article.page-regions');
     if (!art) return;
     var first = art.querySelector(':scope > section'); if (!first) return;
     if (!document.getElementById('bhw-css')) { var s = el('style'); s.id = 'bhw-css'; s.textContent = css; document.head.appendChild(s); }
