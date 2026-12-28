@@ -244,7 +244,7 @@ function setShowArchived(on){ S.showArchived = on; try { localStorage.setItem("x
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const gmix = (a, c, u) => [(Number(a) || 0) ? (Number(a) || 0) + "A" : "", (Number(c) || 0) ? (Number(c) || 0) + "C" : "", (Number(u) || 0) ? (Number(u) || 0) + "U3" : ""].filter(Boolean).join(", ");   // 7A, 3C, 1U3: adults, children, under 3s with a seat
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["tickets","Ticket Setup"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"],["debrief","Christmas Debrief"]];
+const TABS = [["events","Christmas events"],["dining","Festive dining"],["day","Christmas Day"],["preorders","Pre-orders"],["diary","Diary"],["marquee","Marquee plan"],["waiting","Waiting list"],["website","Website bookings"],["tickets","Ticket Setup"],["corporate","Corporate events"],["decorations","To Order"],["actions","Action plan"],["staffing","Xmas Day Staffing Plan"],["debrief","Christmas Debrief"],["interest","2027 Early Access List"]];
 const staffEmail = () => { try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } };
 const money = n => { n = Number(n) || 0; return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: Math.abs(n % 1) > 0.004 ? 2 : 0, maximumFractionDigits: 2 }); };
 const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
@@ -2671,7 +2671,31 @@ function renderStaffing(){
   };
 }
 
-const VIEWS = { events: viewEvents, dining: viewDining, day: viewDay, preorders: viewPreorders, diary: viewDiary, marquee: viewMarquee, waiting: viewWaiting, website: viewWeb, tickets: viewTickets, corporate: viewCorporate, decorations: viewDecor, actions: viewActions, staffing: viewStaffing, debrief: viewDebrief };
+const VIEWS = { events: viewEvents, dining: viewDining, day: viewDay, preorders: viewPreorders, diary: viewDiary, marquee: viewMarquee, waiting: viewWaiting, website: viewWeb, tickets: viewTickets, corporate: viewCorporate, decorations: viewDecor, actions: viewActions, staffing: viewStaffing, debrief: viewDebrief, interest: viewInterest };
+
+/* ====================================================================== 2027 Early Access List: who registered interest on the website, before bookings open */
+const INTEREST_LABEL = { party_nights:"Party nights", wreath_making:"Wreath making", childrens_events:"Children's events", festive_stays:"Festive stays", christmas_day_lunch:"Christmas Day lunch" };
+async function viewInterest(){
+  $("#views").innerHTML = `<div class="empty">Loading…</div>`;
+  if (!S.interest) S.interest = { year:null, seasons:null, rows:null };
+  await loadInterest();
+}
+async function loadInterest(){
+  try {
+    if (!S.interest.seasons) S.interest.seasons = (await api("seasons.list")).seasons || [];
+    if (!S.interest.year) S.interest.year = (S.interest.seasons.find(s => s.is_current) || S.interest.seasons[0] || {}).year || new Date().getFullYear();
+    const d = await api("interest.list", { year:S.interest.year }); S.interest.rows = d.rows;
+  } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  renderInterest();
+}
+function renderInterest(){
+  const rows = S.interest.rows || [], seasons = S.interest.seasons || [];
+  const yearPicker = seasons.length > 1 ? `<select id="inYear" class="small" style="width:auto">${seasons.map(s => `<option value="${s.year}"${s.year === S.interest.year ? " selected" : ""}>${esc(s.label || String(s.year))}</option>`).join("")}</select>` : "";
+  $("#views").innerHTML = `<div class="pagehead"><h2>2027 Early Access List</h2><span class="hint">Everyone who registered interest on the website before ${esc(String(S.interest.year))} bookings open.</span><span class="spacer"></span>${yearPicker}</div>
+    <div class="tiles"><div class="tile"><div class="v">${rows.length}</div><div class="l">registered</div></div></div>
+    ${rows.length ? `<div class="card" style="padding:0;overflow-x:auto"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Party size</th><th>Interested in</th><th>Been before?</th><th>Comments</th><th>Registered</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td class="small">${esc(r.email)}</td><td class="small">${esc(r.phone || "")}</td><td class="n">${r.party_size ?? ""}</td><td class="small">${(r.interests || []).map(k => esc(INTEREST_LABEL[k] || k)).join(", ")}</td><td class="small">${r.attended_before ? "Yes" : "No"}</td><td class="small">${esc(r.comments || "")}</td><td class="small">${esc(fmtDT(r.created_at))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nobody has registered yet.</div>`}`;
+  if ($("#inYear")) $("#inYear").onchange = e => { S.interest.year = Number(e.target.value); loadInterest(); };
+}
 
 /* ====================================================================== Christmas Debrief: a shared after-action note per year, section and subsection */
 const DEBRIEF_SECTION_LABEL = { party_nights:"Party Nights", wreath_making:"Wreath Making", other_events:"Other Events", dining:"Dining (not Christmas Day)", xmas_day:"Christmas Day" };
