@@ -1,7 +1,7 @@
-/* What's on strip for the Black Horse Beamish /news page.
-   Loaded from the News page's Page Header Code Injection. Reads whats-on.json (built by build_feed.py),
-   drops events that have finished, and shows a slim, slowly scrolling row of cards at the very top of the page,
-   directly under the site header, then tightens the "Welcome" banner so the first posts show on load. */
+/* What's on strip for the Black Horse Beamish site. Loaded from a page's own Page Header Code Injection
+   (used on /news and /local-area-guide). Reads whats-on.json (built by build_feed.py), drops events that
+   have finished, and shows a slim, slowly scrolling row of cards at the very top of the page, directly
+   under the site header, then tightens the page's first section so its content shows on load. */
 (function () {
   var BASE = 'https://app.blackhorsebeamish.co.uk/feeds/';
   var ROOMS = 'https://www.blackhorsebeamish.co.uk/luxury-rooms-cottages';
@@ -32,12 +32,12 @@
 .bhw-btn{position:absolute;top:50%;margin-top:-18px;width:36px;height:36px;border-radius:50%;border:1px solid #fff !important;background:rgba(77,96,79,.92) !important;color:#fff !important;font-size:18px;line-height:1;cursor:pointer;z-index:3;display:flex;align-items:center;justify-content:center;padding:0}\
 .bhw-btn:hover{background:#fff !important;color:#4D604F !important}\
 .bhw-prev{left:8px}.bhw-next{right:8px}\
-article.sections>section.has-section-divider{min-height:0 !important;padding-top:22px !important;padding-bottom:46px !important}\
-article.sections>section.has-section-divider .content-wrapper{padding-top:0 !important;padding-bottom:0 !important}\
-article.sections>section.has-section-divider .fluid-engine{display:block !important}\
-article.sections>section.has-section-divider .fe-block{grid-area:auto !important;margin:0 !important}\
-article.sections>section.has-section-divider h1{font-size:clamp(26px,2.6vw,38px) !important;margin:0 0 6px !important;line-height:1.15 !important}\
-article.sections>section.has-section-divider h3{font-size:clamp(14px,1.3vw,18px) !important;margin:0 !important;line-height:1.45 !important}\
+section.bhw-shrink{min-height:0 !important;padding-top:22px !important;padding-bottom:46px !important}\
+section.bhw-shrink .content-wrapper{padding-top:0 !important;padding-bottom:0 !important}\
+section.bhw-shrink .fluid-engine{display:block !important}\
+section.bhw-shrink .fe-block{grid-area:auto !important;margin:0 !important}\
+section.bhw-shrink h1{font-size:clamp(26px,2.6vw,38px) !important;margin:0 0 6px !important;line-height:1.15 !important}\
+section.bhw-shrink h3{font-size:clamp(14px,1.3vw,18px) !important;margin:0 !important;line-height:1.45 !important}\
 @media(max-width:640px){.bhw-card{flex-basis:300px;width:300px;height:122px}.bhw-ph{flex-basis:108px;width:108px}.bhw-btn{display:none}.bhw-row{padding-left:16px;padding-right:16px}.bhw-head{padding:0 16px}.bhw-head h2{font-size:19px !important}}\
 ';
 
@@ -65,8 +65,8 @@ article.sections>section.has-section-divider h3{font-size:clamp(14px,1.3vw,18px)
     var items = (data.items || []).filter(function (i) { return i.end >= t; });
     items.sort(function (a, b) { var x = a.start < t ? t : a.start, y = b.start < t ? t : b.start; return x < y ? -1 : x > y ? 1 : (a.start < b.start ? -1 : 1); });
     if (!items.length) return;
-    var art = document.querySelector('article.sections'); var list = document.querySelector('.blog-list');
-    if (!art || !list) return;
+    var art = document.querySelector('article.sections');
+    if (!art) return;
     var first = art.querySelector(':scope > section'); if (!first) return;
     if (!document.getElementById('bhw-css')) { var s = el('style'); s.id = 'bhw-css'; s.textContent = css; document.head.appendChild(s); }
 
@@ -84,6 +84,7 @@ article.sections>section.has-section-divider h3{font-size:clamp(14px,1.3vw,18px)
     prev.type = next.type = 'button'; prev.setAttribute('aria-label', 'Previous events'); next.setAttribute('aria-label', 'Next events');
     wrap.appendChild(prev); wrap.appendChild(next); box.appendChild(wrap);
     art.insertBefore(box, first);
+    if (first.classList.contains('has-section-divider')) first.classList.add('bhw-shrink');
 
     // The site header floats over the top of the page: keep the strip clear of it (same green, so it reads as one banner).
     function sizeHeader() { var h = document.querySelector('header'); box.style.setProperty('--bhw-hdr', (h ? Math.round(h.getBoundingClientRect().height) : 120) + 'px'); }
