@@ -412,6 +412,9 @@ body.hkmode #app{padding-bottom:40px}
 .tl-add{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
 .tl-add input{font:inherit; padding:8px 10px; border:1px solid var(--mist); border-radius:6px; flex:1 1 200px; min-width:0; max-width:320px}
 
+a.nextbtn{width:auto;padding:0 12px;text-decoration:none;font-size:13px;font-weight:700;display:inline-flex;align-items:center;white-space:nowrap}
+a.nextbtn[hidden]{display:none}
+body.embed header.top, body.embed .settabs, body.embed #hkbar, body.embed-sec .shell{display:none!important}
 </style>
 </head>
 <body>
@@ -553,6 +556,7 @@ body.hkmode #app{padding-bottom:40px}
     <div class="topin">
       <div class="brand">Staff Portal<small>Black Horse Beamish</small></div>
       <div class="who">
+        <a class="hbtn nextbtn" id="nextBtn" href="next.html" hidden>New portal &#8250;</a>
         <span id="whoName"></span>
         <button class="hbtn" id="hamBtn" title="Menu">&#9776;</button>
       </div>
@@ -751,6 +755,7 @@ body.hkmode #app{padding-bottom:40px}
     <div class="welcome-foot"><button type="button" id="pkoNo" style="background:#fff;color:var(--sage);border:1px solid var(--sage)">Not now</button> <button type="button" id="pkoYes">Create passkey</button></div>
   </div>
 </div>
+<script src="registry.js"></script>
 <script>
 /* ==================================================================
    Staff Portal — one login for every in-house app.
@@ -809,6 +814,7 @@ function gateMode(mode){
   $("#gVerify").hidden  = mode !== "verify";
 }
 function openGate(msg){
+  if(EMBED) tellNext("signin");
   $("#gate").style.display = "flex";
   $("#app").hidden = true;
   if(msg) $("#gerr").textContent = msg;
@@ -817,7 +823,12 @@ function openGate(msg){
    "passkey" (face / fingerprint / Windows Hello / screen lock on a device they registered), "enrol" (no passkey yet: an emailed code, then register one)
    or "change_password" (theirs is more than 90 days old). A session only ever comes from the last step. */
 const SEC = { cid:"", opts:null, regOpts:null, email:"", password:"", hint:"", v3:false, methods:{}, method:"", emailSent:false, pkAll:false };
-const framed = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();       // inside another website's page (e.g. an embed)
+/* The new portal (next.html) shows this page's Settings and Security screens inside itself: ?embed=settings&tab=users, or ?embed=security.
+   Only next.html on this same site can do that; anything else framing this page is still sent away as before. */
+const EMBED = (() => { try{ const p = new URLSearchParams(location.search), m = p.get("embed");
+  return m && window.parent !== window && window.parent.location.origin === location.origin && /\/portal\/next\.html$/.test(window.parent.location.pathname) ? { mode:m, tab:p.get("tab") || "users" } : null; }catch(e){ return null; } })();
+const tellNext = m => { try{ window.parent.postMessage({ bhbNext:m }, location.origin); }catch(e){} };
+const framed = !EMBED && (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();       // inside another website's page (e.g. an embed)
 const DIRECT_URL = "https://app.blackhorsebeamish.co.uk/portal/app.html";
 const pkOK = () => !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && navigator.credentials.get);
 const b64d = s => { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); s += "=".repeat((4 - s.length % 4) % 4); const bin = atob(s), a = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a.buffer; };
@@ -881,7 +892,7 @@ const PKO_LS = "bhb_pkoffer_v1";
 function pkoEmail(){ return String((S.user && S.user.email) || SEC.email || "").toLowerCase(); }
 function offerPasskey(){
   const em = pkoEmail();
-  if(!S.token || !em || !S.secOn || S.hk || framed || !pkOK() || pkCredGet(em)) return;
+  if(EMBED || !S.token || !em || !S.secOn || S.hk || framed || !pkOK() || pkCredGet(em)) return;
   try{ const m = JSON.parse(localStorage.getItem(PKO_LS) || "{}") || {}; if(m[em] > Date.now()) return; }catch(e){}
   $("#pkoErr").textContent = ""; $("#pkoYes").disabled = false;
   $("#pkOffer").hidden = false;
@@ -1112,7 +1123,7 @@ const IDLE = { min: 0, last: 0, sent: 0, t: null };
    within seconds if it did not get through, and repeated by the timer while the person is still at it), so the server's session never runs out under someone who is busy.
    Two minutes before the end a notice says so, and any click on it keeps the session. */
 function startIdle(min){
-  clearInterval(IDLE.t); IDLE.min = Number(min) || 0; hideIdleWarn(); if(!IDLE.min) return;
+  clearInterval(IDLE.t); IDLE.min = Number(min) || 0; hideIdleWarn(); if(!IDLE.min || EMBED) return;      // inside the new portal, the new portal does the timing
   IDLE.last = IDLE.sent = Date.now(); IDLE.t = setInterval(idleCheck, 10000);
 }
 function sendTouch(){
@@ -1318,7 +1329,7 @@ async function openSecurity(){
   });
 }
 $("#navSecurity").addEventListener("click", openSecurity);
-$("#secClose").addEventListener("click", ()=>{ $("#secPop").hidden = true; });
+$("#secClose").addEventListener("click", ()=>{ $("#secPop").hidden = true; if (EMBED) tellNext("home"); });
 
 /* -------------------------------------------------------------- app */
 /* ------------------------------------------------- first-login welcome */
@@ -1417,7 +1428,20 @@ function showNoticePopup(){
   setTimeout(() => $("#npGo").focus(), 50);
 }
 
+/* Only the Settings or Security screen, for the new portal to show. */
+async function enterEmbed(){
+  document.body.classList.add("embed");
+  if (EMBED.mode === "security") { document.body.classList.add("embed-sec"); openSecurity(); return; }
+  if (S.user.role !== "admin") { tellNext("home"); return; }
+  $$(".page").forEach(p=>p.classList.remove("on")); $("#page-settings").classList.add("on");
+  setSettingsTab("users");
+  await loadUsers();
+  if (EMBED.tab !== "users") setSettingsTab(EMBED.tab);
+}
+
 function enterApp(){
+  // sent here to sign in on the way to the new portal: go back to it
+  if (!EMBED && !S.hk && new URLSearchParams(location.search).get("next") === "new") { location.replace("next.html"); return; }
   $("#gate").style.display = "none";
   $("#app").hidden = false;
   $("#whoName").textContent = S.user.name;
@@ -1429,7 +1453,8 @@ function enterApp(){
   renderTiles();
   renderNav();
   if (S.user.role !== "admin") $("#page-settings").remove();
-  else plCheck(true);
+  else if (!EMBED) plCheck(true);
+  if (EMBED) { enterEmbed(); return; }
   if (S.hk) return;                      // a housekeeping-only sign-in has no notices, badges or notifications
   // A link from outside (a calendar entry, an email) can open a tile straight away: /portal/app.html?open=<tile key>&ref=<what to open inside it>
   try{
@@ -1439,6 +1464,8 @@ function enterApp(){
   try{ maybeWelcome(); }catch(e){ console.error(e); }
   try{ loadNoticePopups(); }catch(e){ console.error(e); }
   try{ startBadges(); }catch(e){ console.error(e); }
+  // the people testing the new portal get a way into it
+  api("next_config_get").then(d=>{ if(d && d.tester) $("#nextBtn").hidden = false; }).catch(()=>{});
   setTimeout(pushInit, 2500);
 }
 
@@ -1980,72 +2007,6 @@ $("#navClose").addEventListener("click", closeNav);
 $("#navveil").addEventListener("click", closeNav);
 
 /* -------------------------------------------------------- the viewer */
-// Each app's own "already unlocked" storage key, so opening it here never
-// shows a second password prompt. localStorage is shared across all
-// same-origin frames immediately; sessionStorage is per-frame, so those
-// apps get the value written into the iframe's own window after it loads,
-// then reloaded once so their normal startup check picks it up.
-// Wedding & Events Tracker merged into Wedding App (one login, one nav,
-// its former four tabs now live inside wedding-admin) - no separate entry
-// here any more. "who" moved across with it: the Tracker still wants a
-// name to attribute chases/saves to, wherever its tabs now live.
-const AUTOLOGIN = {
-  "wedding-admin":      { store:"session", key:"bhb_wedding_admin", value:(p)=>p.app_password,
-                           extra:{ key:"bhb_tracker_who", value:()=>S.user.name } },
-  "forecast-dashboard": { store:"local",   key:"bhb_forecast_key",  value:(p)=>p.app_password },
-  "till-reports":       { store:"session", key:"bhb_portal_ok",     value:()=>"1" },
-  "restaurant-ordering":{ store:"session", key:"bhb_restaurant_ok", value:()=>"1" },
-  // All four financial-reporting tiles are the same physical page (kiosk
-  // views deep-link via their own ?view= baked into the portal_apps url),
-  // so they share one door-password check.
-  "financial-reporting":       { store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  "financial-reporting-cashup":{ store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  "financial-reporting-safe":  { store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  "financial-reporting-float": { store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  "financial-reporting-petty": { store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  "financial-reporting-floats-tills": { store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  "financial-reporting-cashup-history": { store:"session", key:"bhb_financial_ok", value:()=>"1" },
-  // Daily Checks: one app, two doors with different flags and stores -
-  // "Log a check" (log/) reads localStorage, its admin (admin/) reads
-  // sessionStorage. Each tile deep-links to its sub-page; the matching
-  // flag is what that page's own gate looks for.
-  // "Who's this?" is answered from the portal login - the log app keeps the
-  // name in localStorage.checksName and skips its name screen when it's set.
-  "checks-log":   { store:"local",   key:"checksUnlocked", value:()=>"1",
-                    extra:{ key:"checksName", value:()=>S.user.name } },
-  "checks-admin": { store:"session", key:"checksAdminOk",  value:()=>"1" },
-  // Maintenance List: one door, and who you are comes from bhb_staff_email.
-  "maintenance":  { store:"session", key:"bhb_maintenance_ok", value:()=>"1" },
-  "hod-dashboard":{ store:"session", key:"bhb_hod_ok", value:()=>"1" },
-  "this-week":    { store:"session", key:"bhb_thisweek_ok", value:()=>"1" },
-  "this-week-managers": { store:"session", key:"bhb_thisweekmgr_ok", value:()=>"1" },
-  "pl-review":    { store:"session", key:"bhb_plreview_ok", value:()=>"1" },
-  "forecast":     { store:"session", key:"bhb_forecast_ok", value:()=>"1" },
-  "notices":      { store:"session", key:"bhb_notices_ok", value:()=>"1" },
-  "handover":     { store:"session", key:"bhb_handover_ok", value:()=>"1" },
-  "fb-todo":      { store:"session", key:"bhb_fbtodo_ok", value:()=>"1" },
-  "shift-plan-create": { store:"session", key:"bhb_shiftplanc_ok", value:()=>"1" },
-  "shift-plan":   { store:"session", key:"bhb_shiftplan_ok", value:()=>"1" },
-  "to-order":     { store:"session", key:"bhb_toorder_ok", value:()=>"1" },
-  "file-transfer":{ store:"session", key:"bhb_filetransfer_ok", value:()=>"1" },
-  "marketing-actions": { store:"session", key:"bhb_marketing_ok", value:()=>"1" },
-  "hod-actions":  { store:"session", key:"bhb_hodactions_ok", value:()=>"1" },
-  "rota":         { store:"session", key:"bhb_rota_ok", value:()=>"1" },
-  "fire-report":  { store:"session", key:"bhb_fire_ok", value:()=>"1" },
-  "labour":       { store:"session", key:"bhb_labour_ok", value:()=>"1" },
-  "venue-faq":    { store:"session", key:"bhb_venuefaq_ok", value:()=>"1" },
-  "wedding-quote":        { store:"session", key:"bhb_weddingquote_ok", value:()=>"1" },
-  "wedding-quote-config": { store:"session", key:"bhb_weddingquotecfg_ok", value:()=>"1" },
-  "team-training":{ store:"session", key:"bhb_teamtraining_ok", value:()=>"1" },
-  "onboarding":   { store:"session", key:"bhb_onboarding_ok", value:()=>"1" },
-  "hk-board":     { store:"session", key:"bhb_hkboard_ok", value:()=>"1" },
-  "hk-config":    { store:"session", key:"bhb_hkconfig_ok", value:()=>"1" },
-  "rate-shopper": { store:"session", key:"bhb_rateshopper_ok", value:()=>"1" },
-  "postcode-offer": { store:"session", key:"bhb_postcodeoffer_ok", value:()=>"1" },
-  "tripadvisor":    { store:"session", key:"bhb_tripadvisor_ok", value:()=>"1" },
-  "stock-control":  { store:"session", key:"bhb_stockcontrol_ok", value:()=>"1" },
-};
-
 async function openPortal(key, ref){
   const p = S.portals.find(x => x.key === key);
   if(!p) return;
@@ -2112,86 +2073,6 @@ window.addEventListener("message", (ev)=>{
   if (!S.portals.some(p => p.key === d.key)) return; // not granted, ignore
   openPortal(d.key, d.ref);
 });
-
-// Each app's own tab-nav button, by tab_key, so a tab the person is not
-// allowed can be hidden. Matches the markup each app already has. The
-// Tracker's four tabs (todo/enq/cal/tot) live under wedding-admin now,
-// using the same data-view attribute as its own tabs - no separate entry
-// needed for them.
-const TAB_SELECTORS = {
-  "wedding-admin":      k => `button[data-view="${k}"]`,
-  "forecast-dashboard": k => `.tabbtn[data-page="${k}"]`,
-  "till-reports":       k => `button[data-tab="${k}"]`,
-  "restaurant-ordering":k => `button[data-tab="${k}"]`,
-  "checks-admin":       k => `button[data-tab="${k}"]`,
-  "maintenance":        k => `button[data-view="${k}"]`,
-  "hod-dashboard":      k => `button[data-view="${k}"]`,
-  "notices":            k => `button[data-view="${k}"]`,
-  "handover":           k => `button[data-view="${k}"]`,
-  "guest-feedback":     k => `button[data-view="${k}"]`,
-  "team-survey":        k => `button[data-view="${k}"]`,
-  "botanicals":         k => `button[data-view="${k}"]`,
-  "fb-todo":            k => `button[data-view="${k}"]`,
-  "shift-plan-create":  k => `button[data-view="${k}"]`,
-  "to-order":           k => `button[data-view="${k}"]`,
-  "file-transfer":      k => `button[data-view="${k}"]`,
-  "marketing-actions":  k => `button[data-view="${k}"]`,
-  "hod-actions":        k => `button[data-view="${k}"]`,
-  "rota":               k => `button[data-view="${k}"]`,
-  "fire-report":        k => `button[data-view="${k}"]`,
-  "labour":             k => `button[data-view="${k}"]`,
-  "pl-review":          k => `button[data-view="${k}"]`,
-  "forecast":           k => `button[data-view="${k}"]`,
-  "venue-faq":          k => `button[data-view="${k}"]`,
-  "wedding-quote-config": k => `button[data-tab="${k}"]`,
-  "team-training":      k => `button[data-view="${k}"]`,
-  "onboarding":         k => `button[data-view="${k}"]`,
-  "hk-board":           k => `button[data-view="${k}"]`,
-  "hk-config":          k => `button[data-view="${k}"]`,
-  "rate-shopper":       k => `button[data-view="${k}"]`,
-  "postcode-offer":     k => `button[data-view="${k}"]`,
-  "tripadvisor":        k => `button[data-tab="${k}"]`,
-  "stock-control":      k => `button[data-tab="${k}"]`,
-  "prosecco-label":     k => `button[data-tab="${k}"]`,
-  "black-friday":       k => `button[data-tab="${k}"]`,
-  "christmas":          k => `button[data-view="${k}"]`,
-  "menus":              k => `button[data-tab="${k}"]`,
-};
-
-// Soft enforcement, not a security boundary - the real data access is still
-// whatever that app's own backend allows. This hides what a read-only or
-// tab-restricted person would otherwise see and click, so the UI matches
-// what Settings says they can do.
-function applyRestrictions(iframeDoc, portal){
-  try {
-    if (Array.isArray(portal.allowed_tabs)) {
-      const sel = TAB_SELECTORS[portal.key];
-      if (sel) {
-        iframeDoc.querySelectorAll('[data-view],[data-page],[data-tab]').forEach(btn=>{
-          const k = btn.dataset.view || btn.dataset.page || btn.dataset.tab;
-          if (k && !portal.allowed_tabs.includes(k)) btn.style.display = "none";
-        });
-      }
-    }
-    if (portal.can_edit === false) {
-      const style = iframeDoc.createElement("style");
-      style.textContent = `
-        input,textarea,select{pointer-events:none!important;background:#F0EDE4!important;opacity:.7}
-        input[type=checkbox],input[type=radio]{opacity:.4}
-      `;
-      iframeDoc.head.appendChild(style);
-      const writeWords = /^(save|add|delete|remove|record|send|import|sync|create|new|edit|bulk|reset|post|upload)\b/i;
-      iframeDoc.querySelectorAll("button").forEach(btn=>{
-        const t = (btn.textContent || "").trim();
-        if (writeWords.test(t)) { btn.disabled = true; btn.style.opacity = ".4"; btn.style.cursor = "not-allowed"; }
-      });
-      const banner = iframeDoc.createElement("div");
-      banner.textContent = "View only";
-      banner.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:999;background:#8C4A3F;color:#fff;text-align:center;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:4px;font-family:sans-serif";
-      iframeDoc.body.prepend(banner);
-    }
-  } catch(e){}
-}
 
 $("#vframe").addEventListener("load", function(){
   const key = this.dataset.key;
@@ -3374,7 +3255,7 @@ function continueInBrowser(remember){
     $("#gate").style.display = "flex"; gateMode("moved");
     return;
   }
-  if (mustInstall()) {
+  if (!EMBED && mustInstall()) {
     // Not just visually covered - actually unreachable. A fixed overlay on
     // top of a still-focusable login form is still a login form a keyboard
     // or screen reader can get to.
