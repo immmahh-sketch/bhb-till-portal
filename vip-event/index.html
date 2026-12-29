@@ -58,17 +58,21 @@
   #letter.open ~ .tap-hint{display:none}
 
   /* the Gemini-generated unfold animation — takes over the whole screen on
-     click and stays there, paused on its last frame, once it finishes: no
-     jarring swap back to the laid-out HTML card. A real button fades in
-     over it once it ends, since the "button" baked into the footage isn't
-     actually clickable. */
+     click and stays there, paused on its last frame, once it finishes: the
+     footage only ever shows the paper physically unfolding (no words baked
+     in — AI video is unreliable at rendering small legible text). The real
+     words then fade in as actual HTML, centred over the frozen last frame. */
   .reveal-video{display:none;position:fixed;inset:0;z-index:50;
     width:100vw;height:100vh;object-fit:contain;background:#000}
-  .rsvp-overlay{display:none;position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:51;
-    padding:16px 40px;border-radius:28px;background:var(--black);color:var(--gold);border:1px solid var(--gold);
-    font:600 12px/1 var(--body);letter-spacing:2px;text-transform:uppercase;text-decoration:none;
-    opacity:0;transition:opacity .8s ease}
-  .rsvp-overlay.show{display:inline-block;opacity:1}
+  .letter.video-reveal{position:fixed;left:50%;top:50%;z-index:52;
+    transform:translate(-50%,-50%);width:520px;max-width:90vw;
+    background:none;border:none;box-shadow:none;overflow:visible;
+    opacity:0;transition:opacity 1s ease}
+  .letter.video-reveal.show{opacity:1}
+  .letter.video-reveal .crease,
+  .letter.video-reveal .fold-top,
+  .letter.video-reveal .seal{display:none}
+  .letter.video-reveal .message{padding:0}
 
   /* ---------- the message, already printed on the paper ----------
      no fade-in here on purpose: the text sits on the sheet the whole
@@ -145,7 +149,6 @@
      animation applies a transform, which — even once finished — makes any
      position:fixed descendant anchor to it instead of the real viewport. -->
 <video id="unfoldVideo" class="reveal-video" src="unfold.mp4" muted playsinline></video>
-<a id="rsvpOverlay" class="rsvp-overlay" href="rsvp.html">Click here to let us know you're coming</a>
 
 <footer>Black Horse Beamish &middot; Red Row Estate</footer>
 
@@ -180,14 +183,14 @@
       document.getElementById("content").style.display = "block";
 
       var letter = document.getElementById("letter");
+      var letterWrap = document.querySelector(".letter-wrap");
       var crease1 = document.getElementById("crease1");
       var crease2 = document.getElementById("crease2");
       var foldTop = document.getElementById("foldTop");
       var seal = document.getElementById("seal");
       var video = document.getElementById("unfoldVideo");
       var tapHint = document.getElementById("tapHint");
-      var rsvpOverlay = document.getElementById("rsvpOverlay");
-      rsvpOverlay.href = "rsvp.html?t=" + encodeURIComponent(token);
+      var opened = false;
 
       // Measure the sheet's true height once, then place the flap's hinge,
       // both crease lines and the seal at exact thirds of it — so the fold
@@ -200,29 +203,35 @@
       seal.style.top = Math.round(third / 2) + "px";
       letter.style.maxHeight = Math.round(third) + "px";
 
-      function revealLetter(){
-        video.style.display = "none";
+      function showRealWords(){
+        // .letter-wrap's own fade-in animation leaves behind a transform
+        // (even once finished), which would otherwise trap #letter's fixed
+        // position to it instead of the real viewport.
+        letterWrap.style.transform = "none";
         letter.style.display = "";
-        letter.style.transition = "none";
-        letter.classList.add("open");
-        letter.style.maxHeight = h + "px";
-        void letter.offsetHeight; // force the jump to apply before transitions come back
-        letter.style.transition = "";
+        letter.style.maxHeight = "";
+        letter.classList.add("video-reveal");
+        requestAnimationFrame(function(){ letter.classList.add("show"); });
       }
 
       function openLetter(){
-        if(letter.classList.contains("open")) return;
+        if(opened) return;
+        opened = true;
         tapHint.style.display = "none";
+        letterWrap.style.transform = "none";
         letter.style.display = "none";
         video.style.display = "block";
         video.currentTime = 0;
-        video.addEventListener("ended", function(){
-          // Stay right here on the video's last frame — a real button fades
-          // in over it, rather than swapping back to the laid-out card.
-          rsvpOverlay.classList.add("show");
-        }, { once: true });
+        // The footage only animates the paper unfolding — no words baked
+        // into it, since AI video can't reliably render small legible text.
+        // It stays showing, paused on its last (blank) frame, and the real
+        // words fade in as actual HTML right over the top of it.
+        video.addEventListener("ended", showRealWords, { once: true });
         var playing = video.play();
-        if(playing && playing.catch) playing.catch(revealLetter); // autoplay blocked: skip straight to the real letter
+        if(playing && playing.catch){
+          video.style.display = "none"; // autoplay blocked: skip straight to the real words
+          showRealWords();
+        }
       }
       letter.addEventListener("click", openLetter);
       letter.addEventListener("keydown", function(e){
