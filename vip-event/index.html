@@ -57,6 +57,12 @@
   .tap-hint{margin-top:18px;font:400 11px/1.6 var(--body);letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
   #letter.open ~ .tap-hint{display:none}
 
+  /* the Gemini-generated unfold animation — swapped in for the CSS flap on
+     click, then swapped back out for the real, functional letter (with its
+     working RSVP button) once it finishes playing */
+  .reveal-video{display:none;width:520px;max-width:90vw;aspect-ratio:9/16;border-radius:4px;
+    box-shadow:0 30px 60px -20px rgba(0,0,0,.8);background:#000}
+
   /* ---------- the message, already printed on the paper ----------
      no fade-in here on purpose: the text sits on the sheet the whole
      time, just clipped by the letter's own overflow/max-height — so it
@@ -119,7 +125,8 @@
           </div>
         </div>
       </div>
-      <div class="tap-hint">Tap to open</div>
+      <video id="unfoldVideo" class="reveal-video" src="unfold.mp4" muted playsinline></video>
+      <div class="tap-hint" id="tapHint">Tap to open</div>
     </div>
   </div>
 
@@ -165,6 +172,8 @@
       var crease2 = document.getElementById("crease2");
       var foldTop = document.getElementById("foldTop");
       var seal = document.getElementById("seal");
+      var video = document.getElementById("unfoldVideo");
+      var tapHint = document.getElementById("tapHint");
 
       // Measure the sheet's true height once, then place the flap's hinge,
       // both crease lines and the seal at exact thirds of it — so the fold
@@ -177,10 +186,25 @@
       seal.style.top = Math.round(third / 2) + "px";
       letter.style.maxHeight = Math.round(third) + "px";
 
-      function openLetter(){
-        if(letter.classList.contains("open")) return;
+      function revealLetter(){
+        video.style.display = "none";
+        letter.style.display = "";
+        letter.style.transition = "none";
         letter.classList.add("open");
         letter.style.maxHeight = h + "px";
+        void letter.offsetHeight; // force the jump to apply before transitions come back
+        letter.style.transition = "";
+      }
+
+      function openLetter(){
+        if(letter.classList.contains("open")) return;
+        tapHint.style.display = "none";
+        letter.style.display = "none";
+        video.style.display = "block";
+        video.currentTime = 0;
+        video.addEventListener("ended", revealLetter, { once: true });
+        var playing = video.play();
+        if(playing && playing.catch) playing.catch(revealLetter); // autoplay blocked: skip straight to the real letter
       }
       letter.addEventListener("click", openLetter);
       letter.addEventListener("keydown", function(e){
