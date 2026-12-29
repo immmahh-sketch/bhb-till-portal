@@ -60,21 +60,21 @@
   /* the Gemini-generated unfold animation — takes over the whole screen on
      click and stays there, paused on its last frame, once it finishes: the
      footage only ever shows the paper physically unfolding (no words baked
-     in — AI video is unreliable at rendering small legible text). Native
-     <video> paints above the rest of the page regardless of z-index (a
-     genuine browser compositing behaviour, confirmed by testing — not an
-     artifact of this one tool), so text can't actually be overlaid on top
-     of it while it's showing: the video is hidden at that point and the
-     real card — styled to look the same (ivory paper, gold double border,
-     the one flourish) — takes its exact place instead. */
-  .reveal-video{display:none;position:fixed;inset:0;z-index:50;
-    width:100vw;height:100vh;object-fit:contain;background:#000;
-    isolation:isolate;transform:translateZ(0);will-change:transform}
+     in — AI video is unreliable at rendering small legible text).
+     Native <video> paints above the rest of the page regardless of
+     z-index — a real browser compositing behaviour, confirmed by testing
+     (including with isolation/translateZ GPU-layer tricks, which didn't
+     help either) — so the actual playing/frozen video is an invisible,
+     off-screen <video>, and what's shown is a <canvas> we draw its frames
+     onto every frame. A canvas is ordinary 2D content, not a hardware
+     video surface, so normal z-index stacking works and the real text can
+     genuinely sit on top of it, transparent background and all. */
+  #unfoldVideo{position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0;pointer-events:none}
+  #unfoldCanvas{display:none;position:fixed;inset:0;z-index:50;width:100vw;height:100vh}
   .letter.video-reveal{position:fixed;z-index:52;
     width:520px;max-width:none;
     background:none;border:none;box-shadow:none;overflow:visible;
-    opacity:0;transition:opacity 1s ease;
-    isolation:isolate;will-change:transform,opacity}
+    opacity:0;transition:opacity 1s ease}
   .letter.video-reveal.show{opacity:1}
   .letter.video-reveal .crease,
   .letter.video-reveal .fold-top,
@@ -153,7 +153,8 @@
 <!-- Siblings of main, not inside .letter-wrap: that element's own fade-in
      animation applies a transform, which — even once finished — makes any
      position:fixed descendant anchor to it instead of the real viewport. -->
-<video id="unfoldVideo" class="reveal-video" src="unfold.mp4" muted playsinline></video>
+<video id="unfoldVideo" src="unfold.mp4" muted playsinline></video>
+<canvas id="unfoldCanvas"></canvas>
 
 <footer>Black Horse Beamish &middot; Red Row Estate</footer>
 
@@ -194,8 +195,12 @@
       var foldTop = document.getElementById("foldTop");
       var seal = document.getElementById("seal");
       var video = document.getElementById("unfoldVideo");
+      var canvas = document.getElementById("unfoldCanvas");
+      var vctx = canvas.getContext("2d");
+      var vdpr = Math.min(window.devicePixelRatio || 1, 2);
       var tapHint = document.getElementById("tapHint");
       var opened = false;
+      var rafId = null;
 
       // Measure the sheet's true height once, then place the flap's hinge,
       // both crease lines and the seal at exact thirds of it — so the fold
@@ -217,7 +222,10 @@
       var VIDEO_W = 720, VIDEO_H = 1280;
       var CARD = { left: 52, right: 671, top: 211, bottom: 1195 };
 
-      function positionCardOverVideoFrame(){
+      // object-fit:contain's own math, done by hand since a <canvas> has no
+      // such CSS property — used both to draw the video frame and to place
+      // the text over it consistently.
+      function computeVideoRect(){
         var vw = window.innerWidth, vh = window.innerHeight;
         var videoRatio = VIDEO_W / VIDEO_H;
         var viewportRatio = vw / vh;
@@ -227,11 +235,36 @@
         } else {
           rw = vw; rh = vw / videoRatio; rx = 0; ry = (vh - rh) / 2;
         }
-        var scale = rw / VIDEO_W;
-        letter.style.left = Math.round(rx + CARD.left * scale) + "px";
-        letter.style.top = Math.round(ry + CARD.top * scale) + "px";
+        return { x: rx, y: ry, w: rw, h: rh };
+      }
+
+      function sizeCanvas(){
+        var vw = window.innerWidth, vh = window.innerHeight;
+        canvas.width = vw * vdpr; canvas.height = vh * vdpr;
+        canvas.style.width = vw + "px"; canvas.style.height = vh + "px";
+      }
+
+      function drawVideoFrame(){
+        var vw = window.innerWidth, vh = window.innerHeight;
+        vctx.setTransform(vdpr, 0, 0, vdpr, 0, 0);
+        vctx.fillStyle = "#000";
+        vctx.fillRect(0, 0, vw, vh);
+        var r = computeVideoRect();
+        vctx.drawImage(video, r.x, r.y, r.w, r.h);
+      }
+
+      function renderLoop(){
+        drawVideoFrame();
+        if (!video.ended) rafId = requestAnimationFrame(renderLoop);
+      }
+
+      function positionCardOverVideoFrame(){
+        var r = computeVideoRect();
+        var scale = r.w / VIDEO_W;
+        letter.style.left = Math.round(r.x + CARD.left * scale) + "px";
+        letter.style.top = Math.round(r.y + CARD.top * scale) + "px";
         letter.style.width = Math.round((CARD.right - CARD.left) * scale) + "px";
-        letter.style.transform = "translateZ(0)"; // forces its own GPU layer, see showRealWords()
+        letter.style.transform = "none";
       }
 
       function showRealWords(){
@@ -248,10 +281,11 @@
         letterWrap.style.animation = "none";
         letterWrap.style.transform = "none";
         letterWrap.style.opacity = "1";
-        // TEST: trying isolation:isolate + forced GPU layers (translateZ(0))
-        // on both the video and the text, to see if that fixes the earlier
-        // "video always paints on top" result — if this test also fails,
-        // revert to hiding the video (git revert this commit).
+        // The canvas stays showing, frozen on the video's last drawn frame
+        // (we don't clear or hide it) — only the real, transparent-
+        // background text fades in over the top of it.
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        drawVideoFrame(); // one final, crisp draw at the exact end
         letter.style.display = "";
         positionCardOverVideoFrame();
         letter.style.maxHeight = "";
@@ -272,20 +306,24 @@
         document.querySelectorAll(".eyebrow, .dear, .sub").forEach(function(el){ el.style.visibility = "hidden"; });
         var pageFooter = document.querySelector("footer");
         if(pageFooter) pageFooter.style.visibility = "hidden";
-        video.style.display = "block";
+        sizeCanvas();
+        canvas.style.display = "block";
         video.currentTime = 0;
         // The footage only animates the paper unfolding — no words baked
         // into it, since AI video can't reliably render small legible text.
-        // It stays showing, paused on its last (blank) frame, and the real
-        // words fade in as actual HTML right over the top of it.
+        // Its frames are drawn onto the canvas every tick (see renderLoop);
+        // once it ends, the canvas stays frozen on the last frame and the
+        // real words fade in as actual HTML right over the top of it.
         video.addEventListener("ended", showRealWords, { once: true });
         var playing = video.play();
         if(playing && playing.catch){
           playing.catch(function(){
             // autoplay genuinely blocked: skip straight to the real words
-            video.style.display = "none";
+            canvas.style.display = "none";
             showRealWords();
           });
+        } else {
+          rafId = requestAnimationFrame(renderLoop);
         }
       }
       letter.addEventListener("click", openLetter);
