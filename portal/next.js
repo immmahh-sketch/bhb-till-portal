@@ -46,6 +46,12 @@ const ICONS = {
   wrench:"M14.700 6.300a4 4 0 0 0-5.300 5.300L3 18l3 3 6.400-6.400a4 4 0 0 0 5.300-5.300l-2.500 2.500-2.800-.7-.7-2.800z",
   megaphone:"M3 10v4h4l9 5V5l-9 5z M19 9a4 4 0 0 1 0 6 M7 14l1 6h3",
   transfer:"M7 8h13l-4-4 M17 16H4l4 4",
+  sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5L19 19 M19 5l-1.5 1.5 M6.5 17.5L5 19",
+  moon:"M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
+  cloud:"M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5 3.75 3.75 0 0 1 17.5 18z",
+  rain:"M7 15a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 7.5 3.75 3.75 0 0 1 17.5 15z M8 18l-1 3 M13 18l-1 3 M18 18l-1 3",
+  snow:"M7 15a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 7.5 3.75 3.75 0 0 1 17.5 15z M8 19h.01 M12 21h.01 M16 19h.01",
+  fog:"M4 8h13 M7 12h13 M4 16h13",
   shield:"M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z M9 12l2 2 4-4",
   logout:"M9 4H5v16h4 M16 8l4 4-4 4 M20 12H10",
   back:"M9 14L4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3",
@@ -104,7 +110,7 @@ const DEFAULTS = {
     "Daily Checks & Comms":"ops", "Safes, Floats, Tills & Cash up":"money", "Maintenance":"ops", "F&B Management":"ops", "HOD":"team", "Botanicals":"money" },
   order: {},
   hidden: [],
-  home: { blocks:[ { id:"needs", on:true }, { id:"favs", on:true }, { id:"recent", on:true }, { id:"spaces", on:true } ], greeting:"Good {time}, {first}", message:"" },
+  home: { blocks:[ { id:"flash", on:true }, { id:"needs", on:true }, { id:"favs", on:true }, { id:"recent", on:true }, { id:"spaces", on:true } ], greeting:"Good {time}, {first}", message:"", weather:true, place:"Beamish", lat:"54.88", lon:"-1.66" },
   quick: [
     { label:"Write a hand over", key:"handover", tab:"new" }, { label:"Log a maintenance job", key:"maintenance", tab:"log" }, { label:"Log a daily check", key:"checks-log", tab:"" },
     { label:"Raise a purchase order", key:"po-tracker", tab:"" }, { label:"Order staff lunch", key:"staff-lunch", tab:"order" }, { label:"Sell a gift voucher", key:"black-friday", tab:"record" },
@@ -113,13 +119,13 @@ const DEFAULTS = {
   look: { density:"comfortable", motion:true, skin:true, maxTabs:8 },
   release: "testers"
 };
-const BLOCK_NAMES = { needs:"Needs you", favs:"Favourites", recent:"Recently opened", spaces:"Your spaces" };
+const BLOCK_NAMES = { flash:"Today’s flash: rooms, covers, events and show-rounds", needs:"Needs you", favs:"Favourites", recent:"Recently opened", spaces:"Your spaces" };
 
 function mergeCfg(saved){
   const c = Object.assign(clone(DEFAULTS), clone(saved || {}));
   c.home = Object.assign(clone(DEFAULTS.home), (saved && saved.home) || {});
   c.look = Object.assign(clone(DEFAULTS.look), (saved && saved.look) || {});
-  DEFAULTS.home.blocks.forEach(b => { if (!c.home.blocks.some(x => x.id === b.id)) c.home.blocks.push(clone(b)); });
+  DEFAULTS.home.blocks.forEach((b, i) => { if (!c.home.blocks.some(x => x.id === b.id)) c.home.blocks.splice(i, 0, clone(b)); });      // a new block takes its usual place
   return c;
 }
 
@@ -142,7 +148,7 @@ function toast(msg, bad){
 const toSignIn = () => location.replace(CLASSIC + "?next=new");
 function sessionEnded(){
   if (!S.token) return;
-  const t = S.token; S.token = "";
+  const t = S.token; S.token = ""; flashForget();
   fetch(FN, { method:"POST", headers:{ "apikey":ANON, "Content-Type":"application/json" }, body: JSON.stringify({ action:"logout", token:t }) }).catch(() => {});
   try { localStorage.removeItem(LS_TOKEN); } catch(e){}
   clearInterval(IDLE.t); toSignIn();
@@ -321,21 +327,23 @@ function pageHome(){
   const list = needsList(), c = S.cfg.home, f = favs().filter(k => byKey(k) && appOfKey(k)), r = recents().slice(0, 6);
   const today = new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long", timeZone:"Europe/London" });
   const waiting = list.reduce((n, x) => n + x.n, 0);
-  let h = `<section class="hero"><div class="wrap"><small>${esc(today)}</small><h1>${esc(greetingText())}</h1>
+  let h = `<section class="hero"><div class="wrap"><div class="hero-top"><div class="hero-hello"><small>${esc(today)}</small><h1>${esc(greetingText())}</h1>
     <p>${waiting ? (waiting === 1 ? "One thing needs" : waiting + " things need") + " your attention." : "You are all caught up."}</p>
-    ${c.message ? `<p class="msg">${esc(c.message)}</p>` : ""}
+    ${c.message ? `<p class="msg">${esc(c.message)}</p>` : ""}</div>${nowPanel()}</div>
     <div class="hero-actions"><button class="hsearch" data-act="search">${icon("search", 18)}<span>Search apps, tabs and actions</span></button><button class="btn light" data-act="quick">${icon("plus", 17)} Quick add</button></div></div></section><div class="wrap body">`;
   let first = true;
   if (S.open.length) h += `<section class="opennow"><h2>Open now</h2><div class="chips">${S.open.map(t => `<a href="${hrefApp(t.key)}">${icon(tabIcon(t), 16)}${esc(tabName(t))}</a>`).join("")}</div></section>`;
   for (const b of c.blocks) {
     if (!b.on) continue;
     let block = "";
+    if (b.id === "flash") { const f = flashHtml(); if (f) block = `<div id="flash">${f}</div>`; }
     if (b.id === "needs") block = `<div class="card needs"><h2>Needs you</h2>${list.length ? needsRows(list.slice(0, 6)) + (list.length > 6 ? `<a class="more" href="#/needs">See all ${list.length}</a>` : "") : `<p class="quiet">Nothing is waiting for you.</p>`}</div>`;
     if (b.id === "favs") block = `<section><h2>Favourites</h2>${f.length ? `<div class="tiles">${f.map(tileCard).join("")}</div>` : `<p class="quiet">Tap the heart at the top of any app and it appears here, and in the current portal too.</p>`}</section>`;
     if (b.id === "recent" && r.length) block = `<section><h2>Recently opened</h2><div class="chips">${r.map(k => `<a href="${hrefApp(k)}">${icon(tileIcon(byKey(k)), 16)}${esc(byKey(k).label)}</a>`).join("")}</div></section>`;
     if (b.id === "spaces") block = `<section><h2>Your spaces</h2>${spaceCards()}</section>`;
     if (!block) continue;
-    h += first && b.id === "needs" ? `<div class="lift">${block}</div>` : block;
+    const card = b.id === "needs" || b.id === "flash";
+    h += first && card ? `<div class="lift">${block}</div>` : card ? `<section>${block}</section>` : block;
     first = false;
   }
   return h + `</div>`;
@@ -364,6 +372,7 @@ function renderView(){
   if (r.name === "app") return;
   if (r.name === "settings") { renderSettings(); return; }
   v.innerHTML = r.name === "home" ? pageHome() : r.name === "space" ? pageSpace(r.parts[1]) : r.name === "spaces" ? pageSpaces() : r.name === "needs" ? pageNeeds() : r.name === "me" ? pageMe() : pageHome();
+  if (r.name === "home") flashStart();
 }
 let lastHash = "";
 function render(){
@@ -743,6 +752,11 @@ function edHome(){
   const h = ED.draft.home;
   return `<div class="card form"><label>Greeting<input data-home="greeting" value="${esc(h.greeting)}" maxlength="80"><small>{time} becomes morning, afternoon or evening. {first} becomes the person's first name.</small></label>
     <label>Message under the greeting<textarea data-home="message" rows="2" maxlength="240" placeholder="Optional, for example: Christmas party nights start Friday">${esc(h.message || "")}</textarea></label></div>
+    <div class="card form"><h3>Clock and weather</h3><label class="sw"><input type="checkbox" data-home="weather"${h.weather !== false ? " checked" : ""}><span>Show today’s weather next to the clock</span></label>
+      <label>Place name<input data-home="place" value="${esc(h.place || "")}" maxlength="40"></label>
+      <label>Latitude<input data-home="lat" value="${esc(h.lat)}" inputmode="decimal" maxlength="12"></label>
+      <label>Longitude<input data-home="lon" value="${esc(h.lon)}" inputmode="text" maxlength="12"><small>Where the weather is for. West of London is a minus number.</small></label>
+      <p class="quiet">Today’s flash (room sales, restaurant covers, events and show-rounds) is shown to people who have the This week app.</p></div>
     <div class="card form"><h3>What the home page shows, in order</h3>${h.blocks.map((b, i) => `<div class="ed-row">${arrows("block", `data-i="${i}"`)}<label class="sw"><input type="checkbox" data-block="${i}"${b.on ? " checked" : ""}><span>${esc(BLOCK_NAMES[b.id] || b.id)}</span></label></div>`).join("")}</div>`;
 }
 function edQuick(){
@@ -788,7 +802,7 @@ function settingsInput(el){
   if (t.tile) { (ED.tiles[t.tile] = ED.tiles[t.tile] || {})[t.f] = el.value; }
   else if (t.space !== undefined && t.f) d.spaces[t.space][t.f] = el.value;
   else if (t.grp) d.groups.find(g => g.id === t.grp)[t.f] = el.value;
-  else if (t.home) d.home[t.home] = el.value;
+  else if (t.home) d.home[t.home] = el.type === "checkbox" ? el.checked : el.value;
   else if (t.quick !== undefined) { d.quick[t.quick][t.f] = el.value; if (t.f === "key") d.quick[t.quick].tab = ""; }
   else if (t.look) d.look[t.look] = el.type === "checkbox" ? el.checked : el.value;
   else if (t.block !== undefined) d.home.blocks[t.block].on = el.checked;
@@ -868,6 +882,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest("[data-act]");
   if (!a) { if (e.target.closest("#layer a")) closeLayer(); return; }
   const act = a.dataset.act;
+  if (act === "flashrefresh") { loadFlash(true); return; }
   if (act === "search") openSearch();
   else if (act === "quick") openQuick();
   else if (act === "close") closeLayer();
