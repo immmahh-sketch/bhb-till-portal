@@ -316,14 +316,18 @@
         // real words fade in as actual HTML right over the top of it.
         video.addEventListener("ended", showRealWords, { once: true });
         var playing = video.play();
+        // Start drawing frames straight away — `playing` is a Promise, so
+        // `playing.catch` is just a method reference and is always truthy;
+        // the ONLY correct way to detect a real autoplay rejection is to
+        // actually attach the callback and let it fire (or not).
+        rafId = requestAnimationFrame(renderLoop);
         if(playing && playing.catch){
           playing.catch(function(){
             // autoplay genuinely blocked: skip straight to the real words
+            if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
             canvas.style.display = "none";
             showRealWords();
           });
-        } else {
-          rafId = requestAnimationFrame(renderLoop);
         }
       }
       letter.addEventListener("click", openLetter);
