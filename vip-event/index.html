@@ -57,11 +57,18 @@
   .tap-hint{margin-top:18px;font:400 11px/1.6 var(--body);letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
   #letter.open ~ .tap-hint{display:none}
 
-  /* the Gemini-generated unfold animation — swapped in for the CSS flap on
-     click, then swapped back out for the real, functional letter (with its
-     working RSVP button) once it finishes playing */
-  .reveal-video{display:none;width:520px;max-width:90vw;aspect-ratio:9/16;border-radius:4px;
-    box-shadow:0 30px 60px -20px rgba(0,0,0,.8);background:#000}
+  /* the Gemini-generated unfold animation — takes over the whole screen on
+     click and stays there, paused on its last frame, once it finishes: no
+     jarring swap back to the laid-out HTML card. A real button fades in
+     over it once it ends, since the "button" baked into the footage isn't
+     actually clickable. */
+  .reveal-video{display:none;position:fixed;inset:0;z-index:50;
+    width:100vw;height:100vh;object-fit:contain;background:#000}
+  .rsvp-overlay{display:none;position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:51;
+    padding:16px 40px;border-radius:28px;background:var(--black);color:var(--gold);border:1px solid var(--gold);
+    font:600 12px/1 var(--body);letter-spacing:2px;text-transform:uppercase;text-decoration:none;
+    opacity:0;transition:opacity .8s ease}
+  .rsvp-overlay.show{display:inline-block;opacity:1}
 
   /* ---------- the message, already printed on the paper ----------
      no fade-in here on purpose: the text sits on the sheet the whole
@@ -126,6 +133,7 @@
         </div>
       </div>
       <video id="unfoldVideo" class="reveal-video" src="unfold.mp4" muted playsinline></video>
+      <a id="rsvpOverlay" class="rsvp-overlay" href="rsvp.html">Click here to let us know you're coming</a>
       <div class="tap-hint" id="tapHint">Tap to open</div>
     </div>
   </div>
@@ -174,6 +182,8 @@
       var seal = document.getElementById("seal");
       var video = document.getElementById("unfoldVideo");
       var tapHint = document.getElementById("tapHint");
+      var rsvpOverlay = document.getElementById("rsvpOverlay");
+      rsvpOverlay.href = "rsvp.html?t=" + encodeURIComponent(token);
 
       // Measure the sheet's true height once, then place the flap's hinge,
       // both crease lines and the seal at exact thirds of it — so the fold
@@ -202,7 +212,11 @@
         letter.style.display = "none";
         video.style.display = "block";
         video.currentTime = 0;
-        video.addEventListener("ended", revealLetter, { once: true });
+        video.addEventListener("ended", function(){
+          // Stay right here on the video's last frame — a real button fades
+          // in over it, rather than swapping back to the laid-out card.
+          rsvpOverlay.classList.add("show");
+        }, { once: true });
         var playing = video.play();
         if(playing && playing.catch) playing.catch(revealLetter); // autoplay blocked: skip straight to the real letter
       }
