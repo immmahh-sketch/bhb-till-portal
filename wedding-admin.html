@@ -181,6 +181,34 @@ tr.snoozed > td{opacity:.62} tr.snoozed:hover > td{opacity:1}
 .subnav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 22px}
 .subnav button.on{background:var(--sage);color:var(--bone)}
 .empty{padding:34px 20px;text-align:center;color:var(--sage-70)}
+/* meeting tracker */
+.mt-table th.mt-col,.mt-table td.mt-col{text-align:center}
+.mt-table td{vertical-align:middle}
+.mt-name{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--sage);text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.mt-sub{display:block;font-size:.75rem;color:var(--sage-70)}
+.mt-box{width:38px;height:38px;border:2px solid var(--celadon);border-radius:8px;background:var(--white);color:var(--white);font-size:20px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.mt-box:hover{border-color:var(--sage)}
+.mt-box.done{background:var(--sage);border-color:var(--sage)}
+.mt-box.late{background:var(--alert-bg);border:2px solid var(--alert)}
+.mt-box:disabled{opacity:.45;cursor:default}
+.mt-when{display:block;margin:3px auto 0;background:none;border:0;padding:0;font:inherit;font-size:.75rem;color:var(--sage-70);cursor:pointer;text-decoration:underline dotted}
+.mt-due{display:none;font-size:.75rem;color:var(--sage-70);margin-top:3px}
+.mt-due.late{color:var(--alert)}
+.mt-cell input[type=date]{display:block;margin:4px auto 0;padding:4px 6px;border:1px solid var(--mist);border-radius:6px;font:inherit;font-size:.8125rem}
+.mt-tip{position:fixed;z-index:400;background:#2B382E;color:#fff;font-size:.8125rem;line-height:1.45;padding:8px 11px;border-radius:8px;max-width:260px;pointer-events:none;white-space:pre-line;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.mt-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}
+.mt-bar .grow{flex:1}
+.mt-rules{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.mt-rules label{display:block;font-size:.75rem;color:var(--sage-70)}
+.mt-rules input{display:block;width:90px;margin-top:4px;padding:8px;border:1px solid var(--mist);border-radius:6px;font:inherit}
+@media (hover:none){ .mt-due{display:block} }
+/* on a narrow screen each wedding is a card, with its four meetings two by two */
+@media (max-width:760px){
+  table.mt-table.stack tr{display:flex;flex-wrap:wrap}
+  table.mt-table.stack td{width:100%}
+  table.mt-table.stack td.mt-col{width:50%;text-align:center;padding:8px 0}
+  table.mt-table.stack td.mt-col:before{display:block;width:auto;margin:0 0 5px}
+}
 .sheet{white-space:pre-wrap;font-size:.875rem;line-height:1.7;background:var(--bone);
   border:1px solid var(--mist);padding:14px;max-height:340px;overflow:auto}
 .stat{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--mist);border:1px solid var(--mist)}
@@ -924,7 +952,7 @@ body.va-lock{overflow:hidden}
         <button data-view="weddings" data-group="weddings,usage,add,bulk">Wedding App</button>
         <button data-view="messages" data-group="messages">Messages <span id="msgNavBadge"></span></button>
         <button data-view="outstanding" data-group="outstanding,reconcile">Payments <span id="recBadge"></span></button>
-        <button data-view="todo" data-group="todo,enq,bonus,showrounds,contracts">Trackers</button>
+        <button data-view="todo" data-group="todo,enq,meetings,bonus,showrounds,contracts">Trackers</button>
         <button data-view="tickets" data-group="tickets">Ticket sales</button>
         <button data-view="wa_overview" data-group="wa_overview,wa_plan,wa_suppliers,wa_bookings">Win a wedding</button>
       </nav>
@@ -1479,7 +1507,7 @@ var NAV_GROUPS = [
   { items:[["overview","Overview"],["cal","Calendar"],["tot","Year totals"],["need","Weddings needed"]] },
   { items:[["weddings","Registered Weddings"],["usage","App Usage"],["add","Add a wedding"]] },
   { items:[["outstanding","Outstanding"],["reconcile","Payments to post"]] },
-  { items:[["todo","To Do"],["enq","Enquiries"],["showrounds","Show-rounds"],["bonus","Bonus"],["contracts","Contracts"]] },
+  { items:[["todo","To Do"],["enq","Enquiries"],["meetings","Meetings"],["showrounds","Show-rounds"],["bonus","Bonus"],["contracts","Contracts"]] },
   { items:[["wa_overview","Overview"],["wa_plan","Action plan"],["wa_suppliers","Suppliers"],["wa_bookings","Bookings"]] },
 ];
 function groupSubnavFor(view){
@@ -1521,6 +1549,7 @@ function render(){
     case "reconcile":   v.innerHTML = viewReconcile(); break;
     case "add":         v.innerHTML = viewAdd(); break;
     case "bulk":        v.innerHTML = viewBulk(); break;
+    case "meetings":    v.innerHTML = '<div class="empty"><span class="spin"></span></div>'; loadMeetings(); break;
     case "bonus":       v.innerHTML = '<div class="empty"><span class="spin"></span></div>'; loadBonus(); break;
     case "showrounds":  v.innerHTML = '<div class="empty"><span class="spin"></span></div>'; loadShowrounds(); break;
     case "contracts":   v.innerHTML = '<div class="empty"><span class="spin"></span></div>'; loadContracts(); break;
@@ -1532,6 +1561,129 @@ function render(){
   }
 }
 
+
+/* ============================ MEETING TRACKER ============================
+   Every wedding still to come (from the app), and whether each of its four meetings has happened. Ticking a box dates the meeting today; the date
+   can then be changed. A box turns red once its due date (worked back from the wedding date) has passed without a tick. Weddings drop off the day
+   after they happen. */
+var MT = { d:null, only:"all", rulesOpen:false };
+var MT_COLS = [["first","First meeting"],["m9","9 month meeting"],["m6","6 month meeting"],["final","Final details meeting"]];
+function mtShift(iso, months, days){
+  var p = ymd(iso).split("-").map(Number), y = p[0], m = p[1]-1 - months, d = p[2];
+  var last = new Date(Date.UTC(y, m+1, 0)).getUTCDate();          // 31 May less 3 months is 28 February, not early March
+  var t = new Date(Date.UTC(y, m, Math.min(d, last)));
+  t.setUTCDate(t.getUTCDate() - days);
+  return t.toISOString().slice(0,10);
+}
+function mtDue(w, key){
+  var r = MT.d.rules;
+  if (key === "first") return mtShift(w.wedding_date, r.first_months, 0);
+  if (key === "m9") return mtShift(w.wedding_date, r.m9_months, 0);
+  if (key === "m6") return mtShift(w.wedding_date, r.m6_months, 0);
+  return mtShift(w.wedding_date, 0, r.final_weeks * 7);
+}
+var mtLate = function(w, key){ return !w.meetings[key] && mtDue(w, key) < MT.d.today; };
+function mtTip(w, key){
+  var due = mtDue(w, key), m = w.meetings[key], label = MT_COLS.filter(function(c){ return c[0] === key; })[0][1];
+  if (m) return label + "\nHeld " + ukDate(m.held_on) + (m.marked_by ? ", ticked by " + m.marked_by : "") + "\nIt was due by " + ukDate(due);
+  return label + "\n" + (due < MT.d.today ? "Overdue. It was due by " : "Due by ") + ukDate(due);
+}
+function mtCell(w, key){
+  var m = w.meetings[key], late = mtLate(w, key), tip = mtTip(w, key);
+  return '<div class="mt-cell" data-w="' + esc(w.id) + '" data-k="' + key + '">' +
+    '<button type="button" class="mt-box' + (m ? " done" : late ? " late" : "") + '" role="checkbox" aria-checked="' + (m ? "true" : "false") + '" data-tip="' + esc(tip) + '" aria-label="' + esc(w.name + ". " + tip.replace(/\n/g, ". ")) + '">' + (m ? "&#10003;" : "") + '</button>' +
+    (m ? '<button type="button" class="mt-when" title="Change the date of this meeting">' + esc(ukDate(m.held_on)) + '</button>'
+       : '<span class="mt-due' + (late ? " late" : "") + '">due ' + esc(ukDate(mtDue(w, key))) + '</span>') + '</div>';
+}
+async function loadMeetings(){
+  try {
+    var d = await call("meetings.list");
+    if (!stillWanted("meetings")) return;
+    MT.d = d; clearErr(); paintMeetings();
+  } catch(e){ if (stillWanted("meetings")) { $("views").innerHTML = ""; showErr(e.message); } }
+}
+var mtOverdue = function(w){ return MT_COLS.some(function(c){ return mtLate(w, c[0]); }); };
+function mtBar(){
+  var all = MT.d.weddings.length, late = MT.d.weddings.filter(mtOverdue).length;
+  return '<button type="button" class="btn btn--sm' + (MT.only === "all" ? " btn--primary" : "") + '" data-mt="all">All (' + all + ')</button>' +
+    '<button type="button" class="btn btn--sm' + (MT.only === "late" ? " btn--primary" : "") + '" data-mt="late">Overdue (' + late + ')</button>' +
+    '<span class="grow"></span><button type="button" class="btn btn--sm" data-mt="rules">When meetings are due</button>';
+}
+function paintMeetings(){
+  if (!stillWanted("meetings") || !MT.d) return;
+  var r = MT.d.rules, list = MT.d.weddings.filter(function(w){ return MT.only === "all" || mtOverdue(w); });
+  var h = '<h2>Meeting tracker</h2><p class="muted">Tick a box when the meeting has happened. Point at a box to see when it is due; red means it is overdue. A wedding leaves this list once it has taken place.</p>' +
+    '<div class="mt-bar" id="mtBar">' + mtBar() + '</div>';
+  if (MT.rulesOpen) h += '<form class="card" id="mtRules"><div class="mt-rules">' +
+    [["first_months","First meeting","months before"],["m9_months","9 month meeting","months before"],["m6_months","6 month meeting","months before"],["final_weeks","Final details","weeks before"]].map(function(f){
+      return '<label>' + f[1] + ' (' + f[2] + ')<input type="number" min="0" max="60" name="' + f[0] + '" value="' + esc(r[f[0]]) + '" required></label>';
+    }).join("") + '<button type="submit" class="btn btn--sm btn--primary">Save</button></div></form>';
+  h += '<div class="card card--flush">';
+  if (!list.length) h += '<div class="empty">' + (MT.d.weddings.length ? "Nothing is overdue." : "There are no weddings to come in the app.") + '</div>';
+  else h += '<table class="mt-table"><thead><tr><th>Couple</th><th>Wedding date</th><th>Event number</th>' +
+    MT_COLS.map(function(c){ return '<th class="mt-col">' + c[1] + '</th>'; }).join("") + '</tr></thead><tbody>' +
+    list.map(function(w){
+      return '<tr><td><button type="button" class="mt-name" data-open="' + esc(w.id) + '">' + esc(w.name) + '</button>' + (w.full_names ? '<span class="mt-sub">' + esc(w.full_names) + '</span>' : "") + '</td>' +
+        '<td style="white-space:nowrap">' + esc(ukDate(w.wedding_date)) + '</td><td>' + esc(w.event_id) + '</td>' +
+        MT_COLS.map(function(c){ return '<td class="mt-col">' + mtCell(w, c[0]) + '</td>'; }).join("") + '</tr>';
+    }).join("") + '</tbody></table>';
+  $("views").innerHTML = h + '</div>';
+}
+var mtFind = function(id){ return MT.d && MT.d.weddings.filter(function(w){ return w.id === id; })[0]; };
+async function mtSet(cell, heldOn){
+  var w = mtFind(cell.getAttribute("data-w")), key = cell.getAttribute("data-k"); if (!w) return;
+  var box = cell.querySelector(".mt-box"); box.disabled = true; mtHideTip();
+  try {
+    var r = await call("meetings.set", { id:w.id, meeting:key, held_on:heldOn });
+    if (r.meeting) w.meetings[key] = r.meeting; else delete w.meetings[key];
+    clearErr();
+    cell.outerHTML = mtCell(w, key);                  // only this box changes, so the filter box and the scroll position stay put
+    var bar = $("mtBar"); if (bar) bar.innerHTML = mtBar();
+  } catch(e){ box.disabled = false; showErr(e.message); }
+}
+function mtHideTip(){ var t = document.querySelector(".mt-tip"); if (t) t.remove(); }
+function mtShowTip(el){
+  mtHideTip();
+  var t = document.createElement("div"); t.className = "mt-tip"; t.textContent = el.getAttribute("data-tip"); document.body.appendChild(t);
+  var r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width/2 - w/2)) + "px";
+  t.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8) + "px";
+}
+document.addEventListener("mouseover", function(ev){ var b = ev.target.closest && ev.target.closest(".mt-box"); if (b && !b.disabled && window.matchMedia("(hover:hover)").matches) mtShowTip(b); });
+document.addEventListener("mouseout", function(ev){ if (ev.target.closest && ev.target.closest(".mt-box")) mtHideTip(); });
+document.addEventListener("focusin", function(ev){ var b = ev.target.closest && ev.target.closest(".mt-box"); if (b && b.matches(":focus-visible")) mtShowTip(b); });
+document.addEventListener("focusout", function(ev){ if (ev.target.closest && ev.target.closest(".mt-box")) mtHideTip(); });
+window.addEventListener("scroll", mtHideTip, true);
+document.addEventListener("click", function(ev){
+  if (S.view !== "meetings" || !MT.d || !ev.target.closest) return;
+  var f = ev.target.closest("[data-mt]");
+  if (f) { var k = f.getAttribute("data-mt"); if (k === "rules") MT.rulesOpen = !MT.rulesOpen; else MT.only = k; paintMeetings(); return; }
+  var open = ev.target.closest("[data-open]");
+  if (open && open.classList.contains("mt-name")) { mtHideTip(); S.view = "weddings"; S.current = open.getAttribute("data-open"); markNav(); clearErr(); render(); window.scrollTo({top:0}); return; }
+  var cell = ev.target.closest(".mt-cell"); if (!cell) return;
+  var w = mtFind(cell.getAttribute("data-w")), key = cell.getAttribute("data-k"); if (!w) return;
+  var m = w.meetings[key];
+  if (ev.target.closest(".mt-box")) {
+    if (m && !window.confirm("Take the tick off " + w.name + "'s " + MT_COLS.filter(function(c){ return c[0] === key; })[0][1].toLowerCase() + "? It was dated " + ukDate(m.held_on) + ".")) return;
+    mtSet(cell, m ? null : MT.d.today);
+    return;
+  }
+  var when = ev.target.closest(".mt-when");
+  if (when) {
+    var i = document.createElement("input"); i.type = "date"; i.value = m.held_on; i.max = MT.d.today; i.setAttribute("aria-label", "Date the meeting was held");
+    when.replaceWith(i); i.focus(); try { i.showPicker(); } catch(e){}
+    var done = false, finish = function(){ if (done) return; done = true; if (i.value && i.value !== m.held_on && i.value <= MT.d.today) mtSet(cell, i.value); else cell.outerHTML = mtCell(w, key); };
+    i.addEventListener("blur", finish);
+    i.addEventListener("keydown", function(e){ if (e.key === "Enter") finish(); if (e.key === "Escape") { i.value = m.held_on; finish(); } });
+  }
+});
+document.addEventListener("submit", async function(ev){
+  if (ev.target.id !== "mtRules") return;
+  ev.preventDefault();
+  var body = {}; [].forEach.call(ev.target.querySelectorAll("input"), function(i){ body[i.name] = Number(i.value); });
+  try { var r = await call("meetings.rules", body); MT.d.rules = r.rules; MT.rulesOpen = false; clearErr(); paintMeetings(); }
+  catch(e){ showErr(e.message); }
+});
 
 /* ============================ WEDDINGS NEEDED ============================
    Each month's target (the number of weddings the GM wants booked by the time it comes), what is confirmed now, what is still needed and the booking pace that takes,
