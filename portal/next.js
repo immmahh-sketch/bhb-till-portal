@@ -111,21 +111,23 @@ const DEFAULTS = {
     "Daily Checks & Comms":"ops", "Safes, Floats, Tills & Cash up":"money", "Maintenance":"ops", "F&B Management":"ops", "HOD":"team", "Botanicals":"money" },
   order: {},
   hidden: [],
-  home: { blocks:[ { id:"flash", on:true }, { id:"needs", on:true }, { id:"favs", on:true }, { id:"recent", on:true }, { id:"spaces", on:true } ], greeting:"Good {time}, {first}", message:"", weather:true, place:"Beamish", lat:"54.88", lon:"-1.66" },
+  home: { blocks:[ { id:"flash", on:true }, { id:"revenue", on:true }, { id:"needs", on:true }, { id:"favs", on:true }, { id:"recent", on:true }, { id:"spaces", on:true } ], greeting:"Good {time}, {first}", message:"", weather:true, place:"Beamish", lat:"54.88", lon:"-1.66" },
   quick: [
     { label:"Write a hand over", key:"handover", tab:"new" }, { label:"Log a maintenance job", key:"maintenance", tab:"log" }, { label:"Log a daily check", key:"checks-log", tab:"" },
     { label:"Raise a purchase order", key:"po-tracker", tab:"" }, { label:"Order staff lunch", key:"staff-lunch", tab:"order" }, { label:"Sell a gift voucher", key:"black-friday", tab:"record" },
     { label:"Add to the order list", key:"to-order", tab:"list" }, { label:"Send a file", key:"file-transfer", tab:"" }, { label:"Raise an ATR", key:"atr", tab:"request" }
   ],
   look: { density:"comfortable", motion:true, skin:true, maxTabs:8 },
+  revenue: { "head-of-department":"all", "fb-supervisor":"fb" },      // who sees yesterday's revenue, by job profile (the server enforces it)
   release: "testers"
 };
-const BLOCK_NAMES = { flash:"Today’s flash: rooms, covers, events and show-rounds", needs:"Needs you", favs:"Favourites", recent:"Recently opened", spaces:"Your spaces" };
+const BLOCK_NAMES = { flash:"Today’s flash: rooms, covers, events and show-rounds", revenue:"Yesterday’s revenue", needs:"Needs you", favs:"Favourites", recent:"Recently opened", spaces:"Your spaces" };
 
 function mergeCfg(saved){
   const c = Object.assign(clone(DEFAULTS), clone(saved || {}));
   c.home = Object.assign(clone(DEFAULTS.home), (saved && saved.home) || {});
   c.look = Object.assign(clone(DEFAULTS.look), (saved && saved.look) || {});
+  c.revenue = Object.assign(clone(DEFAULTS.revenue), (saved && saved.revenue) || {});
   DEFAULTS.home.blocks.forEach((b, i) => { if (!c.home.blocks.some(x => x.id === b.id)) c.home.blocks.splice(i, 0, clone(b)); });      // a new block takes its usual place
   return c;
 }
@@ -229,13 +231,13 @@ function openKey(key, tab, ref){
 
 /* ================================================================ favourites (shared with the current portal) and recents */
 const favs = () => (S.layout && S.layout.favs) || [];
-/* The person's own layout, saved on the server so it follows them to other devices. Pins are only sent when they are what changed. */
+/* The person's own layout, saved on the server so it follows them to other devices. Pins and hidden blocks are only sent when they are what changed. */
 async function saveLayout(patch, failed){
   const before = S.layout, next = Object.assign({ order:[], hidden:[], favs:[], pins:[] }, S.layout, patch);
   const show = () => { if (S.ready) { syncTabs(); paintChrome(); if (ROUTE.name !== "app") renderView(); } };
   S.layout = next; show();
   const send = { order: next.order || [], hidden: next.hidden || [], favs: next.favs || [] };
-  if ("pins" in patch) send.pins = next.pins;
+  ["pins", "off"].forEach(k => { if (k in patch) send[k] = next[k]; });
   try { await api("save_layout", { layout: send }); } catch(e){ S.layout = before; show(); toast(failed + e.message, true); }
 }
 const favList = () => favs().filter(k => byKey(k) && appOfKey(k)).sort((a, b) => byKey(a).label.localeCompare(byKey(b).label, "en-GB", { sensitivity:"base" }));
@@ -378,12 +380,13 @@ function pageHome(){
     if (!b.on) continue;
     let block = "";
     if (b.id === "flash") { const f = flashHtml(); if (f) block = `<div id="flash">${f}</div>`; }
+    if (b.id === "revenue") { const v = revenueHtml(); if (v) block = `<div id="revenue">${v}</div>`; }
     if (b.id === "needs") block = `<div class="card needs"><h2>Needs you</h2>${list.length ? needsRows(list.slice(0, 6)) + (list.length > 6 ? `<a class="more" href="#/needs">See all ${list.length}</a>` : "") : `<p class="quiet">Nothing is waiting for you.</p>`}</div>`;
     if (b.id === "favs") block = `<section><h2>Favourites</h2>${f.length ? `<div class="tiles">${f.map(tileCard).join("")}</div>` : `<p class="quiet">Tap the heart at the top of any app and it appears here, and in the current portal too.</p>`}</section>`;
     if (b.id === "recent" && r.length) block = `<section><h2>Recently opened</h2><div class="chips">${r.map(k => `<a href="${hrefApp(k)}">${icon(tileIcon(byKey(k)), 16)}${esc(byKey(k).label)}</a>`).join("")}</div></section>`;
     if (b.id === "spaces") block = `<section><h2>Your spaces</h2>${spaceCards()}</section>`;
     if (!block) continue;
-    const card = b.id === "needs" || b.id === "flash";
+    const card = b.id === "needs" || b.id === "flash" || b.id === "revenue";
     h += first && card ? `<div class="lift">${block}</div>` : card ? `<section>${block}</section>` : block;
     first = false;
   }
@@ -412,6 +415,12 @@ function pinCard(){
         <button class="ib sm" data-act="pin" data-key="${esc(p.key)}" aria-label="Unpin ${esc(name)}" title="Unpin">${icon("close", 15)}</button></div>`; }).join("")}
     <select data-pinadd aria-label="Pin an app"><option value="">Pin an app…</option>${choices}</select></div>`;
 }
+const offList = () => (S.layout && S.layout.off) || [];
+const toggleBlock = (id, on) => saveLayout({ off: on ? offList().filter(x => x !== id) : offList().concat(id) }, "Could not save your front page: ");
+function frontCard(){                                   // only the parts a person can choose, and only if their job lets them see them
+  if (!REV.data || !REV.data.level || !(S.cfg.home.blocks.find(b => b.id === "revenue") || {}).on) return "";
+  return `<div class="card front"><h2>Your front page</h2><label class="sw"><input type="checkbox" data-front="revenue"${offList().includes("revenue") ? "" : " checked"}><span>Show yesterday’s revenue</span></label></div>`;
+}
 function pageMe(){
   return `<div class="wrap body narrow"><div class="card me"><div class="who"><span class="avatar">${esc(String(S.user.name || "?").split(/\s+/).map(x => x[0]).slice(0, 2).join(""))}</span><div><b>${esc(S.user.name)}</b><small>${esc(S.user.email)}</small></div></div>
     <div class="list">
@@ -419,7 +428,7 @@ function pageMe(){
       ${S.canEdit ? `<a href="#/settings">${icon("gear")}<span>Settings</span>${icon("chevron", 16)}</a>` : ""}
       <a href="${CLASSIC}">${icon("back")}<span>Back to the current portal</span>${icon("chevron", 16)}</a>
       <button data-act="signout">${icon("logout")}<span>Sign out</span>${icon("chevron", 16)}</button>
-    </div></div>${pinCard()}</div>`;
+    </div></div>${frontCard()}${pinCard()}</div>`;
 }
 
 function renderView(){
@@ -428,6 +437,7 @@ function renderView(){
   if (r.name === "settings") { renderSettings(); return; }
   v.innerHTML = r.name === "home" ? pageHome() : r.name === "space" ? pageSpace(r.parts[1]) : r.name === "spaces" ? pageSpaces() : r.name === "needs" ? pageNeeds() : r.name === "me" ? pageMe() : pageHome();
   if (r.name === "home") flashStart();
+  if (r.name === "home" || r.name === "me") loadRevenue();
 }
 let lastHash = "";
 function render(){
@@ -820,6 +830,8 @@ function edHome(){
       <label>Latitude<input data-home="lat" value="${esc(h.lat)}" inputmode="decimal" maxlength="12"></label>
       <label>Longitude<input data-home="lon" value="${esc(h.lon)}" inputmode="text" maxlength="12"><small>Where the weather is for. West of London is a minus number.</small></label>
       <p class="quiet">Today’s flash (room sales, restaurant covers, events and show-rounds) is shown to people who have the This week app.</p></div>
+    <div class="card form"><h3>Who sees yesterday’s revenue</h3><p class="quiet">By job profile. Administrators always see everything.</p>
+      ${(S.profiles || []).map(p => `<label>${esc(p.label)}<select data-revfor="${esc(p.key)}">${[["", "Does not see it"], ["fb", "Food and drink only"], ["all", "Everything"]].map(o => opt(o[0], o[1], (ED.draft.revenue || {})[p.key] || "")).join("")}</select></label>`).join("")}</div>
     <div class="card form"><h3>What the home page shows, in order</h3>${h.blocks.map((b, i) => `<div class="ed-row">${arrows("block", `data-i="${i}"`)}<label class="sw"><input type="checkbox" data-block="${i}"${b.on ? " checked" : ""}><span>${esc(BLOCK_NAMES[b.id] || b.id)}</span></label></div>`).join("")}</div>`;
 }
 function edQuick(){
@@ -869,6 +881,7 @@ function settingsInput(el){
   else if (t.quick !== undefined) { d.quick[t.quick][t.f] = el.value; if (t.f === "key") d.quick[t.quick].tab = ""; }
   else if (t.look) d.look[t.look] = el.type === "checkbox" ? el.checked : el.value;
   else if (t.block !== undefined) d.home.blocks[t.block].on = el.checked;
+  else if (t.revfor !== undefined) d.revenue[t.revfor] = el.value;
   else if (t.release !== undefined) d.release = el.value;
   else if (t.testers !== undefined) d.testers = el.value.split(/[\n,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
   else return false;
@@ -946,6 +959,7 @@ document.addEventListener("click", e => {
   if (!a) { if (e.target.closest("#layer a")) closeLayer(); return; }
   const act = a.dataset.act;
   if (act === "flashrefresh") { loadFlash(true); return; }
+  if (act === "revrefresh") { loadRevenue(true); return; }
   if (act === "search") openSearch();
   else if (act === "quick") openQuick();
   else if (act === "close") closeLayer();
@@ -965,6 +979,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => { if (e.target.closest("#view")) settingsInput(e.target); });
 document.addEventListener("change", e => {
+  if (e.target.dataset.front) { toggleBlock(e.target.dataset.front, e.target.checked); return; }
   if (e.target.dataset.pinadd !== undefined) { if (e.target.value) togglePin(e.target.value); return; }
   if (e.target.closest("#view")) settingsChange(e.target);
 });
@@ -1021,7 +1036,7 @@ async function boot(){
   if (!nx.tester) { blocked("The new portal is still being tested", "It is not open to everyone yet. Everything you need is on the current portal."); return; }
   S.user = me.user; S.portals = me.portals || []; S.groups = me.groups || []; S.layout = me.layout || null;
   S.secOn = me.idle_minutes !== undefined;
-  S.saved = nx.config || {}; S.canEdit = !!nx.can_edit; S.tabs = nx.tabs || [];
+  S.saved = nx.config || {}; S.canEdit = !!nx.can_edit; S.tabs = nx.tabs || []; S.profiles = nx.profiles || [];
   S.cfg = mergeCfg(S.saved);
   // the email is needed by apps that read it from this page's storage
   try { sessionStorage.setItem("bhb_staff_email", S.user.email || ""); sessionStorage.setItem("bhb_staff_token", S.token); } catch(e){}

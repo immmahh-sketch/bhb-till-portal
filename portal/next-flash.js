@@ -12,7 +12,7 @@ const whenText = iso => { const d = new Date(iso); if (!iso || isNaN(d)) return 
 const flashKey = () => "bhbn_flash_" + String((S.user && S.user.email) || "").toLowerCase();
 const flashAllowed = () => S.portals.some(p => p.key === "this-week" || p.key === "this-week-managers");
 const flashTile = () => ["this-week", "this-week-managers"].find(k => byKey(k) && appOfKey(k));
-function flashForget(){ FLASH.data = null; FLASH.at = 0; FLASH.err = ""; try { sessionStorage.removeItem(flashKey()); } catch(e){} }
+function flashForget(){ REV.data = null; REV.at = 0; REV.err = ""; FLASH.data = null; FLASH.at = 0; FLASH.err = ""; try { sessionStorage.removeItem(flashKey()); } catch(e){} }
 
 /* ---------------------------------------------------------------- the figures */
 /* only what the flash shows is kept: no contact details or booking notes */
@@ -41,6 +41,37 @@ async function loadFlash(force){
   } catch(e){ FLASH.err = e.message || "Today’s figures could not be loaded."; FLASH.at = Date.now(); }
   FLASH.busy = false; paintFlash();
 }
+
+/* ---------------------------------------------------------------- yesterday's revenue */
+/* The server decides what this person may see (by job profile) and sends only that. Kept in memory only, never stored on the device. */
+const REV = { data:null, at:0, err:"", busy:false, day:"" };
+async function loadRevenue(force){
+  if (REV.busy || !S.token) return;
+  if (!force && REV.day === ukDay() && Date.now() - REV.at < FLASH_AGE) return;
+  REV.busy = true; paintRevenue();
+  const had = !!(REV.data && REV.data.level);
+  try { REV.data = await api("yesterday_revenue"); REV.err = ""; }
+  catch(e){ REV.err = e.message || "could not refresh"; }
+  REV.at = Date.now(); REV.day = ukDay(); REV.busy = false;
+  const has = !!(REV.data && REV.data.level);
+  if (had !== has && (ROUTE.name === "home" || ROUTE.name === "me")) renderView(); else paintRevenue();
+}
+const pounds = v => Number(v).toLocaleString("en-GB", { style:"currency", currency:"GBP", maximumFractionDigits:0 });
+/* "" for anyone who may not see it, or who has chosen not to: the block is then left off their home page */
+function revenueHtml(){
+  const d = REV.data;
+  if (!d || !d.level || offList().includes("revenue")) return "";
+  const fresh = d.date === d.expected, day = d.date ? isoDay(d.date, { weekday:"long", day:"numeric", month:"long" }) : "";
+  const tile = d.level === "all" ? ["forecast", "forecast-dashboard"].find(k => byKey(k) && appOfKey(k)) : "";
+  const diff = d.forecast ? Math.round(d.total) - Math.round(d.forecast) : null;
+  const against = diff === null ? "" : diff === 0 ? "on forecast" : `${pounds(Math.abs(diff))} ${diff > 0 ? "above" : "below"} the ${pounds(d.forecast)} forecast`;
+  const note = !d.date ? "No figures yet." : [fresh ? day : "Yesterday’s figures are not in yet. These are for " + day, REV.err && !REV.busy ? "could not refresh just now" : ""].filter(Boolean).join(" · ");
+  return `<div class="card rev"><div class="fl-top"><div><h2>${fresh ? "Yesterday’s revenue" : "Latest revenue"}</h2><small>${esc(note)}</small></div>
+      <div class="fl-do">${tile ? `<a class="btn ghost" href="${hrefApp(tile)}">Forecast</a>` : ""}<button class="ib sm" data-act="revrefresh" title="Refresh the revenue" aria-label="Refresh the revenue"${REV.busy ? " disabled" : ""}>${icon("refresh", 15)}</button></div></div>
+    ${d.date ? `<div class="rev-total"><b class="fl-big">${pounds(d.total)}</b><span>${d.level === "fb" ? "food and drink" : "total"}${against ? `<br><em class="${diff < 0 ? "down" : "up"}">${esc(against)}</em>` : ""}</span></div>
+    <div class="rev-lines">${d.lines.map(l => `<div><b>${pounds(l.value)}</b><span>${esc(l.label)}</span></div>`).join("")}</div>` : ""}</div>`;
+}
+function paintRevenue(){ const el = $("#revenue"); if (el) el.innerHTML = revenueHtml(); }
 
 /* ---------------------------------------------------------------- the weather */
 const wxPlace = () => { const h = S.cfg.home, lat = Number(h.lat), lon = Number(h.lon); return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? lat.toFixed(4) + "," + lon.toFixed(4) : ""; };
@@ -143,5 +174,5 @@ setInterval(() => {
   if (document.hidden || !S.ready || ROUTE.name !== "home") return;
   if (flashStamp() !== FLASH.stamp) { renderView(); return; }          // a new day, or morning has become afternoon
   const c = $("#clock"); if (c) c.textContent = ukTime();
-  loadWeather(); loadFlash();
+  loadWeather(); loadFlash(); loadRevenue();
 }, 10000);
