@@ -238,6 +238,7 @@ async function saveLayout(patch, failed){
   if ("pins" in patch) send.pins = next.pins;
   try { await api("save_layout", { layout: send }); } catch(e){ S.layout = before; show(); toast(failed + e.message, true); }
 }
+const favList = () => favs().filter(k => byKey(k) && appOfKey(k)).sort((a, b) => byKey(a).label.localeCompare(byKey(b).label, "en-GB", { sensitivity:"base" }));
 const toggleFav = key => saveLayout({ favs: favs().includes(key) ? favs().filter(k => k !== key) : favs().concat(key) }, "Could not save that favourite: ");
 
 /* ---- pinned apps: always there as tabs, first in the strip, on every device the person signs in on */
@@ -294,7 +295,7 @@ function paintSide(){
     <button class="s-search" data-act="search" title="Search (Ctrl K)">${icon("search", 17)}<span>Search</span><kbd>Ctrl K</kbd></button>
     <div class="s-scroll">`;
   h += item("#/", "home", "Home", 0, ROUTE.name === "home") + item("#/needs", "bell", "Needs you", needs, ROUTE.name === "needs");
-  const f = favs().filter(k => byKey(k) && appOfKey(k));
+  const f = favList();
   if (f.length) h += `<div class="s-h">Favourites</div>` + f.map(k => item(hrefApp(k), tileIcon(byKey(k)), byKey(k).label, S.badges[k] || 0, ROUTE.name === "app" && ROUTE.parts[2] === k, "sub")).join("");
   h += `<div class="s-h">Spaces</div>`;
   h += MODEL.spaces.map(s => `<div class="s-space${open.has(s.id) ? " open" : ""}">
@@ -364,7 +365,7 @@ const tileCard = k => { const p = byKey(k); return `<a class="tile" href="${href
 const spaceCards = () => `<div class="spaces">${MODEL.spaces.map(s => `<a class="sp" href="#/space/${s.id}"><span class="chip">${icon(s.icon, 24)}</span><b>${esc(s.name)}</b><small>${esc(s.blurb || "")}</small><span class="n">${s.apps.length} app${s.apps.length === 1 ? "" : "s"}${badge(badgeOf(s.apps.flatMap(a => a.keys)))}</span></a>`).join("")}</div>`;
 
 function pageHome(){
-  const list = needsList(), c = S.cfg.home, f = favs().filter(k => byKey(k) && appOfKey(k)), r = recents().slice(0, 6);
+  const list = needsList(), c = S.cfg.home, f = favList(), r = recents().slice(0, 6);
   const today = new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long", timeZone:"Europe/London" });
   const waiting = list.reduce((n, x) => n + x.n, 0);
   let h = `<section class="hero"><div class="wrap"><div class="hero-top"><div class="hero-hello"><small>${esc(today)}</small><h1>${esc(greetingText())}</h1>
