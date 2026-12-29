@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIP Event — Invites &amp; RSVPs</title>
+<meta name="robots" content="noindex">
+<style>
+  :root{--sage:#4D604F;--bone:#F8F8F8;--mist:#E2E2E2;--muted:#777;--gold:#C9A56B;--red:#a33}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bone);color:#222;font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif}
+  header{background:var(--sage);color:#fff;padding:18px 24px}
+  header h1{margin:0;font-size:19px;font-weight:600}
+  header .sub{font-size:12px;opacity:.8;margin-top:2px}
+  main{max-width:1000px;margin:0 auto;padding:24px}
+  .card{background:#fff;border:1px solid var(--mist);border-radius:8px;padding:20px;margin-bottom:22px}
+  .card h2{margin:0 0 14px;font-size:15px;text-transform:uppercase;letter-spacing:1px;color:var(--sage)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--mist);vertical-align:top}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+  tr:hover td{background:#fafafa}
+  .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+  .pill.pending{background:#eee;color:#888}
+  .pill.sent{background:#e6eef0;color:#2a6a7a}
+  .pill.attending{background:#e3f0e4;color:#2f6b34}
+  .pill.not_attending{background:#f5e3e3;color:#a33}
+  button{cursor:pointer;border:1px solid var(--sage);background:#fff;color:var(--sage);padding:6px 12px;border-radius:5px;font-size:12.5px;font-weight:600}
+  button:hover{background:var(--sage);color:#fff}
+  button.primary{background:var(--sage);color:#fff}
+  button.primary:hover{opacity:.9}
+  button:disabled{opacity:.45;cursor:default}
+  button.small{padding:4px 9px;font-size:11.5px;margin-right:4px}
+  input[type=text]{padding:8px 10px;border:1px solid var(--mist);border-radius:5px;font-size:13px}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+  .msg{font-size:12.5px;padding:8px 10px;border-radius:5px;margin-bottom:10px;display:none}
+  .msg.ok{display:block;background:#e3f0e4;color:#2f6b34}
+  .msg.err{display:block;background:#f5e3e3;color:#a33}
+  #gate{max-width:360px;margin:80px auto;padding:28px;background:#fff;border:1px solid var(--mist);border-radius:8px;text-align:center}
+  #gate input{width:100%;padding:10px;margin-top:12px}
+  #gate button{width:100%;margin-top:12px;padding:10px}
+  .preview-box{margin-top:10px;border:1px solid var(--mist);border-radius:6px;max-height:480px;overflow:auto}
+  .note{font-size:12px;color:var(--muted);margin-top:4px}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <h2 style="margin:0 0 4px;color:var(--sage)">VIP Event</h2>
+  <div class="note">Staff password</div>
+  <input type="text" id="pw" placeholder="Password">
+  <button class="primary" id="pw-go">Enter</button>
+  <div class="msg err" id="gate-msg"></div>
+</div>
+
+<div id="app" style="display:none">
+  <header>
+    <h1>An Exclusive Evening — Invites &amp; RSVPs</h1>
+    <div class="sub">Saturday 30 January 2027 &middot; booked couples only</div>
+  </header>
+  <main>
+
+    <div class="card">
+      <h2>Send invites</h2>
+      <div class="msg" id="invite-msg"></div>
+      <div class="toolbar">
+        <button id="refresh-list">Refresh list</button>
+        <button class="primary" id="create-selected">Create invite links for selected</button>
+      </div>
+      <table>
+        <thead><tr>
+          <th><input type="checkbox" id="check-all"></th>
+          <th>Couple</th><th>Wedding date</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody id="list-body"><tr><td colspan="5">Loading&hellip;</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card" id="preview-card" style="display:none">
+      <h2>Preview &amp; send</h2>
+      <div class="msg" id="send-msg"></div>
+      <div id="preview-meta" class="note"></div>
+      <div class="toolbar">
+        <input type="text" id="test-to" placeholder="your@email for a test send">
+        <button id="send-test">Send test to me</button>
+        <button class="primary" id="send-real">Send to this couple</button>
+      </div>
+      <div class="preview-box"><iframe id="preview-frame" style="width:100%;height:480px;border:0"></iframe></div>
+    </div>
+
+    <div class="card">
+      <h2>RSVPs</h2>
+      <div class="toolbar"><button id="refresh-rsvps">Refresh</button></div>
+      <table>
+        <thead><tr><th>Couple</th><th>Status</th><th>Name(s) given</th><th>Wedding date</th><th>Dietary</th><th>Notes</th><th>When</th></tr></thead>
+        <tbody id="rsvp-body"><tr><td colspan="7">Loading&hellip;</td></tr></tbody>
+      </table>
+    </div>
+
+  </main>
+</div>
+
+<script>
+(function(){
+  var API = "https://safcrtrfdzsnftghibot.supabase.co/functions/v1/vip-event-api";
+  var ANON = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
+  var pw = sessionStorage.getItem("vip_event_pw") || "";
+  var weddings = [];
+  var currentPreviewId = null;
+
+  function call(body){
+    return fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: ANON, Authorization: "Bearer " + ANON },
+      body: JSON.stringify(Object.assign({ password: pw }, body))
+    }).then(function(r){ return r.json(); });
+  }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function ukDate(iso){
+    if(!iso) return "";
+    var p = String(iso).slice(0,10).split("-");
+    if(p.length!==3) return iso;
+    var d = new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));
+    return d.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+  }
+
+  function showGateError(msg){
+    document.getElementById("gate-msg").textContent = msg;
+    document.getElementById("gate-msg").style.display = "block";
+  }
+
+  function enter(){
+    call({ action: "list" }).then(function(d){
+      if(d.error){ showGateError(d.error); return; }
+      sessionStorage.setItem("vip_event_pw", pw);
+      document.getElementById("gate").style.display = "none";
+      document.getElementById("app").style.display = "block";
+      renderList(d.weddings || []);
+      loadRsvps();
+    }).catch(function(){ showGateError("Couldn't reach the server."); });
+  }
+  document.getElementById("pw-go").addEventListener("click", function(){
+    pw = document.getElementById("pw").value.trim();
+    enter();
+  });
+  document.getElementById("pw").addEventListener("keydown", function(e){ if(e.key==="Enter") document.getElementById("pw-go").click(); });
+  if(pw) enter();
+
+  function statusPill(w){
+    if(!w.invite) return '<span class="pill pending">Not invited</span>';
+    if(w.invite.rsvp_status === "attending") return '<span class="pill attending">Coming</span>';
+    if(w.invite.rsvp_status === "not_attending") return '<span class="pill not_attending">Can\'t make it</span>';
+    if(w.invite.sent_at) return '<span class="pill sent">Sent, awaiting reply</span>';
+    return '<span class="pill pending">Link ready</span>';
+  }
+
+  function renderList(list){
+    weddings = list;
+    var body = document.getElementById("list-body");
+    if(!list.length){ body.innerHTML = '<tr><td colspan="5">No booked couples with a future wedding date found.</td></tr>'; return; }
+    body.innerHTML = list.map(function(w){
+      return '<tr data-id="'+w.id+'">'+
+        '<td><input type="checkbox" class="row-check" value="'+w.id+'"></td>'+
+        '<td>'+esc(w.salutation)+'</td>'+
+        '<td>'+ukDate(w.wedding_date)+'</td>'+
+        '<td>'+statusPill(w)+'</td>'+
+        '<td><button class="small preview-btn" data-id="'+w.id+'">Preview</button></td>'+
+      '</tr>';
+    }).join("");
+    document.querySelectorAll(".preview-btn").forEach(function(b){
+      b.addEventListener("click", function(){ loadPreview(b.getAttribute("data-id")); });
+    });
+  }
+
+  document.getElementById("check-all").addEventListener("change", function(e){
+    document.querySelectorAll(".row-check").forEach(function(c){ c.checked = e.target.checked; });
+  });
+
+  function flash(id, text, ok){
+    var el = document.getElementById(id);
+    el.textContent = text;
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+
+  document.getElementById("refresh-list").addEventListener("click", function(){
+    call({ action: "list" }).then(function(d){ if(!d.error) renderList(d.weddings || []); });
+  });
+
+  document.getElementById("create-selected").addEventListener("click", function(){
+    var ids = Array.prototype.map.call(document.querySelectorAll(".row-check:checked"), function(c){ return c.value; });
+    if(!ids.length){ flash("invite-msg", "Tick at least one couple first.", false); return; }
+    call({ action: "create", ids: ids }).then(function(d){
+      if(d.error){ flash("invite-msg", d.error, false); return; }
+      flash("invite-msg", "Invite link"+(d.created===1?"":"s")+" created for "+d.created+" couple"+(d.created===1?"":"s")+".", true);
+      call({ action: "list" }).then(function(d2){ if(!d2.error) renderList(d2.weddings || []); });
+    });
+  });
+
+  function loadPreview(id){
+    currentPreviewId = id;
+    document.getElementById("preview-card").style.display = "block";
+    document.getElementById("preview-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    call({ action: "preview", id: id }).then(function(d){
+      if(d.error){ flash("send-msg", d.error, false); return; }
+      document.getElementById("preview-meta").textContent =
+        "Subject: VIP exclusive event - just for you!" + (d.sentBefore ? "  ·  already sent " + ukDate(d.sentBefore) : "");
+      document.getElementById("preview-frame").srcdoc = d.html;
+    });
+  }
+
+  document.getElementById("send-test").addEventListener("click", function(){
+    if(!currentPreviewId){ return; }
+    var to = document.getElementById("test-to").value.trim();
+    if(!to){ flash("send-msg", "Type an email to send the test to.", false); return; }
+    call({ action: "send", id: currentPreviewId, test: true, to: to }).then(function(d){
+      if(d.error){ flash("send-msg", d.error, false); return; }
+      flash("send-msg", "Test sent to " + to + ".", true);
+    });
+  });
+
+  document.getElementById("send-real").addEventListener("click", function(){
+    if(!currentPreviewId){ return; }
+    if(!confirm("Send this invite to the couple's own email address now? This really sends.")) return;
+    call({ action: "send", id: currentPreviewId }).then(function(d){
+      if(d.error){ flash("send-msg", d.error, false); return; }
+      flash("send-msg", "Sent to " + d.to.join(", ") + ".", true);
+      call({ action: "list" }).then(function(d2){ if(!d2.error) renderList(d2.weddings || []); });
+    });
+  });
+
+  function loadRsvps(){
+    call({ action: "rsvps" }).then(function(d){
+      if(d.error) return;
+      var body = document.getElementById("rsvp-body");
+      var rows = (d.invites || []).filter(function(i){ return i.wedding; });
+      if(!rows.length){ body.innerHTML = '<tr><td colspan="7">No invites sent yet.</td></tr>'; return; }
+      body.innerHTML = rows.map(function(i){
+        return '<tr>'+
+          '<td>'+esc(i.wedding.salutation)+'</td>'+
+          '<td>'+statusPill({invite:i})+'</td>'+
+          '<td>'+esc(i.rsvp_name||"")+'</td>'+
+          '<td>'+ukDate(i.rsvp_wedding_date || i.wedding.wedding_date)+'</td>'+
+          '<td>'+esc(i.dietary||"")+'</td>'+
+          '<td>'+esc(i.notes||"")+'</td>'+
+          '<td>'+ (i.rsvp_at ? ukDate(i.rsvp_at) : (i.sent_at ? "Sent, no reply" : "Not sent")) +'</td>'+
+        '</tr>';
+      }).join("");
+    });
+  }
+  document.getElementById("refresh-rsvps").addEventListener("click", loadRsvps);
+})();
+</script>
+</body>
+</html>
