@@ -234,10 +234,13 @@
       }
 
       function showRealWords(){
-        // .letter-wrap's own fade-in animation leaves behind a transform
-        // (even once finished), which would otherwise trap #letter's fixed
-        // position to it instead of the real viewport — must be cleared
-        // BEFORE computing/assigning #letter's own fixed coordinates below.
+        // .letter-wrap's own fade-in animation leaves behind a transform via
+        // animation-fill-mode:forwards — and a running/filled animation's
+        // value outranks a plain inline style, so setting transform:none
+        // alone does nothing; the animation itself has to be cancelled
+        // first. Without this, #letter's fixed position below would be
+        // trapped relative to .letter-wrap instead of the real viewport.
+        letterWrap.style.animation = "none";
         letterWrap.style.transform = "none";
         // Native <video> elements can paint above other DOM content
         // regardless of z-index (a GPU-compositing quirk) — so instead of
@@ -255,6 +258,7 @@
         if(opened) return;
         opened = true;
         tapHint.style.display = "none";
+        letterWrap.style.animation = "none";
         letterWrap.style.transform = "none";
         letter.style.display = "none";
         // Everything else on the page would otherwise bleed through behind
