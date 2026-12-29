@@ -26,6 +26,7 @@ const ICONS = {
   admin:"M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M16 4v4 M10 10v4 M18 16v4",
   clock:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2",
   grid:"M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
+  suitcase:"M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3 M8 8v12 M16 8v12",
   bed:"M3 18v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8 M3 15h18 M7 8V6h4v2",
   cart:"M5 6h15l-2 9H8z M5 6L4 3H2 M9 20h.01 M17 20h.01",
   book:"M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z M5 18a2 2 0 0 1 2-2h12",
@@ -73,7 +74,7 @@ const icon = (n, s) => `<svg class="ic" width="${s || 20}" height="${s || 20}" v
 /* the names tiles carry in portal_apps.icon */
 const TILE_ICON = { heart:"heart", chart:"chart", calendar:"events", receipt:"file", till:"till", ledger:"book", safe:"safe", checks:"check", wrench:"wrench", pound:"pound",
   notice:"megaphone", clipboard:"survey", tasks:"tasks", cart:"cart", megaphone:"megaphone", transfer:"transfer", alert:"alert", faq:"chat", training:"book", onboarding:"user",
-  bed:"bed", trophy:"trophy", prosecco:"bottle", gift:"gift", tree:"tree", feedback:"chat", survey:"survey", menu:"plate", plate:"plate", phone:"phone", printer:"print" };
+  bed:"bed", suitcase:"suitcase", trophy:"trophy", prosecco:"bottle", gift:"gift", tree:"tree", feedback:"chat", survey:"survey", menu:"plate", plate:"plate", phone:"phone", printer:"print" };
 const tileIcon = p => TILE_ICON[p && p.icon] || "grid";
 
 /* ================================================================ how it is laid out (everything here can be changed under Settings) */

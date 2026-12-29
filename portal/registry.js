@@ -109,6 +109,7 @@ const TAB_SELECTORS = {
   "black-friday":       k => `button[data-tab="${k}"]`,
   "christmas":          k => `button[data-view="${k}"]`,
   "menus":              k => `button[data-tab="${k}"]`,
+  "lost-property":      k => `button[data-view="${k}"]`,
 };
 
 // Soft enforcement, not a security boundary - the real data access is still

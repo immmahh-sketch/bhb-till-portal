@@ -190,6 +190,16 @@ button.issues{border:0; font-family:inherit; cursor:pointer} button.issues:hover
 .tick input{width:26px; height:26px; flex:none; accent-color:var(--sage)}
 .formerr{color:var(--alert); font-size:14px; font-weight:600; min-height:20px; margin-bottom:8px}
 .sheetbtns{display:grid; grid-template-columns:1fr 1.4fr; gap:10px}
+/* lost property */
+.lostpill{display:inline-block; margin-top:10px; margin-right:6px; font:inherit; font-size:13px; font-weight:700; color:var(--sage-dark); background:var(--sage-10); border:1px solid var(--celadon); border-radius:99px; padding:4px 11px; cursor:pointer}
+.sheet select{width:100%; border:2px solid var(--celadon); border-radius:10px; padding:12px; font-size:16px; min-height:52px; background:#fff; margin-bottom:14px}
+.sheet input[type=text]{width:100%; border:2px solid var(--celadon); border-radius:10px; padding:12px; font-size:16px; min-height:52px; background:#fff; margin-bottom:14px}
+.sheet textarea.short{min-height:76px}
+.photopick{display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap}
+.photopick label{position:relative; width:auto}
+.photopick input{position:absolute; opacity:0; inset:0; width:100%; height:100%; cursor:pointer}
+.photopick img{width:76px; height:76px; object-fit:cover; border-radius:10px; border:1px solid var(--celadon)}
+.lostfoot{margin:18px 0 0}
 body.locked{overflow:hidden}
 body.locked .toast{bottom:auto; top:calc(14px + env(safe-area-inset-top)); transform:translate(-50%,-20px)}
 body.locked .toast.on{transform:translate(-50%,0)}
@@ -380,8 +390,8 @@ function cardHtml(t, today){
     return `<article class="room done ${kc}" data-id="${esc(t.id)}" aria-label="${esc(label)}, ${setup ? "set up done" : "cleaned"}">
       <div class="rhead">${title}${pill}</div>
       <div class="donerow">${TICK}<span>${setup ? "Set up done" : "Cleaned"} at ${esc(timeOf(t.cleaned_at))}${took}<span class="by">${esc(byWho(t))}</span></span>
-        <span class="sp">${t.checked_at ? "" : `<button class="linkbtn" type="button" data-act="undo" data-id="${esc(t.id)}" ${busy ? "disabled" : ""} aria-label="Undo, ${esc(label)}">Undo</button>`}<button class="linkbtn" type="button" data-act="issue" data-id="${esc(t.id)}" aria-label="Report a maintenance issue, ${esc(label)}">Report an issue</button></span></div>
-      ${issues}${checked}${fbk}</article>`;
+        <span class="sp">${t.checked_at ? "" : `<button class="linkbtn" type="button" data-act="undo" data-id="${esc(t.id)}" ${busy ? "disabled" : ""} aria-label="Undo, ${esc(label)}">Undo</button>`}<button class="linkbtn" type="button" data-act="issue" data-id="${esc(t.id)}" aria-label="Report a maintenance issue, ${esc(label)}">Report an issue</button><button class="linkbtn" type="button" data-act="lost" data-id="${esc(t.id)}" aria-label="Add lost property, ${esc(label)}">Lost property</button></span></div>
+      ${issues}${lostPill(t)}${checked}${fbk}</article>`;
   }
   const mins = +t.minutes || 0, mine = myMins(t);
   const timeTxt = w.length ? `${mins} min room, about ${mine} min each` : `${mine} min`;
@@ -396,12 +406,13 @@ function cardHtml(t, today){
     ${guestLine(t, today)}
     ${bookingNote}
     ${t.note ? `<div class="note hk"><h4>From the head housekeeper</h4><div>${esc(t.note)}</div></div>` : ""}
-    ${checked}${fbk}${issues}
+    ${checked}${fbk}${issues}${lostPill(t)}
     ${startedHtml(t, setup)}
     <div class="acts">
       ${t.started_at ? "" : `<button class="btn" type="button" data-act="start" data-id="${esc(t.id)}" ${busy ? "disabled" : ""}>${setup ? "Start set up" : "Room started"}</button>`}
       <button class="btn${t.started_at ? "" : " ghost"}" type="button" data-act="clean" data-id="${esc(t.id)}" ${busy ? "disabled" : ""}>${busy ? "Saving..." : (S.recent.has(String(t.id)) ? (setup ? "Done" : "Cleaned") : (setup ? "Set up done" : "Room cleaned"))}</button>
       <button class="btn ghost" type="button" data-act="issue" data-id="${esc(t.id)}">Report a maintenance issue</button>
+      <button class="btn ghost" type="button" data-act="lost" data-id="${esc(t.id)}">Add lost property</button>
     </div></article>`;
 }
 /* Rooms other people are cleaning that I could put myself on. The room's minutes are shared between everyone on it, so the finish times move for all of them. */
@@ -431,7 +442,7 @@ function render(){
   if (S.staleMsg) h += `<div class="stale" role="status">${esc(S.staleMsg)}</div>`;
   if (d.message && String(d.message).trim()) h += `<section class="msg" aria-labelledby="msgh"><div class="kicker" id="msgh">Message from your head housekeeper</div><div class="body">${esc(String(d.message).trim())}</div></section>`;
   if (!ts.length) {
-    h += `<div class="empty"><p>No rooms have been given to you yet. Your head housekeeper adds them each morning.</p><button class="btn inline" type="button" data-act="retry">Refresh</button></div>` + othersHtml();
+    h += `<div class="empty"><p>No rooms have been given to you yet. Your head housekeeper adds them each morning.</p><button class="btn inline" type="button" data-act="retry">Refresh</button></div>` + othersHtml() + lostFootHtml();
     root.innerHTML = h; paintCountdown(); paintMini(); return;
   }
   const startTxt = noZero((d.day && d.day.start_time) || "09:00"), br = d.day ? +d.day.break_minutes : 20;
@@ -452,7 +463,7 @@ function render(){
   const todo = ts.filter(t => !isDone(t) || S.recent.has(String(t.id))), doneL = ts.filter(t => isDone(t) && !S.recent.has(String(t.id)));
   if (todo.length) h += `<div class="sechead">To clean (${todo.length})</div>` + todo.map(t => cardHtml(t, today)).join("");
   if (doneL.length) h += `<div class="sechead">Cleaned (${doneL.length})</div>` + doneL.map(t => cardHtml(t, today)).join("");
-  h += othersHtml();
+  h += othersHtml() + lostFootHtml();
   h += `<div class="foot"><span>${S.fetchedAt ? "Updated " + esc(S.fetchedAt) : ""}</span><button class="linkbtn" type="button" data-act="retry">Refresh</button></div>`;
   root.innerHTML = h; paintCountdown(); paintMini();
 }
@@ -467,6 +478,7 @@ function setData(d){
   }
 }
 async function refresh(quiet){
+  refreshLost();
   if (S.inflight) return; S.inflight = true;
   const m0 = S.mut;
   if (!quiet && !S.d) { S.load = "loading"; render(); }
@@ -599,6 +611,128 @@ async function openIssues(id){
         ${j.status === "completed" ? `<div class="jm">Cleared by ${esc(j.completed_by || "maintenance")} at ${esc(when(j.completed_at))}${j.completion_note ? ": " + esc(j.completion_note) : ""}</div>` : ""}</div>`).join("") : `<p>Nothing found in the Maintenance List for this room today.</p>`;
   } catch(e){ veil.querySelector(".ib").innerHTML = `<p style="color:#9b2c1d">${esc(e.message)}</p>`; }
 }
+/* ------------------------------------------------------------- lost property */
+// Kept by its own service (lost-property-api). The board only ever sees what was found today, never whose room it was.
+async function lostCall(action, payload){
+  const body = { action, staff_email: staffEmail(), ...(payload || {}) };
+  if (typeof window.__MOCK_API__ === "function") return JSON.parse(JSON.stringify((await window.__MOCK_API__("lost." + action, JSON.parse(JSON.stringify(body)))) || {}));
+  let r;
+  try { r = await fetch(CFG.SUPABASE_URL + "/functions/v1/lost-property-api", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + CFG.SUPABASE_KEY, apikey:CFG.SUPABASE_KEY }, body: JSON.stringify(body) }); }
+  catch(e){ throw new Error("Could not reach the server. Please check your signal or Wi-Fi."); }
+  let d = {}; try { d = await r.json(); } catch(e){}
+  if (!r.ok || d.error) throw new Error(d.error || `Request failed (${r.status})`);
+  return d;
+}
+const LOST = { items:[], sig:"", form:null };
+async function refreshLost(){
+  try {
+    const r = await lostCall("today"), sig = JSON.stringify(r.items || []);
+    if (sig !== LOST.sig) { LOST.sig = sig; LOST.items = r.items || []; if (S.d) render(); }
+  } catch(e) { /* the rooms matter more: the buttons still work and say what is wrong */ }
+}
+const lostIn = room => LOST.items.filter(x => x.room === room);
+function lostPill(t){
+  const n = lostIn(t.room).length;
+  return n ? `<button type="button" class="lostpill" data-act="lostlist" data-room="${esc(t.room)}">${n} lost property ${n === 1 ? "item" : "items"} logged</button>` : "";
+}
+function lostFootHtml(){
+  const elsewhere = LOST.items.filter(x => !x.room).length;
+  return `<div class="lostfoot"><button class="btn ghost" type="button" data-act="lost" data-id="">Found something somewhere else?</button>${elsewhere ? `<button type="button" class="lostpill" data-act="lostlist" data-room="">${elsewhere} logged today outside the bedrooms</button>` : ""}</div>`;
+}
+// A phone photo is several MB: make it small before it is sent, plus a tiny one for the list.
+function shrink(file, max, quality){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); resolve(c.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That photo could not be read. Please take it again.")); };
+    img.src = url;
+  });
+}
+const chips = (name, list) => `<div class="chips" role="radiogroup">${list.map(x => `<label><input type="radio" name="${name}" value="${esc(x)}"><span>${esc(x)}</span></label>`).join("")}</div>`;
+async function openLost(id){
+  if ($("#sheet")) return;
+  const t = id ? findTask(id) : null; if (id && !t) return;
+  S.sheet = { id:null, opener:document.activeElement, busy:false, photo:"", thumb:"" };
+  const mine = S.sheet;
+  $("#sheetroot").innerHTML = `<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title"><div class="backdrop" data-sheet="close"></div>
+    <div class="sheet"><h2 id="sh-title">Add lost property</h2><p class="sub">Loading...</p><div class="sheetbtns"><button class="btn ghost" type="button" data-sheet="close">Cancel</button></div></div></div>`;
+  $("body").classList.add("locked"); paintMini();
+  try { LOST.form = LOST.form || await lostCall("form"); }
+  catch(e) { if (S.sheet === mine) { $("#sheet .sub").textContent = e.message; } return; }
+  if (S.sheet !== mine) return;          // closed while loading
+  const F = LOST.form, label = t ? `Room ${t.room}${t.name ? " " + t.name : ""}` : "";
+  const where = t ? "" : `<label class="lbl" for="lp-where">Where did you find it?</label><select id="lp-where"><option value="">Choose...</option>
+    <optgroup label="Bedrooms">${F.rooms.map(r => `<option value="r:${esc(r.room)}">Room ${esc(r.room)} ${esc(r.name)}</option>`).join("")}</optgroup>
+    <optgroup label="Elsewhere">${F.places.map(p => `<option value="p:${esc(p)}">${esc(p)}</option>`).join("")}</optgroup></select>`;
+  $("#sheet .sheet").outerHTML = `<form class="sheet" id="lpform" novalidate>
+      <h2 id="sh-title">Add lost property</h2><div class="sub">${t ? esc(label) : "Found outside your rooms"}</div>
+      ${where}
+      <label class="lbl" for="sh-desc">What did you find?</label>
+      <textarea id="sh-desc" class="short" maxlength="300" placeholder="For example: black phone charger" required></textarea>
+      <fieldset><legend>Type</legend>${chips("lpcat", F.categories)}</fieldset>
+      <label class="lbl" for="lp-details">Where exactly was it? (optional)</label>
+      <input type="text" id="lp-details" maxlength="300" placeholder="In the wardrobe, under the bed...">
+      <fieldset><legend>Where have you put it?</legend>${chips("lpkept", F.kept_at)}</fieldset>
+      <div class="photopick"><label class="btn ghost inline">Take a photo<input type="file" id="lp-photo" accept="image/*" capture="environment"></label><img id="lp-preview" alt="The photo you took" hidden></div>
+      <div class="formerr" id="sh-err" role="alert"></div>
+      <div class="sheetbtns"><button class="btn ghost" type="button" data-sheet="close">Cancel</button><button class="btn" type="submit" id="sh-send">Save</button></div>
+    </form>`;
+  $("#lp-photo").addEventListener("change", async ev => {
+    const file = ev.target.files && ev.target.files[0]; if (!file) return;
+    mine.reading = true;
+    try { mine.photo = await shrink(file, 1280, .72); mine.thumb = await shrink(file, 160, .6); const p = $("#lp-preview"); if (p) { p.src = mine.thumb; p.hidden = false; } $("#sh-err").textContent = ""; }
+    catch(e) { mine.photo = mine.thumb = ""; const er = $("#sh-err"); if (er) er.textContent = e.message; }
+    finally { mine.reading = false; }
+  });
+  $("#lpform").addEventListener("submit", ev => { ev.preventDefault(); sendLost(t); });
+  setTimeout(() => { const f = $(t ? "#sh-desc" : "#lp-where"); if (f) f.focus(); }, 30);
+}
+async function sendLost(t){
+  const sh = S.sheet; if (!sh || sh.busy) return;
+  const err = $("#sh-err"), item = $("#sh-desc").value.trim(), where = t ? "r:" + t.room : $("#lp-where").value;
+  if (!where) { err.textContent = "Please choose where you found it."; return; }
+  if (!item) { err.textContent = "Please say what you found."; $("#sh-desc").focus(); return; }
+  if (sh.reading) { err.textContent = "The photo is still being added. Try again in a moment."; return; }
+  err.textContent = ""; sh.busy = true; const btn = $("#sh-send"); btn.disabled = true; btn.textContent = "Saving...";
+  try {
+    const r = await lostCall("add", { source:"hk", item,
+      room: where.startsWith("r:") ? where.slice(2) : "", place: where.startsWith("p:") ? where.slice(2) : "",
+      category: ($("#lpform input[name=lpcat]:checked") || {}).value || "", kept_at: ($("#lpform input[name=lpkept]:checked") || {}).value || "",
+      details: $("#lp-details").value.trim(), photo: sh.photo || undefined, thumb: sh.thumb || undefined });
+    sh.busy = false; closeSheet();
+    toast(r.photo_failed ? `Saved as ${r.ref}, but the photo did not upload` : `Saved to lost property (${r.ref})`, r.photo_failed);
+    refreshLost();
+  } catch (e) {
+    sh.busy = false; err.textContent = String(e.message || "Could not save that").replace(/[.\s]+$/, "") + ". What you typed is still here, please try again.";
+    btn.disabled = false; btn.textContent = "Save"; toast(e.message || "Could not save that", true);
+  }
+}
+function openLostList(room){
+  const list = LOST.items.filter(x => (x.room || "") === (room || ""));
+  if (!list.length) return;
+  const veil = document.createElement("div"); veil.className = "issveil";
+  const title = room ? `Room ${room}: lost property` : "Lost property found today";
+  veil.innerHTML = `<div class="issbox" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><div class="ib">${list.map(x => `<div class="job"><div class="jt">${esc(x.item)}</div>
+      <div class="jm">${esc(x.ref)}${room ? "" : " · " + esc(x.location)} · logged by ${esc(x.found_by)} at ${esc(timeOf(x.at))}</div>
+      ${x.can_remove && !VIEW_AS ? `<button class="linkbtn" type="button" data-rm="${esc(x.id)}">Logged by mistake, remove it</button>` : ""}</div>`).join("")}</div><div class="if"><button class="btn ghost" type="button" id="lpclose">Close</button></div></div>`;
+  document.body.appendChild(veil);
+  const close = () => { veil.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  veil.addEventListener("click", async e => {
+    if (e.target === veil) return close();
+    const b = e.target.closest("[data-rm]"); if (!b) return;
+    if (!confirm("Remove this from lost property?")) return;
+    b.disabled = true;
+    try { await lostCall("undo", { id: b.dataset.rm }); close(); toast("Removed."); refreshLost(); }
+    catch (er) { b.disabled = false; toast(er.message || "Could not remove it", true); }
+  });
+  veil.querySelector("#lpclose").onclick = close; veil.querySelector("#lpclose").focus();
+}
 /* ------------------------------------------------------------- events */
 document.addEventListener("click", ev => {
   const a = ev.target.closest("[data-act]"), sh = ev.target.closest("[data-sheet]");
@@ -616,12 +750,14 @@ document.addEventListener("click", ev => {
   else if (act === "leave") leaveRoom(id);
   else if (act === "issue") openSheet(id);
   else if (act === "issues") openIssues(id);
+  else if (act === "lost") openLost(id);
+  else if (act === "lostlist") openLostList(a.dataset.room);
   else if (act === "retry") { S.d ? refresh(false) : (S.load = "loading", render(), refresh(false)); }
 });
 document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" && $("#sheet")) closeSheet();
   if (ev.key === "Tab" && $("#sheet")) { // keep focus inside the open sheet
-    const f = $$("#sheet button:not([disabled]), #sheet input, #sheet textarea"); if (!f.length) return;
+    const f = $$("#sheet button:not([disabled]), #sheet input, #sheet select, #sheet textarea"); if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
     else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
