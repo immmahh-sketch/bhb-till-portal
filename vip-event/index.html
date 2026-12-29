@@ -64,14 +64,15 @@
      words then fade in as actual HTML, centred over the frozen last frame. */
   .reveal-video{display:none;position:fixed;inset:0;z-index:50;
     width:100vw;height:100vh;object-fit:contain;background:#000}
-  .letter.video-reveal{position:fixed;left:50%;top:50%;z-index:52;
-    transform:translate(-50%,-50%);width:520px;max-width:90vw;
+  .letter.video-reveal{position:fixed;z-index:52;
+    width:520px;max-width:none;
     background:none;border:none;box-shadow:none;overflow:visible;
     opacity:0;transition:opacity 1s ease}
   .letter.video-reveal.show{opacity:1}
   .letter.video-reveal .crease,
   .letter.video-reveal .fold-top,
   .letter.video-reveal .seal{display:none}
+  .letter.video-reveal .video-crease{display:block}
   .letter.video-reveal .message{padding:0}
 
   /* ---------- the message, already printed on the paper ----------
@@ -114,6 +115,7 @@
       <div class="letter" id="letter" role="button" tabindex="0" aria-label="Open your invitation">
         <div class="crease" id="crease1"></div>
         <div class="crease" id="crease2"></div>
+        <div class="crease video-crease" id="videoCrease"></div>
         <div class="fold-top" id="foldTop"></div>
         <div class="seal" id="seal"><img src="horse-mark.png" alt="Black Horse Beamish"></div>
         <div class="message" id="message">
@@ -203,11 +205,40 @@
       seal.style.top = Math.round(third / 2) + "px";
       letter.style.maxHeight = Math.round(third) + "px";
 
+      // Measured frame-by-frame from the actual unfold.mp4 (720x1280): the
+      // blank card's exact pixel bounds in the video's last frame, and the
+      // crease line's y — so the real card lands exactly where the video's
+      // card was, whatever the viewport's shape (object-fit:contain
+      // letterboxes the video, so this has to account for that).
+      var VIDEO_W = 720, VIDEO_H = 1280;
+      var CARD = { left: 93, right: 632, top: 167, bottom: 1208 };
+      var CREASE_Y = 795;
+      var videoCrease = document.getElementById("videoCrease");
+
+      function positionCardOverVideoFrame(){
+        var vw = window.innerWidth, vh = window.innerHeight;
+        var videoRatio = VIDEO_W / VIDEO_H;
+        var viewportRatio = vw / vh;
+        var rw, rh, rx, ry;
+        if (viewportRatio > videoRatio) {
+          rh = vh; rw = vh * videoRatio; rx = (vw - rw) / 2; ry = 0;
+        } else {
+          rw = vw; rh = vw / videoRatio; rx = 0; ry = (vh - rh) / 2;
+        }
+        var scale = rw / VIDEO_W;
+        letter.style.left = Math.round(rx + CARD.left * scale) + "px";
+        letter.style.top = Math.round(ry + CARD.top * scale) + "px";
+        letter.style.width = Math.round((CARD.right - CARD.left) * scale) + "px";
+        letter.style.transform = "none";
+        videoCrease.style.top = Math.round((CREASE_Y - CARD.top) * scale) + "px";
+      }
+
       function showRealWords(){
         // Native <video> elements can paint above other DOM content
         // regardless of z-index (a GPU-compositing quirk) — so instead of
-        // relying on layering, swap it out for the real card, which is
-        // styled to look the same (ivory paper, gold double border).
+        // relying on layering, swap it out for the real card, sized and
+        // placed to land exactly on top of where the video's card was.
+        positionCardOverVideoFrame();
         video.style.display = "none";
         // .letter-wrap's own fade-in animation leaves behind a transform
         // (even once finished), which would otherwise trap #letter's fixed
