@@ -46,6 +46,7 @@ const ICONS = {
   wrench:"M14.700 6.300a4 4 0 0 0-5.300 5.300L3 18l3 3 6.400-6.400a4 4 0 0 0 5.300-5.300l-2.500 2.500-2.800-.7-.7-2.800z",
   megaphone:"M3 10v4h4l9 5V5l-9 5z M19 9a4 4 0 0 1 0 6 M7 14l1 6h3",
   transfer:"M7 8h13l-4-4 M17 16H4l4 4",
+  pin:"M9 3h6l-1 7 4 4H6l4-4z M12 14v7",
   sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5L19 19 M19 5l-1.5 1.5 M6.5 17.5L5 19",
   moon:"M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
   cloud:"M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5 3.75 3.75 0 0 1 17.5 18z",
@@ -228,11 +229,48 @@ function openKey(key, tab, ref){
 
 /* ================================================================ favourites (shared with the current portal) and recents */
 const favs = () => (S.layout && S.layout.favs) || [];
-async function toggleFav(key){
-  const l = S.layout || { order:[], hidden:[], favs:[] };
-  const next = { order: l.order || [], hidden: l.hidden || [], favs: favs().includes(key) ? favs().filter(k => k !== key) : favs().concat(key) };
-  const before = S.layout; S.layout = next; paintChrome(); if (ROUTE.name !== "app") renderView();
-  try { await api("save_layout", { layout: next }); } catch(e){ S.layout = before; paintChrome(); toast("Could not save that favourite: " + e.message, true); }
+/* The person's own layout, saved on the server so it follows them to other devices. Pins are only sent when they are what changed. */
+async function saveLayout(patch, failed){
+  const before = S.layout, next = Object.assign({ order:[], hidden:[], favs:[], pins:[] }, S.layout, patch);
+  const show = () => { if (S.ready) { syncTabs(); paintChrome(); if (ROUTE.name !== "app") renderView(); } };
+  S.layout = next; show();
+  const send = { order: next.order || [], hidden: next.hidden || [], favs: next.favs || [] };
+  if ("pins" in patch) send.pins = next.pins;
+  try { await api("save_layout", { layout: send }); } catch(e){ S.layout = before; show(); toast(failed + e.message, true); }
+}
+const toggleFav = key => saveLayout({ favs: favs().includes(key) ? favs().filter(k => k !== key) : favs().concat(key) }, "Could not save that favourite: ");
+
+/* ---- pinned apps: always there as tabs, first in the strip, on every device the person signs in on */
+const pins = () => (S.layout && S.layout.pins) || [];
+function pinnedApps(){                                  // one per app, in pinned order, leaving out anything they cannot open now
+  const out = [];
+  pins().forEach(k => { const a = byKey(k) && appOfKey(k); if (a && !out.some(x => x.id === a.id)) out.push({ id:a.id, key:k }); });
+  return out;
+}
+const isPinned = id => pinnedApps().some(p => p.id === id);
+function savePins(list){                                // list: the pinned apps as they should now be; pins for apps they cannot open now are kept
+  const unseen = pins().filter(k => !(byKey(k) && appOfKey(k)));
+  return saveLayout({ pins: list.concat(unseen) }, "Could not save your pinned apps: ");
+}
+function togglePin(key){
+  const a = byKey(key) && appOfKey(key); if (!a) return;
+  const list = pinnedApps();
+  if (list.some(p => p.id === a.id)) {
+    const inUse = a.keys.some(k => FR.has(k)) || (ROUTE.name === "app" && ROUTE.parts[1] === a.id);
+    if (!inUse) S.open = S.open.filter(t => t.id !== a.id);          // unpinned and never looked at today: the tab goes too
+    savePins(list.filter(p => p.id !== a.id).map(p => p.key));
+    toast(`${tabName({ id:a.id, key })} unpinned.`);
+  } else {
+    if (list.length >= maxTabs()) { toast(`You can pin up to ${maxTabs()} apps.`, true); return; }
+    savePins(list.map(p => p.key).concat(key));
+    toast(`${tabName({ id:a.id, key })} pinned. It will be there every time.`);
+  }
+}
+function movePin(i, dir){
+  const list = pinnedApps().map(p => p.key), j = i + dir;
+  if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  savePins(list);
 }
 const recentKey = () => "bhbn_recent_" + String((S.user && S.user.email) || "").toLowerCase();
 const recents = () => (store.get(recentKey()) || []).filter(k => byKey(k) && appOfKey(k));
@@ -290,7 +328,9 @@ function paintBar(){
     title = a.keys.length > 1 ? a.name : p.label;
     if (a.keys.length > 1) segs = `<div class="segs" role="tablist" aria-label="Parts of ${esc(a.name)}">${a.keys.map(k => `<a role="tab" aria-selected="${k === key}" href="${hrefApp(k)}">${esc(byKey(k).label)}${badge(S.badges[k] || 0)}</a>`).join("")}</div>`;
     const isFav = favs().includes(key);
-    right = `<button class="ib${isFav ? " loved" : ""}" data-act="fav" data-key="${esc(key)}" aria-pressed="${isFav}" title="${isFav ? "Remove from favourites" : "Add to favourites"}">${icon("heart", 19)}</button>
+    const pinned = isPinned(a.id);
+    right = `<button class="ib${pinned ? " pinned" : ""}" data-act="pin" data-key="${esc(key)}" aria-pressed="${pinned}" title="${pinned ? "Unpin this app" : "Pin this app: it is there as a tab every time you sign in"}">${icon("pin", 19)}</button>
+      <button class="ib${isFav ? " loved" : ""}" data-act="fav" data-key="${esc(key)}" aria-pressed="${isFav}" title="${isFav ? "Remove from favourites" : "Add to favourites"}">${icon("heart", 19)}</button>
       <button class="ib" data-act="reload" title="Reload this app">${icon("refresh", 18)}</button>`;
   } else if (r.name === "space") { const s = spaceById(r.parts[1]); title = s ? s.name : "Spaces"; }
   else if (r.name === "spaces") title = "Spaces";
@@ -357,6 +397,20 @@ function pageSpace(id){
 }
 const pageSpaces = () => `<div class="wrap body">${spaceCards()}</div>`;
 const pageNeeds = () => { const l = needsList(); return `<div class="wrap body narrow"><div class="card needs">${l.length ? needsRows(l) : `<p class="quiet">Nothing is waiting for you.</p>`}</div></div>`; };
+function pinCard(){
+  const list = pinnedApps();
+  const choices = MODEL.spaces.map(s => {
+    const opts = s.apps.filter(a => !list.some(p => p.id === a.id)).flatMap(a => a.keys.map(k => `<option value="${esc(k)}">${esc(a.keys.length > 1 ? a.name + " · " + byKey(k).label : byKey(k).label)}</option>`)).join("");
+    return opts ? `<optgroup label="${esc(s.name)}">${opts}</optgroup>` : "";
+  }).join("");
+  return `<div class="card pins" id="pins"><h2>Pinned apps</h2><p class="quiet">These are there as tabs every time you use the new portal, on any device.</p>
+    ${list.map((p, i) => { const name = tabName(p), a = appById(p.id), part = a.keys.length > 1 ? byKey(p.key).label : "";
+      return `<div class="pinrow"><span class="chip">${icon(tabIcon(p), 18)}</span><a href="${hrefApp(p.key)}"><b>${esc(name)}</b>${part ? `<small>Opens on ${esc(part)}</small>` : ""}</a>
+        <button class="ib sm" data-act="pinmove" data-i="${i}" data-dir="-1" aria-label="Move ${esc(name)} up" title="Move up"${i ? "" : " disabled"}>${icon("up", 15)}</button>
+        <button class="ib sm" data-act="pinmove" data-i="${i}" data-dir="1" aria-label="Move ${esc(name)} down" title="Move down"${i < list.length - 1 ? "" : " disabled"}>${icon("down", 15)}</button>
+        <button class="ib sm" data-act="pin" data-key="${esc(p.key)}" aria-label="Unpin ${esc(name)}" title="Unpin">${icon("close", 15)}</button></div>`; }).join("")}
+    <select data-pinadd aria-label="Pin an app"><option value="">Pin an app…</option>${choices}</select></div>`;
+}
 function pageMe(){
   return `<div class="wrap body narrow"><div class="card me"><div class="who"><span class="avatar">${esc(String(S.user.name || "?").split(/\s+/).map(x => x[0]).slice(0, 2).join(""))}</span><div><b>${esc(S.user.name)}</b><small>${esc(S.user.email)}</small></div></div>
     <div class="list">
@@ -364,7 +418,7 @@ function pageMe(){
       ${S.canEdit ? `<a href="#/settings">${icon("gear")}<span>Settings</span>${icon("chevron", 16)}</a>` : ""}
       <a href="${CLASSIC}">${icon("back")}<span>Back to the current portal</span>${icon("chevron", 16)}</a>
       <button data-act="signout">${icon("logout")}<span>Sign out</span>${icon("chevron", 16)}</button>
-    </div></div></div>`;
+    </div></div>${pinCard()}</div>`;
 }
 
 function renderView(){
@@ -406,8 +460,12 @@ const tabsKey = () => "bhbn_tabs_" + String((S.user && S.user.email) || "").toLo
 function saveTabs(){ try { sessionStorage.setItem(tabsKey(), JSON.stringify(S.open.map(t => ({ key:t.key, used:t.used })))); } catch(e){} }
 /* after a reload (or a change of layout) the tabs are rebuilt from the tiles they were showing; each loads again when you go to it */
 function syncTabs(list){
-  const out = [];
-  (list || S.open).forEach(t => { const a = byKey(t.key) && appOfKey(t.key); if (a && !out.some(x => x.id === a.id)) out.push({ id:a.id, key:t.key, used:t.used || 0 }); });
+  const now = list || S.open, out = [];
+  pinnedApps().forEach(p => {
+    const t = now.find(x => byKey(x.key) && (appOfKey(x.key) || {}).id === p.id);
+    out.push({ id:p.id, key: t ? t.key : p.key, used: t ? t.used || 0 : 0 });
+  });
+  now.forEach(t => { const a = byKey(t.key) && appOfKey(t.key); if (a && !out.some(x => x.id === a.id)) out.push({ id:a.id, key:t.key, used:t.used || 0 }); });
   S.open = out; saveTabs();
 }
 function restoreTabs(){ let l = []; try { l = JSON.parse(sessionStorage.getItem(tabsKey()) || "[]"); } catch(e){} syncTabs(l); }
@@ -422,7 +480,8 @@ function noteTab(key){
   if (!t) {
     t = { id:a.id, key, used:Date.now() }; S.open.push(t);
     while (S.open.length > maxTabs()) {                                // make room: the one looked at longest ago goes
-      const old = S.open.filter(x => x !== t).sort((x, y) => x.used - y.used)[0];
+      const old = S.open.filter(x => x !== t && !isPinned(x.id)).sort((x, y) => x.used - y.used)[0];
+      if (!old) break;
       dropApp(old.id); S.open = S.open.filter(x => x !== old);
       toast(`Closed ${tabName(old)} to make room. ${maxTabs()} apps can be open at once.`);
     }
@@ -431,14 +490,16 @@ function noteTab(key){
 }
 function closeTab(id){
   const i = S.open.findIndex(t => t.id === id); if (i < 0) return;
+  if (isPinned(id)) { toast("That one is pinned. Unpin it to close it."); return; }
   const active = ROUTE.name === "app" && ROUTE.parts[1] === id;
   dropApp(id); S.open.splice(i, 1); saveTabs();
   if (active) { const n = S.open[Math.min(i, S.open.length - 1)]; location.replace(n ? hrefApp(n.key) : "#/"); }
   else { paintTabs(); paintBar(); if (ROUTE.name !== "app") renderView(); }
 }
-function closeAllTabs(){
-  Array.from(FR.keys()).forEach(dropFrame); S.open = []; saveTabs();
-  if (ROUTE.name === "app") location.replace("#/"); else { paintTabs(); renderView(); }
+function closeAllTabs(){                                  // pinned apps stay
+  S.open.filter(t => !isPinned(t.id)).forEach(t => dropApp(t.id));
+  S.open = S.open.filter(t => isPinned(t.id)); saveTabs();
+  if (ROUTE.name === "app" && !isPinned(ROUTE.parts[1])) location.replace("#/"); else { paintTabs(); paintBar(); if (ROUTE.name !== "app") renderView(); }
 }
 const tabName = t => { const a = appById(t.id), p = byKey(t.key); return !a ? (p ? p.label : "") : a.keys.length > 1 ? a.name : (p || {}).label || a.name; };
 const tabIcon = t => { const a = appById(t.id); return a ? a.icon : tileIcon(byKey(t.key)); };
@@ -449,7 +510,8 @@ function paintTabs(){
   el.innerHTML = `<div class="t-scroll" role="tablist" aria-label="Open apps">${S.open.map(t => {
       const on = ROUTE.name === "app" && ROUTE.parts[1] === t.id, a = appById(t.id), p = byKey(t.key);
       const part = a && a.keys.length > 1 && p ? p.label : "";
-      return `<div class="tab${on ? " on" : ""}" data-tabid="${esc(t.id)}"><button role="tab" aria-selected="${on}" data-act="tab" data-id="${esc(t.id)}" title="${esc(tabName(t) + (part ? " · " + part : ""))}">${icon(tabIcon(t), 16)}<span>${esc(tabName(t))}</span>${badge(a ? badgeOf(a.keys) : 0)}</button><button class="tx" data-act="tabx" data-id="${esc(t.id)}" aria-label="Close ${esc(tabName(t))}" title="Close">${icon("close", 13)}</button></div>`;
+      const pinned = isPinned(t.id);
+      return `<div class="tab${on ? " on" : ""}${pinned ? " pinned" : ""}" data-tabid="${esc(t.id)}"><button role="tab" aria-selected="${on}" data-act="tab" data-id="${esc(t.id)}" title="${esc(tabName(t) + (part ? " · " + part : ""))}">${icon(tabIcon(t), 16)}<span>${esc(tabName(t))}</span>${badge(a ? badgeOf(a.keys) : 0)}</button>${pinned ? `<button class="tx pinmark" data-act="pin" data-key="${esc(t.key)}" aria-label="Unpin ${esc(tabName(t))}" title="Pinned. Click to unpin">${icon("pin", 13)}</button>` : `<button class="tx" data-act="tabx" data-id="${esc(t.id)}" aria-label="Close ${esc(tabName(t))}" title="Close">${icon("close", 13)}</button>`}</div>`;
     }).join("")}<button class="t-add" data-act="search" title="Open another app" aria-label="Open another app">${icon("plus", 17)}</button></div>`;
   const now = el.querySelector(".t-scroll"); now.scrollLeft = left;
   const sel = now.querySelector(".tab.on");
@@ -458,7 +520,7 @@ function paintTabs(){
 /* phones have no room for a strip: a button with the number of open apps brings up the list */
 function openSwitcher(){
   openLayer(`<div class="shade" data-act="close"></div><div class="sheet" role="dialog" aria-label="Open apps"><div class="grab"></div><h2>Open apps</h2>
-    ${S.open.length ? `<div class="list">${S.open.map(t => `<div class="openrow${ROUTE.name === "app" && ROUTE.parts[1] === t.id ? " on" : ""}"><button data-act="tab" data-id="${esc(t.id)}"><span class="chip">${icon(tabIcon(t), 20)}</span><span>${esc(tabName(t))}</span></button><button class="ib" data-act="tabx" data-id="${esc(t.id)}" data-stay="1" aria-label="Close ${esc(tabName(t))}">${icon("close", 16)}</button></div>`).join("")}</div>
+    ${S.open.length ? `<div class="list">${S.open.map(t => `<div class="openrow${ROUTE.name === "app" && ROUTE.parts[1] === t.id ? " on" : ""}"><button data-act="tab" data-id="${esc(t.id)}"><span class="chip">${icon(tabIcon(t), 20)}</span><span>${esc(tabName(t))}</span></button><button class="ib${isPinned(t.id) ? " pinned" : ""}" data-act="pin" data-key="${esc(t.key)}" data-stay="1" aria-pressed="${isPinned(t.id)}" aria-label="Pin ${esc(tabName(t))}">${icon("pin", 16)}</button>${isPinned(t.id) ? `<span class="ib gap" aria-hidden="true"></span>` : `<button class="ib" data-act="tabx" data-id="${esc(t.id)}" data-stay="1" aria-label="Close ${esc(tabName(t))}">${icon("close", 16)}</button>`}</div>`).join("")}</div>
       <div class="row"><button class="btn ghost" data-act="closeall">Close all</button><button class="btn" data-act="search">${icon("plus", 16)} Open another</button></div>` : `<p class="quiet">Nothing is open.</p>`}
   </div>`, "sheeted");
 }
@@ -887,6 +949,8 @@ document.addEventListener("click", e => {
   else if (act === "quick") openQuick();
   else if (act === "close") closeLayer();
   else if (act === "fav") toggleFav(a.dataset.key);
+  else if (act === "pin") { togglePin(a.dataset.key); if (a.dataset.stay) openSwitcher(); }
+  else if (act === "pinmove") movePin(Number(a.dataset.i), Number(a.dataset.dir));
   else if (act === "reload") reloadLive();
   else if (act === "tab") { const t = S.open.find(x => x.id === a.dataset.id); closeLayer(); if (t) go(hrefApp(t.key)); }
   else if (act === "tabx") { closeTab(a.dataset.id); if (a.dataset.stay) { if (S.open.length) openSwitcher(); else closeLayer(); } }
@@ -899,7 +963,10 @@ document.addEventListener("click", e => {
   else if (act === "twist") { const s = sideOpen(); s.has(a.dataset.id) ? s.delete(a.dataset.id) : s.add(a.dataset.id); store.set("bhbn_open_spaces", [...s]); paintSide(); }
 });
 document.addEventListener("input", e => { if (e.target.closest("#view")) settingsInput(e.target); });
-document.addEventListener("change", e => { if (e.target.closest("#view")) settingsChange(e.target); });
+document.addEventListener("change", e => {
+  if (e.target.dataset.pinadd !== undefined) { if (e.target.value) togglePin(e.target.value); return; }
+  if (e.target.closest("#view")) settingsChange(e.target);
+});
 window.addEventListener("hashchange", () => { if (!S.ready) return; closeLayer(); render(); });
 window.addEventListener("beforeunload", e => { if (ED.dirty) { e.preventDefault(); e.returnValue = ""; } });
 window.addEventListener("message", async e => {
