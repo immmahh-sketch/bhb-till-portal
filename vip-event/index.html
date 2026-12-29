@@ -60,15 +60,24 @@
   /* the Gemini-generated unfold animation — takes over the whole screen on
      click and stays there, paused on its last frame, once it finishes: the
      footage only ever shows the paper physically unfolding (no words baked
-     in — AI video is unreliable at rendering small legible text).
-     Native <video> paints above the rest of the page regardless of
-     z-index — a real browser compositing behaviour, confirmed by testing
-     (including with isolation/translateZ GPU-layer tricks, which didn't
-     help either) — so the actual playing/frozen video is an invisible,
-     off-screen <video>, and what's shown is a <canvas> we draw its frames
-     onto every frame. A canvas is ordinary 2D content, not a hardware
-     video surface, so normal z-index stacking works and the real text can
-     genuinely sit on top of it, transparent background and all. */
+     in — AI video is unreliable at rendering small legible text). The real
+     words then fade in as actual HTML, transparent background, genuinely
+     layered on top of the frozen frame — not a swapped-in lookalike card.
+     Two separate things had to be fixed to get here, both worth knowing:
+     (1) the real playing/frozen video is an invisible, off-screen <video>,
+     and what's shown is a <canvas> its frames are drawn onto every tick —
+     native <video> elements can paint above the rest of the page
+     regardless of z-index in some engines, and a <canvas> doesn't have
+     that hardware-video-surface behaviour; (2) #letter is moved (via
+     appendChild) to be a direct child of <body> the moment it's revealed,
+     because <main> has position:relative + z-index:1 of its own, which
+     makes <main> its own stacking context — #letter's z-index only ever
+     competed against <main>'s OTHER children, never against the canvas
+     (<main>'s sibling), so <main> itself (effectively z-index 1) lost to
+     the canvas (z-index 50) and trapped everything inside it, including
+     #letter, no matter what z-index #letter was given. This second bug
+     was the real culprit — worth checking first if anything like this
+     ever needs revisiting. */
   #unfoldVideo{position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0;pointer-events:none}
   #unfoldCanvas{display:none;position:fixed;inset:0;z-index:50;width:100vw;height:100vh}
   .letter.video-reveal{position:fixed;z-index:52;
