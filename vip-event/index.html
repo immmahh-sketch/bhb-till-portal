@@ -60,8 +60,13 @@
   /* the Gemini-generated unfold animation — takes over the whole screen on
      click and stays there, paused on its last frame, once it finishes: the
      footage only ever shows the paper physically unfolding (no words baked
-     in — AI video is unreliable at rendering small legible text). The real
-     words then fade in as actual HTML, centred over the frozen last frame. */
+     in — AI video is unreliable at rendering small legible text). Native
+     <video> paints above the rest of the page regardless of z-index (a
+     genuine browser compositing behaviour, confirmed by testing — not an
+     artifact of this one tool), so text can't actually be overlaid on top
+     of it while it's showing: the video is hidden at that point and the
+     real card — styled to look the same (ivory paper, gold double border,
+     the one flourish) — takes its exact place instead. */
   .reveal-video{display:none;position:fixed;inset:0;z-index:50;
     width:100vw;height:100vh;object-fit:contain;background:#000}
   .letter.video-reveal{position:fixed;z-index:52;
@@ -73,12 +78,6 @@
   .letter.video-reveal .fold-top,
   .letter.video-reveal .seal{display:none}
   .letter.video-reveal .message{padding:0}
-  /* the video itself stays visible and IS the paper — nothing in this
-     overlay may paint a background, border or ornament of its own, or the
-     paper would visibly "change" the moment the text appears */
-  .letter.video-reveal .frame{background:none;border:none;box-shadow:none}
-  .letter.video-reveal .frame::after{display:none}
-  .letter.video-reveal .flourish{display:none}
 
   /* ---------- the message, already printed on the paper ----------
      no fade-in here on purpose: the text sits on the sheet the whole
@@ -244,11 +243,13 @@
         letterWrap.style.animation = "none";
         letterWrap.style.transform = "none";
         letterWrap.style.opacity = "1";
-        // The video stays showing, paused on its last frame — it IS the
-        // paper. Only the (background-free) text fades in on top of it, so
-        // the paper itself never visibly changes.
+        // Native <video> paints above the rest of the page regardless of
+        // z-index — confirmed by testing, a real browser behaviour, not
+        // just a quirk of this one tool — so the video has to be hidden
+        // before the real card (styled to match it) can actually be seen.
         letter.style.display = "";
         positionCardOverVideoFrame();
+        video.style.display = "none";
         letter.style.maxHeight = "";
         letter.classList.add("video-reveal");
         requestAnimationFrame(function(){ letter.classList.add("show"); });
