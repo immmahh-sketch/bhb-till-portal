@@ -866,8 +866,13 @@ async function openTable(area, table){
     ok:bk ? "Seat them" : "Open the tab",
     onOk:async () => {
       const d = await call("tab.open", { area, table_no:table, kind:"table", name:$("#tName").value, covers:$("#tCovers").value });
-      // tie the tab to the booking, which also puts the table on The Pass
-      if (bk) { try { await hs("till.link", { booking_id:bk.id, tab_id:d.tab_id }); } catch(e){ toast(e.message, true); } }
+      // Tie the tab to the booking, which also puts the table on The Pass. With no booking they have
+      // just sat down - outside, in the play park, wherever - so they go on the diary as a walk-in
+      // rather than being invisible to everyone but this till.
+      try {
+        if (bk) await hs("till.link", { booking_id:bk.id, tab_id:d.tab_id });
+        else await hs("till.walkin", { table_no:table, covers:$("#tCovers").value, name:$("#tName").value, tab_id:d.tab_id });
+      } catch(e){ toast(e.message, true); }
       await refreshTabs();
       S.tab = d.tab_id; S.sel = {}; S.view = "order"; render();
     }
