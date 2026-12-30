@@ -16,7 +16,8 @@
 //
 // (Botanicals receipts used to print here too; since 7 Nov 2026 the Botanicals till prints its own, on its serial printer: see till-print-3k9x7q in the portal.)
 //
-// The bar printer is on the network (see PRINTER_IP below). If it is ever off or unreachable, jobs sit "pending"
+// The bar printer is on the network (its address comes from the Printer Settings tile, see barIp() below).
+// If it is ever off or unreachable, jobs sit "pending"
 // and the check-print-jobs watchdog alerts if they go stale for too long.
 //
 // Each job is atomically claimed (pending -> printing) before it's actually
@@ -27,7 +28,8 @@
 //
 // Run with: node bar-printer.js   (needs Node 18+ for built-in fetch)
 
-const { buildTicket, buildBotanicalsReceipt, printToDevice, printWithFallback, printToAll, routingTargets, PASS_IP, BAR_IP } = require("./ticket.js");
+const { buildTicket, buildBotanicalsReceipt, printToDevice, printWithFallback, printToAll, routingTargets, ipOf, targetsNow, PASS_IP, BAR_IP } = require("./ticket.js");
+const settings = require("./settings.js");
 const wake = require("./wake.js");
 
 const SUPABASE_URL = "https://safcrtrfdzsnftghibot.supabase.co";
@@ -38,8 +40,11 @@ const SUPABASE_KEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
 // bar-printer-ip.txt in this folder and restart this program (ticket.js reads it, so the kitchen program knows the new address too).
 // Fail-over (9 Dec 2026): a bar ticket the bar printer cannot print goes to the pass printer (Kitchen Printer 1) instead - see printWithFallback in ticket.js.
 // Extra copies (15 Dec 2026: Printer Settings portal tile) come from routing.json's "bar_check" list; falls back to just the bar printer if that's missing or doesn't mention it.
-const PRINTER_IP = BAR_IP;
-const BAR_CHECK_PRINTERS = routingTargets("bar_check", [BAR_IP]);
+// Asked for when a ticket is printed, not fixed at start-up (30 Dec 2026), so a change in the Printer
+// Settings tile - or a printer followed to a new address - reaches the very next check.
+const barIp = () => ipOf("bar");
+const passIp = () => ipOf("pass");
+const barCheckPrinters = () => targetsNow("bar_check", ["bar"]);
 const PRINTER_PORT = 9100;
 const POLL_MS = 4000;     // how often to check when live updates aren't working
 const SAFETY_MS = 60000;  // a safety check once a minute even when they are (see wake.js)
@@ -93,11 +98,11 @@ async function pollOnce() {
         if (!Array.isArray(claimed) || claimed.length === 0) continue; // another poller already got it
 
         if (isBot) {
-          await printToDevice(buildBotanicalsReceipt(job), PRINTER_IP, PRINTER_PORT);
+          await printToDevice(buildBotanicalsReceipt(job), barIp(), PRINTER_PORT);
         } else {
           await withTestFlag(job);
           if (hasDrinks(job.payload || {})) {
-            const r = await printToAll(buildTicket(job, { kind: "bar-check" }), BAR_CHECK_PRINTERS, PRINTER_IP, PASS_IP, PRINTER_PORT);
+            const r = await printToAll(buildTicket(job, { kind: "bar-check" }), barCheckPrinters(), barIp(), passIp(), PRINTER_PORT);
             if (r.redirected) console.log(`[${new Date().toLocaleTimeString()}] ${label}: BAR PRINTER NOT WORKING (${r.why}), printed on the pass printer instead`);
           }
         }
@@ -120,7 +125,7 @@ async function pollOnce() {
   }
 }
 
-console.log(`Bar printer bridge running — woken by live updates (checking every ${SAFETY_MS / 1000}s anyway, every ${POLL_MS / 1000}s without them). Routing: bar check -> ${BAR_CHECK_PRINTERS.join(", ")}`);
+console.log(`Bar printer bridge running — woken by live updates (checking every ${SAFETY_MS / 1000}s anyway, every ${POLL_MS / 1000}s without them). Routing: bar check -> ${barCheckPrinters().join(", ")}`);
 // Checks when Supabase says something changed (wake.js), plus a safety check every minute; every 4 seconds
 // whenever live updates aren't working (old Node, network blip), as it always used to.
 // A job left "printing" can only mean this program stopped mid-print (it is the only thing that prints "bar" jobs), so on
@@ -131,5 +136,6 @@ rest("print_jobs?destination=eq.bar&status=eq.printing", { method: "PATCH", body
 let live = false, timer = null;
 function schedule() { clearTimeout(timer); timer = setTimeout(tick, live ? SAFETY_MS : POLL_MS); }
 function tick() { pollOnce().catch((e) => console.error("poll error:", e.message)).finally(schedule); }
+settings.start();   // the live printer settings; the kitchen process runs the drift check, this one just follows
 wake.watch({ name: "bar", changes: [{ table: "print_jobs", filter: "destination=eq.bar" }], onChange: () => pollOnce().catch((e) => console.error("poll error:", e.message)), onStatus: (v) => { live = v; schedule(); } });
 tick();

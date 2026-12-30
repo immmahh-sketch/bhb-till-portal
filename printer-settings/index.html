@@ -78,7 +78,7 @@ table.grid td{padding:8px;border-bottom:1px solid var(--mist);vertical-align:mid
 <script>
 "use strict";
 const CFG = { URL:"https://safcrtrfdzsnftghibot.supabase.co", KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
-const S = { me:null, printers:[], routing:[], copy_types:{}, printer_order:[], till:[], till_url:"" };
+const S = { me:null, printers:[], routing:[], copy_types:{}, printer_order:[], till:[], till_url:"", bridge:null, bridgeLog:[] };
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fmtWhen = iso => { if (!iso) return "never"; try { const d = new Date(iso), mins = Math.round((Date.now() - d.getTime()) / 60000); if (mins < 2) return "just now"; if (mins < 60) return mins + " min ago"; if (mins < 1440) return Math.round(mins / 60) + " h ago"; return d.toLocaleDateString("en-GB", { day:"numeric", month:"short" }) + " " + d.toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" }); } catch(e){ return iso; } };
@@ -125,9 +125,33 @@ function routingCard(){
 }
 
 const FILE_LABEL = { "pass-printer-ip.txt":"Pass printer IP", "bar-printer-ip.txt":"Bar printer IP", "kitchen2-printer-ip.txt":"Kitchen 2 printer IP", "kitchen3-printer-ip.txt":"Kitchen 3 printer IP", "kitchen4-printer-ip.txt":"Kitchen 4 printer IP", "printers-off.txt":"Switched-off printers", "routing.json":"Routing (which printer gets which ticket)" };
+/** What the bridge itself is doing: when it last called in, and anything it has followed or lost. */
+function bridgeCard(){
+  const b = S.bridge, log = S.bridgeLog || [];
+  const mins = b && b.last_seen_at ? Math.round((Date.now() - new Date(b.last_seen_at)) / 60000) : null;
+  const well = mins !== null && mins < 15;
+  const KIND = { followed:"Moved", learned:"Recognised", lost:"No answer", back:"Back", note:"Noticed" };
+  return `<div class="card"><h3>The bridge</h3>
+    <p class="muted small" style="margin:0 0 10px">Since 30 December the bridge asks for these settings every few minutes, so a change here reaches the next ticket without anyone downloading files or restarting it. It also checks that each printer is still where it should be, and follows one that has moved.</p>
+    <div class="banner${well ? "" : " overdue"}">
+      ${b && b.last_seen_at
+        ? `<b>${well ? "Running" : "Not heard from"}</b> ${esc(b.host || "the always-on PC")} last called in ${mins === 0 ? "just now" : mins + (mins === 1 ? " minute ago" : " minutes ago")}.${b.last_note ? " " + esc(b.last_note) + "." : ""}${well ? "" : " It may be switched off, or it has no bridge token yet."}`
+        : `<b>The bridge has never called in.</b> Put its token in <code>bridge-token.txt</code> in the <code>printer-bridge</code> folder and restart it. Until then it works from the downloaded files, as it always did.`}
+    </div>
+    <p style="margin:10px 0 0">
+      <label style="margin-right:16px"><input type="checkbox" id="bFollow"${b && b.follow_ips !== false ? " checked" : ""}> Let the bridge follow a printer that has moved</label>
+      <button class="btn ghost small" id="bToken">Show the bridge token</button>
+    </p>
+    <div id="bTokenOut"></div>
+    ${log.length ? `<table class="hist" style="margin-top:12px"><thead><tr><th>When</th><th>Printer</th><th>What</th><th></th></tr></thead><tbody>
+      ${log.slice(0, 12).map(l => `<tr><td class="small">${esc(fmtWhen(l.at))}</td><td class="small">${esc(l.printer_key || "")}</td><td class="small"><span class="pill">${esc(KIND[l.kind] || l.kind)}</span></td><td class="small">${esc(l.detail || "")}</td></tr>`).join("")}
+      </tbody></table>` : `<p class="muted small" style="margin-top:12px">Nothing to report yet.</p>`}
+  </div>`;
+}
+
 function downloadCard(){
   return `<div class="card"><h3>Download the files for the always-on PC</h3>
-    <p class="muted small" style="margin:0 0 10px">Download these and drop them into the <code>printer-bridge</code> folder on the always-on PC, replacing the files already there, then restart the bridge (end the two <code>node.exe</code> processes in Task Manager &mdash; the supervisor starts them again within about 15 seconds).</p>
+    <p class="muted small" style="margin:0 0 10px">Only needed when setting a bridge up for the first time, or if it cannot reach the internet. Normally a change here reaches the bridge within a few minutes on its own. To do it by hand: drop these into the <code>printer-bridge</code> folder on the always-on PC, replacing the files already there, then restart the bridge (end the two <code>node.exe</code> processes in Task Manager &mdash; the supervisor starts them again within about 15 seconds).</p>
     <div class="filelist" id="filelist"><p class="muted small">Download the current files, or save first to include your latest changes.</p></div>
     <p style="margin:10px 0 0"><button class="btn" id="getFiles">Get the current files</button></p>
   </div>`;
@@ -152,7 +176,19 @@ function tillCard(){
 }
 
 async function viewHome(){
-  $("#views").innerHTML = printersCard() + routingCard() + downloadCard() + tillCard();
+  $("#views").innerHTML = printersCard() + routingCard() + bridgeCard() + downloadCard() + tillCard();
+  if ($("#bFollow")) $("#bFollow").onchange = async (e) => {
+    const cb = e.target; cb.disabled = true;
+    try { const d = await call("bridge_set", { follow_ips: cb.checked }); S.bridge = d.bridge; toast("Saved."); }
+    catch (err) { cb.checked = !cb.checked; toast(err.message, true); } finally { cb.disabled = false; }
+  };
+  if ($("#bToken")) $("#bToken").onclick = async () => {
+    try {
+      const d = await call("bridge_token");
+      $("#bTokenOut").innerHTML = `<p class="muted small" style="margin:10px 0 0">Put this one line in <code>bridge-token.txt</code> in the <code>printer-bridge</code> folder, then restart the bridge. It is how the bridge proves it is ours &mdash; treat it like a password.</p>
+        <p style="margin:6px 0 0"><code id="bTok" style="user-select:all; word-break:break-all">${esc(d.token)}</code></p>`;
+    } catch (e) { toast(e.message, true); }
+  };
   $$("input[data-ip]").forEach(inp => {
     inp.onblur = async () => { await saveIp(inp.dataset.ip, inp); };
     inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
@@ -194,6 +230,8 @@ async function boot(){
   let d; try { d = await call("bootstrap"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}<br><br><span class="muted">Open this from the Staff Portal so it knows who you are.</span></div>`; return; }
   S.me = d.me; S.printers = d.printers; S.routing = d.routing; S.copy_types = d.copy_types; S.printer_order = d.printer_order; S.till = d.till_printers; S.till_url = d.till_setup_url;
   $("#whoname").textContent = S.me.name;
+  // how the bridge itself is getting on; never fatal, the rest of the page works without it
+  try { const b = await call("bridge_status"); S.bridge = b.bridge; S.bridgeLog = b.log || []; } catch (e) { /* older backend */ }
   viewHome();
 }
 (function(){ if (staffEmail()) { $("#gate").classList.add("off"); boot(); } })();

@@ -26,6 +26,7 @@
 // one-off print-bar-test.js script.
 
 const net = require("net");
+const settings = require("./settings.js");   // the live printer settings (30 Dec 2026); everything here falls back without it
 const fs = require("fs");
 const path = require("path");
 
@@ -522,6 +523,36 @@ function routingTargets(copyType, fallbackIps) {
   const ips = [...new Set(keys.map((k) => PRINTER_IPS[k]).filter(Boolean))];
   return ips.length ? ips : fallbackIps; // an empty/unrecognised list still falls back, rather than silently printing nowhere
 }
+
+// ---------------------------------------------------------------- the live versions (30 Dec 2026)
+// The same two questions, but answered from what the Printer Settings tile says right now rather than
+// from what the text files said when the bridge started. Both fall back to exactly the old answer, so a
+// bridge with no token, no internet and no cache prints precisely where it always did.
+
+/** Where this printer is now. `key` is pass | bar | kitchen2 | kitchen3 | kitchen4. */
+function ipOf(key) { return settings.ip(key) || PRINTER_IPS[key] || null; }
+/** Every printer's current address, by key. */
+function ipsNow() {
+  const out = {};
+  for (const k of Object.keys(PRINTER_IPS)) out[k] = ipOf(k);
+  return out;
+}
+/** Which addresses get a copy of this kind of ticket, worked out fresh each time it is asked. */
+function targetsNow(copyType, fallbackKeys) {
+  const ips = ipsNow();
+  const live = settings.targets(copyType, ips);
+  if (live) return live;
+  const keys = ROUTING && Array.isArray(ROUTING[copyType]) ? ROUTING[copyType] : fallbackKeys;
+  const out = [...new Set((keys || []).map((k) => ips[k]).filter(Boolean))];
+  return out.length ? out : [ips.pass].filter(Boolean);   // never nowhere: the pass printer is the backstop
+}
+/** What to call a printer in a message, by its address now. */
+function nameOfIp(ip) {
+  const ips = ipsNow();
+  for (const [k, v] of Object.entries(ips)) if (v === ip) return LIVE_NAMES[k];
+  return PRINTER_NAMES[ip] || `PRINTER ${ip}`;
+}
+const LIVE_NAMES = { pass: "PASS PRINTER", bar: "BAR PRINTER", kitchen2: "KITCHEN PRINTER 2", kitchen3: "KITCHEN PRINTER 3", kitchen4: "KITCHEN PRINTER 4" };
 const RETRY_DOWN_MS = 60000;
 const downSince = new Map(); // ip -> when it was last found not working
 
@@ -535,7 +566,8 @@ function readIpList(file) {
   } catch (e) { return []; }
 }
 const OFF_IPS = new Set(readIpList("printers-off.txt"));
-const isOff = (ip) => OFF_IPS.has(ip);
+// Switched off: what the Printer Settings tile says now, or the text file if we have not heard from it.
+const isOff = (ip) => { const live = settings.offIps(); return live ? live.includes(ip) : OFF_IPS.has(ip); };
 const isRecentlyDown = (ip) => { const t = downSince.get(ip); return !!t && Date.now() - t < RETRY_DOWN_MS; };
 const markDown = (ip) => downSince.set(ip, Date.now());
 
@@ -572,7 +604,7 @@ function redirectBanner(fromName, reason) {
 // Prints on `primaryIp`, or on `fallbackIp` (with the banner) if the primary is not working. Resolves to
 // { ip, redirected, why }; rejects only when both failed. Without a fallbackIp it is just printToDevice.
 async function printWithFallback(buffer, primaryIp, fallbackIp, port) {
-  const nameOf = (ip) => PRINTER_NAMES[ip] || `PRINTER ${ip}`;
+  const nameOf = (ip) => nameOfIp(ip);
   if (fallbackIp && isOff(fallbackIp)) fallbackIp = null;      // never fall back onto a printer that is switched off
   if (isOff(primaryIp)) {
     if (!fallbackIp || fallbackIp === primaryIp) throw new Error(`${nameOf(primaryIp)} is switched off (printers-off.txt) and there is no other printer to use`);
@@ -619,4 +651,4 @@ async function printToAll(buffer, targets, primaryIp, fallbackIp, port) {
   return result;
 }
 
-module.exports = { buildTicket, buildBotanicalsReceipt, buildPreorderTicket, buildLunchTicket, printToDevice, printWithFallback, printToAll, isOff, isRecentlyDown, markDown, routingTargets, PASS_IP, BAR_IP, KITCHEN2_IP, KITCHEN3_IP, KITCHEN4_IP, PRINTER_IPS, LINE_WIDTH };
+module.exports = { buildTicket, buildBotanicalsReceipt, buildPreorderTicket, buildLunchTicket, printToDevice, printWithFallback, printToAll, isOff, isRecentlyDown, markDown, routingTargets, PASS_IP, BAR_IP, KITCHEN2_IP, KITCHEN3_IP, KITCHEN4_IP, PRINTER_IPS, LINE_WIDTH, ipOf, ipsNow, targetsNow, nameOfIp };

@@ -28,7 +28,9 @@
 //
 // Run with: node kitchen-printer.js   (needs Node 18+ for built-in fetch)
 
-const { buildTicket, buildPreorderTicket, buildLunchTicket, printToDevice, printWithFallback, printToAll, isOff, isRecentlyDown, markDown, routingTargets, PASS_IP, BAR_IP, KITCHEN2_IP, KITCHEN3_IP, KITCHEN4_IP } = require("./ticket.js");
+const { buildTicket, buildPreorderTicket, buildLunchTicket, printToDevice, printWithFallback, printToAll, isOff, isRecentlyDown, markDown, routingTargets, ipOf, targetsNow, PASS_IP, BAR_IP, KITCHEN2_IP, KITCHEN3_IP, KITCHEN4_IP } = require("./ticket.js");
+const settings = require("./settings.js");
+const netcheck = require("./netcheck.js");
 const wake = require("./wake.js");
 
 const SUPABASE_URL = "https://safcrtrfdzsnftghibot.supabase.co";
@@ -38,22 +40,23 @@ const PRINTER_PORT = 9100;
 const POLL_MS = 4000;     // how often to check when live updates aren't working
 const SAFETY_MS = 60000;  // a safety check once a minute even when they are (see wake.js)
 
-const PRINTER1_IP = PASS_IP; // the pass printer (192.168.100.10 unless pass-printer-ip.txt says otherwise): full food check + full ROOM SERVICE check + guest receipts
-const PRINTER2_IP = KITCHEN2_IP; // full food check
-const PRINTER3_IP = KITCHEN3_IP; // full food check
-const PRINTER4_IP = KITCHEN4_IP; // full food check, only when the order has a dessert
+// Addresses are asked for when a ticket is printed, not fixed when the bridge starts (30 Dec 2026), so a
+// change made in the Printer Settings tile - or a printer the bridge has followed to a new address -
+// reaches the very next ticket. Without the tile these return exactly the old text-file values.
+const P1 = () => ipOf("pass");       // the pass printer: full food check + full ROOM SERVICE check + guest receipts
+const PBAR = () => ipOf("bar");
 
 // Which printer(s) actually get each kind of ticket (15 Dec 2026: Printer Settings portal tile, routing.json in this folder) - falls back
 // to exactly what each always printed to before that tile existed if the file is missing or doesn't mention a given kind.
-const FOOD_PRINTERS = routingTargets("food_check", [PRINTER1_IP, PRINTER2_IP, PRINTER3_IP]); // always get the identical full food check
-const DESSERT_PRINTERS = routingTargets("desserts_check", [PRINTER4_IP]);
-const STAFF_COPY_PRINTERS = routingTargets("staff_copy", [PRINTER1_IP]);
-const GUEST_RECEIPT_PRINTERS = routingTargets("guest_receipt", [PRINTER1_IP]);
-const XMAS_PRINTERS = routingTargets("xmas_preorder", [PRINTER1_IP]);
-const LUNCH_PRINTERS = routingTargets("staff_lunch", [PRINTER1_IP]);
+const foodPrinters = () => targetsNow("food_check", ["pass", "kitchen2", "kitchen3"]); // all get the identical full food check
+const dessertPrinters = () => targetsNow("desserts_check", ["kitchen4"]);
+const staffCopyPrinters = () => targetsNow("staff_copy", ["pass"]);
+const guestReceiptPrinters = () => targetsNow("guest_receipt", ["pass"]);
+const xmasPrinters = () => targetsNow("xmas_preorder", ["pass"]);
+const lunchPrinters = () => targetsNow("staff_lunch", ["pass"]);
 // Fail-over (9 Dec 2026): anything for the pass printer that it cannot print goes to the bar printer instead (see printWithFallback in ticket.js).
-const toPass = (buffer) => printWithFallback(buffer, PRINTER1_IP, BAR_IP, PRINTER_PORT);
-const toPassAll = (buffer, targets) => printToAll(buffer, targets, PRINTER1_IP, BAR_IP, PRINTER_PORT);
+const toPass = (buffer) => printWithFallback(buffer, P1(), PBAR(), PRINTER_PORT);
+const toPassAll = (buffer, targets) => printToAll(buffer, targets, P1(), PBAR(), PRINTER_PORT);
 const whereNote = (r) => (r.redirected ? ` [PASS PRINTER NOT WORKING: printed on the bar printer, ${r.why}]` : r.off ? " [pass printer switched off: printed on the bar printer]" : "");
 
 async function rest(path, init = {}) {
@@ -136,13 +139,13 @@ async function printAutoTickets() {
         if (done.has(key)) return;
         try {
           let note = "";
-          if (ip === PRINTER1_IP) note = whereNote(await toPass(buffer));
+          if (ip === P1()) note = whereNote(await toPass(buffer));
           else if (isOff(ip) || isRecentlyDown(ip)) { done.add(key); return; }      // switched off on purpose (printers-off.txt), or found dead a moment ago: skip it without waiting
           else await printToDevice(buffer, ip, PRINTER_PORT);
           done.add(key);
           printed.push(what + note);
         } catch (e) {
-          if (ip !== PRINTER1_IP) markDown(ip);
+          if (ip !== P1()) markDown(ip);
           if (mustPrint) failures.push(`${what}: ${e.message}`);
           else console.error(`[${new Date().toLocaleTimeString()}] ${label}: ${what} did not print (${e.message}); the pass printer has the full check`);
         }
@@ -150,15 +153,16 @@ async function printAutoTickets() {
 
       if (hasFood(payload)) {
         const foodTicket = buildTicket(job, { kind: "kitchen" });
-        for (const ip of FOOD_PRINTERS) await send(`food-${ip}`, `food check ${ip === PRINTER1_IP ? "pass" : ip}`, foodTicket, ip, ip === PRINTER1_IP);
-        if (hasDessert(payload)) for (const ip of DESSERT_PRINTERS) await send(`desserts-${ip}`, "desserts", foodTicket, ip, false);
+        const pass1 = P1();
+        for (const ip of foodPrinters()) await send(`food-${ip}`, `food check ${ip === pass1 ? "pass" : ip}`, foodTicket, ip, ip === pass1);
+        if (hasDessert(payload)) for (const ip of dessertPrinters()) await send(`desserts-${ip}`, "desserts", foodTicket, ip, false);
       }
 
       // Full ROOM SERVICE / FOH check always prints - it covers drinks and
       // pricing too, so it's needed even for a drinks-only order.
       // A check from the bar and restaurant till (payload.till, 30 Dec 2026) is not a room-service order: the guest's bill prints at the till
       // itself, so the priced staff copy would only be a second, wrongly-worded copy of the food check.
-      if (!payload.till) for (const ip of STAFF_COPY_PRINTERS) await send(`staff-copy-${ip}`, "staff-copy", buildTicket(job, { kind: "staff-copy" }), ip, ip === STAFF_COPY_PRINTERS[0]);
+      if (!payload.till) { const staff = staffCopyPrinters(); for (const ip of staff) await send(`staff-copy-${ip}`, "staff-copy", buildTicket(job, { kind: "staff-copy" }), ip, ip === staff[0]); }
 
       if (failures.length) throw new Error(failures.join("; "));
       deliveredFor.delete(job.id);
@@ -186,7 +190,7 @@ async function printXmasTickets() {
     try {
       const claimed = await rest(`print_jobs?id=eq.${job.id}&status=eq.pending`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "printing" }) });
       if (!Array.isArray(claimed) || claimed.length === 0) continue;
-      const r = await toPassAll(buildPreorderTicket(job), XMAS_PRINTERS);
+      const r = await toPassAll(buildPreorderTicket(job), xmasPrinters());
       await rest(`print_jobs?id=eq.${job.id}`, { method: "PATCH", body: JSON.stringify({ status: "printed", printed_at: new Date().toISOString() }) });
       console.log(`[${new Date().toLocaleTimeString()}] printed ${label}${whereNote(r)}`);
     } catch (e) {
@@ -205,7 +209,7 @@ async function printLunchTickets() {
     try {
       const claimed = await rest(`print_jobs?id=eq.${job.id}&status=eq.pending`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "printing" }) });
       if (!Array.isArray(claimed) || claimed.length === 0) continue;
-      const r = await toPassAll(buildLunchTicket(job), LUNCH_PRINTERS);
+      const r = await toPassAll(buildLunchTicket(job), lunchPrinters());
       await rest(`print_jobs?id=eq.${job.id}`, { method: "PATCH", body: JSON.stringify({ status: "printed", printed_at: new Date().toISOString() }) });
       console.log(`[${new Date().toLocaleTimeString()}] printed ${label}${whereNote(r)}`);
     } catch (e) {
@@ -238,7 +242,7 @@ async function printRequestedReceipts() {
       if (!Array.isArray(claimed) || claimed.length === 0) continue;
 
       const ticket = buildTicket(orderAsJob(order), { kind: "guest-copy" });
-      const r = await toPassAll(ticket, GUEST_RECEIPT_PRINTERS);
+      const r = await toPassAll(ticket, guestReceiptPrinters());
       console.log(`[${new Date().toLocaleTimeString()}] printed guest-copy for ${label} (requested)${whereNote(r)}`);
     } catch (e) {
       console.error(`[${new Date().toLocaleTimeString()}] FAILED to print requested receipt for ${label}: ${e.message}`);
@@ -261,7 +265,14 @@ async function pollOnce() {
   }
 }
 
-console.log(`Kitchen printer bridge running — woken by live updates (checking every ${SAFETY_MS / 1000}s anyway, every ${POLL_MS / 1000}s without them). Routing: food check -> ${FOOD_PRINTERS.join(", ")}; desserts -> ${DESSERT_PRINTERS.join(", ")}; staff-copy -> ${STAFF_COPY_PRINTERS.join(", ")}; guest receipt -> ${GUEST_RECEIPT_PRINTERS.join(", ")}; Christmas pre-order -> ${XMAS_PRINTERS.join(", ")}; staff lunch -> ${LUNCH_PRINTERS.join(", ")}`);
+function sayRouting(why) {
+  console.log(`${why} Routing: food check -> ${foodPrinters().join(", ")}; desserts -> ${dessertPrinters().join(", ")}; staff-copy -> ${staffCopyPrinters().join(", ")}; guest receipt -> ${guestReceiptPrinters().join(", ")}; Christmas pre-order -> ${xmasPrinters().join(", ")}; staff lunch -> ${lunchPrinters().join(", ")}`);
+}
+sayRouting(`Kitchen printer bridge running — woken by live updates (checking every ${SAFETY_MS / 1000}s anyway, every ${POLL_MS / 1000}s without them).`);
+// Ask the Printer Settings tile what the settings are every few minutes, and check the printers are still
+// where they should be. Both are quiet about failure: without them the bridge works from its text files.
+settings.start({ onChange: () => sayRouting("Printer settings changed.") });
+netcheck.start(300);
 // Checks when Supabase says something changed (wake.js), plus a safety check every minute; every 4 seconds
 // whenever live updates aren't working (old Node, network blip), as it always used to.
 // A job left "printing" can only mean this program stopped mid-print (it is the only thing that prints "kitchen" jobs), so on
