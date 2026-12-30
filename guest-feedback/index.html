@@ -220,9 +220,14 @@ function respOpen(list, title, sentNote){
     const cats = []; (r.questions || []).forEach(q => { const a = r.answers[q.id]; if (a == null || a === "") return; const k = q.category || "General"; let c = cats.find(x => x.k === k); if (!c) cats.push(c = { k, items:[] }); c.items.push({ q, a }); });
     const body = cats.map(c => `<div class="catb">${esc(c.k)}</div>` + c.items.map(({ q, a }) => q.type === "text" ? `<div class="qa"><b>${esc(q.label)}</b><div class="cm">${esc(a)}</div></div>` : `<div class="qa"><b>${esc(q.label)}</b><div class="a">${q.type === "rating" ? (a === "na" ? "Not applicable" : esc(a) + " / 5") : q.type === "nps" ? `<span class="sc ${scClass(Number(a))}">${esc(a)}</span> out of 10` : esc(a)}</div></div>`).join("")).join("");
     m.innerHTML = `<div class="rbox"><h3>${esc(r.guest_name || "No name given")}</h3><div class="muted">${esc(KIND_NAME[r.kind] || "")} &middot; ${esc(fmtDT(r.submitted_at))}${r.contact ? " &middot; " + esc(r.contact) : ""}</div>${bookingLine(r) ? `<div style="margin:6px 0 0;font-weight:600;color:#3F2F28">${bookingLine(r)}${r.stay && r.stay.room_type ? ` <span class="muted" style="font-weight:400">(${esc(r.stay.room_type)})</span>` : ""}</div>` : ""}
-      <div class="sum">${r.nps != null ? `<span class="tag ${scClass(r.nps) === "good" ? "good" : scClass(r.nps) === "bad" ? "bad" : "gold"}">Recommend ${r.nps}/10</span>` : ""}${r.avg != null ? `<span class="tag">Average ${Viz.f1(r.avg)} / 5</span>` : ""}${r.high ? `<span class="tag good">Scored us highly</span>` : ""}</div>${body}
-      <div class="acts"><button class="btn ghost" id="rback">Back to the list</button><button class="btn ghost" id="rclose">Close</button></div></div>`;
+      <div class="sum">${r.nps != null ? `<span class="tag ${scClass(r.nps) === "good" ? "good" : scClass(r.nps) === "bad" ? "bad" : "gold"}">Recommend ${r.nps}/10</span>` : ""}${r.avg != null ? `<span class="tag">Average ${Viz.f1(r.avg)} / 5</span>` : ""}${r.high ? `<span class="tag good">Scored us highly</span>` : ""}${r.actioned ? `<span class="tag good">Answered</span>` : ""}</div>${body}
+      <div class="acts"><button class="btn ghost small" id="rmark">${r.actioned ? "Mark not answered" : "Mark as answered"}</button><span class="spacer"></span><button class="btn ghost" id="rback">Back to the list</button><button class="btn ghost" id="rclose">Close</button></div></div>`;
     $("#rback").onclick = listView; $("#rclose").onclick = respClose; m.scrollTop = 0;
+    $("#rmark").onclick = async () => {
+      const btn = $("#rmark"); btn.disabled = true;
+      try { await call("response.mark", { id:r.id, actioned:!r.actioned }); r.actioned = !r.actioned; r.actioned_by = S.me.name; r.actioned_at = new Date().toISOString(); detail(r); }
+      catch(e){ toast(e.message, true); btn.disabled = false; }
+    };
   };
   listView();
 }
@@ -328,12 +333,14 @@ function paintResponses(){
   if (!rows.length) h += `<div class="card"><div class="empty">Nothing here yet.</div></div>`;
   rows.slice(0, 200).forEach(r => {
     const low = (r.nps != null && r.nps <= 6) || (r.avg != null && r.avg <= 3);
-    h += `<div class="card resp ${low ? "low" : r.high ? "high" : ""}"><div class="top"><span class="tag">${esc(KIND_NAME[r.kind])}</span>${r.nps != null ? `<span class="tag ${r.nps >= 9 ? "good" : r.nps <= 6 ? "bad" : "gold"}">Recommend ${r.nps}/10</span>` : ""}${r.avg != null ? `<span class="tag">Average ${Viz.f1(r.avg)}</span>` : ""}<span class="when">${fmtDT(r.submitted_at)}</span></div>
+    h += `<div class="card resp ${low ? "low" : r.high ? "high" : ""}"><div class="top"><span class="tag">${esc(KIND_NAME[r.kind])}</span>${r.nps != null ? `<span class="tag ${r.nps >= 9 ? "good" : r.nps <= 6 ? "bad" : "gold"}">Recommend ${r.nps}/10</span>` : ""}${r.avg != null ? `<span class="tag">Average ${Viz.f1(r.avg)}</span>` : ""}${r.actioned ? `<span class="tag good">Answered</span>` : ""}<span class="when">${fmtDT(r.submitted_at)}</span></div>
       <div style="margin-top:6px"><b>${esc(r.guest_name || "No name given")}</b>${r.contact ? ` · ${esc(r.contact)}` : ""}${bookingLine(r) ? ` · ${bookingLine(r)}` : ""}</div>
-      <details><summary>Show the answers</summary>${(r.questions || []).map(q => { const a = r.answers[q.id]; return a == null || a === "" ? "" : `<div class="qa"><b>${esc(q.label)}</b>${q.type === "rating" ? (a === "na" ? "Not applicable" : a + " / 5") : q.type === "nps" ? a + " / 10" : esc(a)}</div>`; }).join("")}</details></div>`;
+      <details><summary>Show the answers</summary>${(r.questions || []).map(q => { const a = r.answers[q.id]; return a == null || a === "" ? "" : `<div class="qa"><b>${esc(q.label)}</b>${q.type === "rating" ? (a === "na" ? "Not applicable" : a + " / 5") : q.type === "nps" ? a + " / 10" : esc(a)}</div>`; }).join("")}</details>
+      <div style="margin-top:8px"><button class="btn ghost small" data-mark="${r.id}" data-actioned="${r.actioned ? "0" : "1"}">${r.actioned ? "Mark not answered" : "Mark as answered"}</button>${r.actioned && r.actioned_by ? ` <span class="muted small">by ${esc(r.actioned_by)}, ${fmtDT(r.actioned_at)}</span>` : ""}</div></div>`;
   });
   $("#views").innerHTML = h;
   $("#fk").onchange = e => { S.respKind = e.target.value; paintResponses(); }; $("#ff").onchange = e => { S.respFlag = e.target.value; paintResponses(); };
+  $$("[data-mark]").forEach(b => b.onclick = async () => { b.disabled = true; try { await call("response.mark", { id:b.dataset.mark, actioned:b.dataset.actioned === "1" }); const r = S.data.responses.find(x => x.id === b.dataset.mark); if (r) { r.actioned = b.dataset.actioned === "1"; r.actioned_by = S.me.name; r.actioned_at = new Date().toISOString(); } paintResponses(); } catch(e){ toast(e.message, true); b.disabled = false; } });
   $("#csv").onclick = () => {
     const labels = []; S.data.responses.forEach(r => (r.questions || []).forEach(q => { if (!labels.some(l => l.id === q.id)) labels.push({ id:q.id, label:q.label }); }));
     const out = [["Date","Form","Name","Contact","Recommend (0-10)","Average rating"].concat(labels.map(l => l.label))];
