@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your pre-order — The Black Horse Beamish</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700&family=Cormorant+Garamond:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sage:#4D604F; --sage-70:#7B887C; --sage-10:#EDEFED; --gold:#B08D57;
+  --bone:#F8F7F4; --mist:#E3E3DF; --ink:#262626;
+  --attn-bg:#F7F0E4; --red:#8C4A3F; --red-bg:#F6EAE8; --good:#4F6B4F; --good-bg:#EDF2ED;
+  --display:"Orpheus Pro","Cormorant Garamond",Georgia,serif; --body:Raleway,"Helvetica Neue",Arial,sans-serif;
+  --track:.18em; --radius:12px; --shadow:0 1px 2px rgba(38,38,38,.06),0 10px 30px rgba(38,38,38,.08);
+}
+*{box-sizing:border-box} html,body{margin:0;padding:0}
+[hidden]{display:none !important}
+body{font-family:var(--body); color:var(--ink); background:var(--bone); font-size:16px; line-height:1.55; font-style:normal; -webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:var(--display); font-weight:600; margin:0}
+button,input,textarea,select{font:inherit; color:inherit}
+.wrap{max-width:660px; margin:0 auto; padding:0 18px 90px}
+header{background:var(--sage); color:#fff; text-align:center; padding:26px 18px 22px}
+header .name{font-family:var(--display); font-size:13px; letter-spacing:var(--track); text-transform:uppercase; opacity:.86}
+header h1{font-size:30px; line-height:1.1; margin-top:5px}
+.card{background:#fff; border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; margin:16px 0}
+.card h2{font-size:21px; color:var(--sage); margin-bottom:4px}
+.lead{color:var(--sage-70); font-size:15px; margin:0 0 12px}
+.note{background:var(--attn-bg); color:#6d5320; border-radius:9px; padding:13px 15px; font-size:14px; margin:0 0 14px}
+.note.bad{background:var(--red-bg); color:var(--red)} .note.good{background:var(--good-bg); color:var(--good)}
+.sum{border-top:1px solid var(--mist); border-bottom:1px solid var(--mist); padding:11px 0; margin:0 0 14px}
+.sum div{display:flex; justify-content:space-between; padding:3px 0; font-size:15px}
+.guest{border:1px solid var(--mist); border-radius:var(--radius); padding:14px 15px; margin-bottom:12px; background:#fff}
+.guest.done{border-color:var(--sage); background:#FBFCFA}
+.guest h3{font-size:17px; color:var(--sage); display:flex; align-items:center; gap:8px}
+.guest h3 .tick{color:var(--good); font-size:15px}
+.field{margin:11px 0} .field label{display:block; font-size:10px; letter-spacing:var(--track); text-transform:uppercase; color:var(--sage-70); margin-bottom:4px}
+.field input,.field select{width:100%; padding:12px; border:1px solid var(--mist); border-radius:9px; font-size:16px; background:#fff}
+.field select optgroup{font-style:normal; font-weight:700}
+.btn{border:1px solid var(--sage); background:var(--sage); color:#fff; border-radius:9px; padding:15px 24px; cursor:pointer; font-size:13px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; min-height:52px; width:100%}
+.btn.ghost{background:#fff; color:var(--sage)} .btn:disabled{opacity:.45; cursor:default}
+.bar{position:sticky; bottom:0; background:rgba(248,247,244,.96); backdrop-filter:blur(6px); padding:12px 0 16px; margin-top:6px; border-top:1px solid var(--mist)}
+.progress{height:7px; background:var(--mist); border-radius:99px; overflow:hidden; margin-bottom:9px}
+.progress i{display:block; height:100%; background:var(--sage); transition:width .25s}
+.done{text-align:center; padding:12px 0}
+.done .tick{width:64px; height:64px; border-radius:50%; background:var(--good-bg); color:var(--good); font-size:34px; display:flex; align-items:center; justify-content:center; margin:0 auto 14px}
+footer{text-align:center; color:var(--sage-70); font-size:13px; padding:4px 18px 40px}
+</style>
+</head>
+<body>
+<header><div class="name">The Black Horse Beamish</div><h1>Your pre-order</h1></header>
+<div class="wrap"><div id="app"><div class="card"><p class="lead" style="text-align:center;margin:0">Loading…</p></div></div></div>
+<footer id="foot"></footer>
+
+<script>
+"use strict";
+const CFG = { SUPABASE_URL:"https://safcrtrfdzsnftghibot.supabase.co", SUPABASE_KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
+const S = { token:"", d:null, guests:[], saving:false };
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const longDate = d => { try { return new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { timeZone:"UTC", weekday:"long", day:"numeric", month:"long" }); } catch(e){ return d; } };
+async function call(action, payload){
+  const r = await fetch(CFG.SUPABASE_URL + "/functions/v1/horseshoe-api", { method:"POST",
+    headers:{ "Content-Type":"application/json", Authorization:"Bearer " + CFG.SUPABASE_KEY, apikey:CFG.SUPABASE_KEY },
+    body:JSON.stringify(Object.assign({ action, token:S.token }, payload || {})) });
+  let d = {}; try { d = await r.json(); } catch(e){ /* not JSON */ }
+  if (!r.ok || d.error) throw new Error(d.error || "Something went wrong. Please try again.");
+  return d;
+}
+const COURSES = [["starter","Starter"],["main","Main"],["dessert","Pudding"]];
+
+async function start(){
+  S.token = new URLSearchParams(location.search).get("t") || "";
+  if (!S.token) return $("#app").innerHTML = '<div class="card"><div class="note bad">Please open the link from your email.</div></div>';
+  try { S.d = await call("po.get"); } catch(e){ return $("#app").innerHTML = `<div class="card"><div class="note bad">${esc(e.message)}</div></div>`; }
+  $("#foot").textContent = S.d.venue;
+  S.guests = (S.d.guests || []).map(g => ({ ...g, choices:{ ...(g.choices || {}) } }));
+  if (S.d.booking.done) return thanks();
+  draw();
+}
+function sections(menu){
+  const out = {};
+  menu.forEach(m => { (out[m.section] = out[m.section] || []).push(m); });
+  return out;
+}
+/** Which part of the menu is likely the starters, mains and puddings, so each course offers the right dishes. */
+function forCourse(menu, course){
+  const want = course === "starter" ? /starter|small plate|while you wait|nibble/i
+    : course === "dessert" ? /dessert|pudding|sweet/i
+    : /main|classic|grill|warmer|lunch|roast|sunday|burger|dish/i;
+  const hit = menu.filter(m => want.test(m.section || "") || want.test(m.sub_group || ""));
+  return hit.length ? hit : menu;
+}
+function draw(){
+  const b = S.d.booking, menu = S.d.menu;
+  const doneN = S.guests.filter(g => Object.keys(g.choices || {}).length).length;
+  $("#app").innerHTML =
+    `<div class="card"><h2>${esc(b.name)}</h2>
+      <p class="lead">${esc(S.d.intro)}</p>
+      <div class="sum"><div><span>When</span><b>${esc(longDate(b.date))}, ${esc(b.time)}</b></div>
+        <div><span>How many</span><b>${b.covers}</b></div><div><span>Reference</span><b>${esc(b.ref)}</b></div></div>
+      ${S.d.big_menu ? `<div class="note">For a party of your size we use a shorter menu, so the kitchen can get everything out together.</div>` : ""}
+      ${!menu.length ? `<div class="note bad">The menu is not loaded yet. Please try again later, or ring us.</div>` : `<p class="lead">We would like this back by ${esc(longDate(S.d.due_by))}. You can save as you go and come back to it.</p>`}</div>
+     <div id="guests">${menu.length ? S.guests.map((g, i) => guestCard(g, i, menu)).join("") : ""}</div>
+     ${menu.length ? `<div class="bar"><div class="progress"><i style="width:${Math.round(doneN / Math.max(1, S.guests.length) * 100)}%"></i></div>
+       <p class="lead" style="text-align:center;margin:0 0 9px">${doneN} of ${S.guests.length} chosen</p>
+       <button class="btn ghost" id="save" type="button" style="margin-bottom:8px">Save and come back later</button>
+       <button class="btn" id="send" type="button"${doneN === S.guests.length ? "" : " disabled"}>Send it to the kitchen</button></div>` : ""}`;
+  $$("[data-f]").forEach(el => { el.onchange = () => {
+    const i = Number(el.dataset.i), f = el.dataset.f;
+    if (f === "name" || f === "notes" || f === "allergies") S.guests[i][f] = el.value;
+    else { if (el.value) S.guests[i].choices[f] = el.value; else delete S.guests[i].choices[f]; }
+    const card = el.closest(".guest"); if (card) card.classList.toggle("done", Object.keys(S.guests[i].choices).length > 0);
+    const n = S.guests.filter(g => Object.keys(g.choices || {}).length).length;
+    const p = $(".progress i"); if (p) p.style.width = Math.round(n / Math.max(1, S.guests.length) * 100) + "%";
+    const lbl = $(".bar .lead"); if (lbl) lbl.textContent = `${n} of ${S.guests.length} chosen`;
+    const send = $("#send"); if (send) send.disabled = n !== S.guests.length;
+  }; });
+  if ($("#save")) $("#save").onclick = () => save(false);
+  if ($("#send")) $("#send").onclick = () => save(true);
+}
+function guestCard(g, i, menu){
+  const opt = (course) => {
+    const list = forCourse(menu, course), by = sections(list), chosen = (g.choices || {})[course] || "";
+    return `<select data-i="${i}" data-f="${course}"><option value="">Not having one</option>${
+      Object.keys(by).map(sec => `<optgroup label="${esc(sec)}">${by[sec].map(m =>
+        `<option value="${esc(m.id)}"${chosen === m.id ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+  };
+  const filled = Object.keys(g.choices || {}).length > 0;
+  return `<div class="guest${filled ? " done" : ""}">
+    <h3>Person ${g.seq}${filled ? ' <span class="tick">✓</span>' : ""}</h3>
+    <div class="field"><label for="n${i}">Their name (so we know whose is whose)</label><input id="n${i}" type="text" data-i="${i}" data-f="name" value="${esc(g.name || "")}" autocomplete="off"></div>
+    ${COURSES.map(c => `<div class="field"><label>${esc(c[1])}</label>${opt(c[0])}</div>`).join("")}
+    <div class="field"><label for="a${i}">Allergies or anything they cannot eat</label><input id="a${i}" type="text" data-i="${i}" data-f="allergies" value="${esc(g.allergies || "")}" placeholder="Leave empty if none"></div>
+    <div class="field"><label for="x${i}">Anything else about their dishes</label><input id="x${i}" type="text" data-i="${i}" data-f="notes" value="${esc(g.notes || "")}"></div>
+  </div>`;
+}
+async function save(submit){
+  if (S.saving) return;
+  S.saving = true;
+  const btn = submit ? $("#send") : $("#save");
+  const was = btn.textContent; btn.disabled = true; btn.textContent = submit ? "Sending…" : "Saving…";
+  try {
+    const r = await call("po.save", { guests:S.guests.map(g => ({ seq:g.seq, name:g.name, choices:g.choices, notes:g.notes, allergies:g.allergies })), submit });
+    if (submit && r.done) return thanks();
+    btn.textContent = "Saved";
+    setTimeout(() => { btn.textContent = was; btn.disabled = false; S.saving = false; }, 1400);
+  } catch(e){
+    btn.textContent = was; btn.disabled = false; S.saving = false;
+    const n = document.createElement("div"); n.className = "note bad"; n.textContent = e.message;
+    $(".card").insertBefore(n, $(".card").firstChild);
+  }
+}
+function thanks(){
+  const b = S.d.booking;
+  $("#app").innerHTML = `<div class="card"><div class="done"><div class="tick">✓</div>
+    <h2>Thank you</h2><p class="lead">We have your pre-order for ${esc(longDate(b.date))} at ${esc(b.time)}.</p>
+    <p class="lead">The kitchen will have everything ready. If anything changes, give us a ring and we will sort it.</p></div></div>`;
+}
+start();
+</script>
+</body>
+</html>
