@@ -74,6 +74,8 @@ main{flex:1 1 auto; min-height:0; display:flex}
 .tbl{position:absolute; border:2px solid var(--sage-70); background:var(--sage-10); color:var(--sage); display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:700; font-size:15px; line-height:1.1; padding:2px}
 .tbl.round{border-radius:50%}
 .tbl.open{background:var(--sage); border-color:var(--sage); color:#fff}
+.tbl.booked{background:#F4EBCF; border-color:var(--gold-line,#B08D57); border-style:dashed; color:#6d5320}
+.tabcard.booked{border-color:#B08D57; border-style:dashed}
 .tbl .s{font-size:10px; font-weight:500; opacity:.8}
 .tbl .amt{font-size:11px; font-weight:700}
 .tablist{display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:8px}
@@ -117,6 +119,11 @@ main{flex:1 1 auto; min-height:0; display:flex}
 .tot.big{font-size:19px; font-weight:700; color:var(--sage); border-top:1px solid var(--mist); margin-top:5px; padding-top:7px}
 .padbtns{display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:9px}
 .padbtns .btn{padding:11px 8px; font-size:11px; min-height:46px}
+.course{margin-top:8px; border-top:1px solid var(--mist); padding-top:8px}
+.course .cl{font-size:12px; color:var(--sage-70); margin-bottom:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.course .cb{display:grid; grid-template-columns:repeat(4,1fr); gap:5px}
+.course .cb button{border:1px solid var(--mist); background:#fff; border-radius:7px; min-height:44px; font-size:11px; font-weight:700; color:var(--sage); padding:4px 2px}
+.course .cb button.on{background:var(--sage); border-color:var(--sage); color:#fff}
 .svc{display:flex; align-items:center; gap:8px; font-size:12px; color:var(--sage-70); margin-top:6px}
 .svc button{border:1px solid var(--mist); background:#fff; border-radius:6px; padding:4px 9px; font-size:11px; min-height:32px}
 
@@ -223,6 +230,7 @@ const LS_DEV = "bhb_till_device_v1";
 
 const S = {
   boot:null, view:"floor", me:null, staff:[], menu:[], groups:[], buttons:[], areas:[], tabs:[], settings:null, cooking:[],
+  bookings:[], bookingsErr:"",
   area:"", tab:null, group:"", find:"", sel:{}, pinFor:null, pin:"", sales:null, lastReceipt:null, busy:false
 };
 const $ = (s, r) => (r || document).querySelector(s);
@@ -235,6 +243,24 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4x
 function toast(msg, bad){ const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toast._t); toast._t = setTimeout(() => { t.className = "toast"; }, bad ? 5200 : 2300); }
 const devToken = () => { try { return localStorage.getItem(LS_DEV) || ""; } catch(e){ return ""; } };
 const narrow = () => window.innerWidth < 720;        // a phone, rather than a till screen or a tablet
+
+/** Horseshoe, the booking diary. The till's own device token stands in for a sign-in, as it does everywhere else. */
+async function hs(action, payload){
+  const r = await fetch(CFG.SUPABASE_URL + "/functions/v1/horseshoe-api", { method:"POST",
+    headers:{ "Content-Type":"application/json", Authorization:"Bearer " + CFG.SUPABASE_KEY, apikey:CFG.SUPABASE_KEY },
+    body:JSON.stringify(Object.assign({ action, device_token:devToken(), by:(S.me ? S.me.name : "") }, payload || {})) });
+  let d = {}; try { d = await r.json(); } catch(e){ /* not JSON */ }
+  if (!r.ok || d.error) throw new Error(d.error || ("Bookings could not be reached (" + r.status + ")."));
+  return d;
+}
+/** Today's bookings, kept beside the tabs. Never fatal: without them the till works exactly as it did. */
+async function loadBookings(){
+  try { const d = await hs("today"); S.bookings = d.bookings || []; }
+  catch(e){ S.bookings = []; S.bookingsErr = e.message; }
+}
+const bookingFor = (area, table) => (S.bookings || []).filter(b => (b.tables || []).includes(table)
+  && !["finished","cancelled","no_show"].includes(b.status)).sort((a, c) => a.time.localeCompare(c.time))[0] || null;
+const bookingOfTab = tabId => (S.bookings || []).find(b => b.till_tab_id === tabId) || null;
 
 async function call(action, payload){
   const body = Object.assign({ action, device_token:devToken() }, payload || {});
@@ -343,6 +369,7 @@ async function signIn(id, pin){
   try {
     const d = await call("boot", { staff_id:id, pin:S.pin });
     applyBoot(d);
+    await loadBookings();
     $("#gate").hidden = true; $("#app").hidden = false;
     clockTick();
     S.view = "floor"; S.area = (d.device && d.device.default_area) || (d.areas[0] && d.areas[0].area) || "";
@@ -398,10 +425,12 @@ function viewFloor(){
     // a phone: the plan's tables come out too small to tap, so the room is a list instead
     h += '<div class="tablist">' + room.tables.map(t => {
       const tab = open.find(x => x.area === room.area && x.table_no === t.id);
-      return '<button class="tabcard' + (tab ? " open" : "") + '" type="button" data-table="' + esc(t.id) + '">' +
+      const bk = bookingFor(room.area, t.id);
+      return '<button class="tabcard' + (tab ? " open" : bk ? " booked" : "") + '" type="button" data-table="' + esc(t.id) + '">' +
         '<span class="n">' + esc(t.id) + '</span>' +
-        '<span class="d">' + (tab ? esc(tab.name || "Open") : t.seats + " seats") + '</span>' +
-        '<span class="v">' + (tab ? money(tabBill(tab).total) + (tab.lines.length ? "" : " — empty") : "Free") + '</span></button>';
+        '<span class="d">' + (tab ? esc(tab.name || "Open") : bk ? esc(bk.time + " " + bk.name) : t.seats + " seats") + '</span>' +
+        '<span class="v">' + (tab ? money(tabBill(tab).total) + (tab.lines.length ? "" : " — empty")
+          : bk ? bk.covers + (bk.covers === 1 ? " cover" : " covers") : "Free") + '</span></button>';
     }).join("") + '</div>';
   } else if (room) {
     const scale = 68;                                   // pixels per metre, scaled down by the box itself
@@ -412,10 +441,14 @@ function viewFloor(){
       const pc = v => (v * 100) + "%";
       const left = ((t.x - size.w / 2) / room.w) * 100, top = ((t.y - size.h / 2) / room.h) * 100;
       const w = (size.w / room.w) * 100, hh = (size.h / room.h) * 100;
-      h += '<button class="tbl ' + (t.shape === "round" ? "round " : "") + (tab ? "open" : "") + '" type="button" data-table="' + esc(t.id) + '"' +
-           ' style="left:' + left.toFixed(2) + '%;top:' + top.toFixed(2) + '%;width:' + w.toFixed(2) + '%;height:' + hh.toFixed(2) + '%;' + (t.rot ? 'transform:rotate(' + t.rot + 'deg);' : '') + '">' +
+      const bk = bookingFor(room.area, t.id);
+      h += '<button class="tbl ' + (t.shape === "round" ? "round " : "") + (tab ? "open" : bk ? "booked" : "") + '" type="button" data-table="' + esc(t.id) + '"' +
+           ' style="left:' + left.toFixed(2) + '%;top:' + top.toFixed(2) + '%;width:' + w.toFixed(2) + '%;height:' + hh.toFixed(2) + '%;' + (t.rot ? 'transform:rotate(' + t.rot + 'deg);' : '') + '"' +
+           (bk ? ' title="' + esc(bk.time + " · " + bk.name + " · " + bk.covers + (bk.covers === 1 ? " cover" : " covers") + (bk.allergies ? " · ALLERGY: " + bk.allergies : "")) + '"' : "") + '>' +
            '<span>' + esc(t.id) + '</span>' +
-           (tab ? '<span class="amt">' + money(tabBill(tab).total) + '</span>' : '<span class="s">' + t.seats + '</span>') +
+           (tab ? '<span class="amt">' + money(tabBill(tab).total) + '</span>'
+                : bk ? '<span class="amt">' + esc(bk.time) + '</span>'
+                : '<span class="s">' + t.seats + '</span>') +
            '</button>';
       void scale; void pc;
     });
@@ -504,6 +537,13 @@ function padFor(t){
   h += '<div class="tot big"><span>Total</span><span>' + money(b.total) + '</span></div>';
   h += '<div class="svc"><span>' + (t.service_charge ? "Service charge added" : "No service charge") + '</span>' +
        '<button type="button" id="svcToggle">' + (t.service_charge ? "Take it off" : "Put it back") + '</button></div>';
+  const bk = bookingOfTab(t.id);
+  if (bk) {
+    const STEPS = [["ordered","Ordered"],["mains","Mains away"],["dessert","Puddings"],["bill","Bill"]];
+    const at = STEPS.findIndex(x => x[0] === bk.status);
+    h += '<div class="course"><div class="cl">' + esc(bk.time) + ' · ' + esc(bk.name) + (bk.allergies ? ' · <b>allergy</b>' : "") + '</div>' +
+      '<div class="cb">' + STEPS.map((x, i) => '<button type="button" data-step="' + x[0] + '" class="' + (at >= 0 && i <= at ? "on" : "") + '">' + x[1] + '</button>').join("") + '</div></div>';
+  }
   h += '<div class="padbtns">' +
     '<button class="btn ghost" id="bSend" type="button"' + (unsent ? "" : " disabled") + '>Send to kitchen</button>' +
     '<button class="btn ghost" id="bBill" type="button"' + (lines.length ? "" : " disabled") + '>Print bill</button>' +
@@ -565,6 +605,14 @@ function wire(){
   }
   wireItems();
   $$(".ln").forEach(b => { b.onclick = () => lineMenu(b.dataset.line); });
+  $$("[data-step]").forEach(b => { b.onclick = async () => {
+    const t = tabById(S.tab), bk = t ? bookingOfTab(t.id) : null; if (!bk) return;
+    b.disabled = true;
+    try { await hs("till.step", { booking_id:bk.id, step:b.dataset.step });
+      await loadBookings(); render();
+      toast(b.dataset.step === "mains" ? "Mains away. The kitchen has a note." : b.dataset.step === "dessert" ? "Puddings away. The kitchen has a note." : "Marked " + b.textContent.toLowerCase() + "."); }
+    catch(e){ b.disabled = false; toast(e.message, true); }
+  }; });
   if (el("#svcToggle")) el("#svcToggle").onclick = toggleService;
   if (el("#bSend")) el("#bSend").onclick = sendToKitchen;
   if (el("#bBill")) el("#bBill").onclick = printBill;
@@ -582,19 +630,30 @@ function wireItems(){
 }
 
 async function refreshTabs(){
-  try { const d = await call("tab.list"); S.tabs = d.tabs || []; if (S.tab && !tabById(S.tab)) S.tab = null; render(); }
-  catch(e){ toast(e.message, true); render(); }
+  try { const d = await call("tab.list"); S.tabs = d.tabs || []; if (S.tab && !tabById(S.tab)) S.tab = null; }
+  catch(e){ toast(e.message, true); }
+  await loadBookings();
+  render();
 }
 async function openTable(area, table){
   const existing = S.tabs.find(t => t.status === "open" && t.area === area && t.table_no === table);
   if (existing) { S.tab = existing.id; S.sel = {}; S.view = "order"; return render(); }
+  const bk = bookingFor(area, table);
   modal({
     title:"Table " + table + ", " + area,
-    body:'<div class="field"><label for="tName">Name, if they gave one</label><input id="tName" autocomplete="off"></div>' +
-         '<div class="field"><label for="tCovers">How many people?</label><input id="tCovers" type="number" min="1" max="40" inputmode="numeric"></div>',
-    ok:"Open the tab",
+    body:(bk ? '<div class="note"><b>' + esc(bk.name) + '</b> is booked in at ' + esc(bk.time) + ' for ' + bk.covers + '.' +
+            (bk.occasion ? ' ' + esc(bk.occasion) + '.' : "") +
+            (bk.notes ? '<br>They asked: ' + esc(bk.notes) : "") +
+            (bk.high_chairs ? '<br>' + bk.high_chairs + ' high chair' + (bk.high_chairs === 1 ? "" : "s") : "") +
+            (bk.preorder_needed ? '<br>Pre-order ' + (bk.preorder_done ? "is in." : "still to come.") : "") + '</div>' +
+            (bk.allergies ? '<div class="note bad"><b>Allergy:</b> ' + esc(bk.allergies) + '</div>' : "") : "") +
+         '<div class="field"><label for="tName">Name, if they gave one</label><input id="tName" autocomplete="off" value="' + esc(bk ? bk.name : "") + '"></div>' +
+         '<div class="field"><label for="tCovers">How many people?</label><input id="tCovers" type="number" min="1" max="40" inputmode="numeric" value="' + (bk ? bk.covers : "") + '"></div>',
+    ok:bk ? "Seat them" : "Open the tab",
     onOk:async () => {
       const d = await call("tab.open", { area, table_no:table, kind:"table", name:$("#tName").value, covers:$("#tCovers").value });
+      // tie the tab to the booking, which also puts the table on The Pass
+      if (bk) { try { await hs("till.link", { booking_id:bk.id, tab_id:d.tab_id }); } catch(e){ toast(e.message, true); } }
       await refreshTabs();
       S.tab = d.tab_id; S.sel = {}; S.view = "order"; render();
     }
@@ -809,6 +868,8 @@ function sendToKitchen(){
     ok:"Send it",
     onOk:async () => {
       const d = await call("send", { tab_id:S.tab, message:$("#kMsg").value });
+      const bk = bookingOfTab(S.tab);
+      if (bk && ["confirmed","booked","arrived","seated"].includes(bk.status)) { try { await hs("till.step", { booking_id:bk.id, step:"ordered" }); await loadBookings(); } catch(e){ /* the check still printed */ } }
       await reloadTab();
       toast(d.sent.length ? "Printing: " + d.sent.join(" and ") : "Sent (nothing set to print)");
     }
@@ -943,7 +1004,17 @@ function openPay(){
 function afterPayment(receipt, change){
   S.sel = {};
   S.lastReceipt = receipt;
-  refreshTabs().then(() => { if (S.tab && !tabById(S.tab)) { S.tab = null; S.view = "floor"; render(); } });
+  // a settled table leaves The Pass and the till, and the guest is sent a thank-you - but only once the
+  // tab has really closed, which is why this waits for the refreshed list rather than the old one
+  const bk = bookingOfTab(S.tab), was = S.tab;
+  refreshTabs().then(() => {
+    const still = tabById(was);
+    if (bk && (!still || still.status !== "open")) {
+      hs("till.paid", { booking_id:bk.id, spend:receipt ? receipt.paid : undefined })
+        .then(() => loadBookings()).then(() => render()).catch(() => {});
+    }
+    if (S.tab && !tabById(S.tab)) { S.tab = null; S.view = "floor"; render(); }
+  });
   modal({
     title:"Paid",
     noCancel:true,

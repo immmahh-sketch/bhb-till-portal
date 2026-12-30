@@ -191,6 +191,11 @@ body.fs #fsbar .zoomctl{margin:0}
 "use strict";
 const CFG = { URL:"https://safcrtrfdzsnftghibot.supabase.co", KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
 const TESTDAY = (new URLSearchParams(location.search).get("day") || "").trim();
+/* An ordinary day runs off Horseshoe, the booking diary, instead of the Christmas one. Enter it with ?everyday=1 (today)
+   or ?day=2026-12-31. Christmas Day is unchanged: with neither, The Pass works exactly as it always has. */
+const ukToday = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London" }).format(new Date());
+const EVERYDAY = /^\d{4}-\d{2}-\d{2}$/.test(TESTDAY) ? TESTDAY
+  : (new URLSearchParams(location.search).get("everyday") || "") ? ukToday() : "";
 const STEPS = ["seated","starters_served","starters_check","starters_cleared","sorbet_served","mains_served","mains_check","mains_cleared","desserts_served","desserts_check","desserts_cleared","coffee","finished"];
 /* button wording, and the line in the log */
 const UI = {
@@ -209,14 +214,17 @@ const RED_LABELS = [
   ["wait_desserts","Cleared mains, no desserts","Mains cleared, desserts not served yet"],
   ["desserts","Had desserts","Desserts served, not cleared yet"]
 ];
-const S = { me:null, red:{}, offset:0, view:"", lay:{}, st:{ tables:{}, booked:{} }, sig:null, sh:null, mode:{ marquee:"plan", restaurant:"plan" }, zoom:0, stateErr:"", rt:null };
+const S = { me:null, red:{}, offset:0, view:"", lay:{}, st:{ tables:{}, booked:{} }, sig:null, sh:null, mode:{ marquee:"plan", restaurant:"plan" }, zoom:0, stateErr:"", rt:null, rooms:[] };
+/** Marquee and Restaurant, plus every Horseshoe room on an ordinary day. */
+const isBoardView = v => v === "marquee" || v === "restaurant" || (S.rooms || []).includes(v);
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const nowMs = () => Date.now() + S.offset;
 function toast(msg, bad){ const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toast._t); toast._t = setTimeout(() => { t.className = "toast"; }, bad ? 5500 : 2600); }
 function staffEmail(){ try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } }
 async function call(action, payload){
-  const body = { action, staff_email: staffEmail(), ...(payload || {}) }; if (TESTDAY) body.day = TESTDAY;
+  const body = { action, staff_email: staffEmail(), ...(payload || {}) };
+  if (EVERYDAY) body.day = EVERYDAY; else if (TESTDAY) body.day = TESTDAY;
   const r = await fetch(CFG.URL + "/functions/v1/pass-api", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + CFG.KEY, apikey:CFG.KEY }, body: JSON.stringify(body) });
   let d = {}; try { d = await r.json(); } catch(e){}
   if (!r.ok || d.error) { const er = new Error(d.error || ("Request failed (" + r.status + ")")); er.data = d; er.status = r.status; throw er; }
@@ -531,14 +539,14 @@ function setFs(on){
 }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && S.fs) setFs(false); });
 function renderBoard(){
-  const side = S.view; if (side !== "marquee" && side !== "restaurant") return;
+  const side = S.view; if (!isBoardView(side)) return;
   const lay = S.lay[side]; if (!lay) return;
   const host = $("#board"); if (!host) return;
   const html = alertsHtml(side);
   $("#alertsHost").innerHTML = html; $("#tallyHost").innerHTML = tallyHtml(side);
   if (S.mode[side] === "plan") {
     if (side === "marquee") { if (lay.plan && lay.plan.tables && lay.plan.tables.length) host.innerHTML = planSvg(); else host.innerHTML = `<div class="empty">There is no Marquee plan yet. Use the List view, or ask someone with edit rights on Christmas to open the Marquee plan once.</div>`; }
-    else { if (lay.plan && lay.plan.tables && lay.plan.tables.some(t => t.x != null)) host.innerHTML = rtPlanSvg(lay.plan, { live:true }); else host.innerHTML = `<div class="empty">There is no Restaurant plan yet. Use the List view, or ask someone with edit rights on The Pass to lay it out on the Table plans tab.</div>`; }
+    else { if (lay.plan && lay.plan.tables && lay.plan.tables.some(t => t.x != null)) host.innerHTML = rtPlanSvg(lay.plan, { live:true }); else host.innerHTML = `<div class="empty">This room has not been laid out yet. Use the List view, or ask someone with edit rights on The Pass to lay it out on the Table plans tab.</div>`; }
   } else host.innerHTML = tilesHtml(side);
 }
 async function viewSide(side){
@@ -555,7 +563,8 @@ async function viewSide(side){
   if (S.mode[side] === "plan") fitPlan();      // a plan opens fitted to the screen
 }
 async function loadLayout(side, force){
-  const d = await call("layout", { side }); S.lay[side] = d; S.layAt = Date.now();
+  const d = EVERYDAY ? await call("hs.layout", { side, date:EVERYDAY }) : await call("layout", { side });
+  S.lay[side] = d; S.layAt = Date.now();
   if (S.view === side) { renderBoard(); const el = $("#lastlay"); if (el) el.innerHTML = "Bookings read " + new Date().toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" }) + (d.show && d.show.name ? " &middot; " + esc(d.show.name) : ""); }
 }
 
@@ -917,10 +926,21 @@ function goView(v){
   if (v === "settings") viewSettings(); else if (v === "tableplans") viewTablePlans(); else if (v === "history") viewHistory(); else viewSide(v);
 }
 async function boot(){
-  if (TESTDAY) $("#trial").style.display = "block";
+  if (TESTDAY && !EVERYDAY) $("#trial").style.display = "block";
   let d; try { d = await call("bootstrap"); } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}<br><br><span class="muted">Open this from the Staff Portal so it knows who you are.</span></div>`; return; }
   S.me = d.me; S.red = d.red; $("#whoname").textContent = S.me.name;
-  const mine = TABS.filter(t => S.me.tabs.includes(t[0]));
+  let mine = TABS.filter(t => S.me.tabs.includes(t[0]));
+  if (EVERYDAY) {
+    // the rooms Horseshoe has, in place of Marquee and Restaurant
+    let rooms = [];
+    try { rooms = (await call("hs.sides")).sides || []; } catch(e){ /* fall back to the usual tabs */ }
+    if (rooms.length) {
+      rooms.forEach(r => { if (!TABS.some(t => t[0] === r.side)) TABS.unshift([r.side, r.label]); });
+      mine = rooms.map(r => [r.side, r.label]).concat(TABS.filter(t => ["tableplans", "history", "settings"].includes(t[0]) && S.me.tabs.includes(t[0])));
+      S.rooms = rooms.map(r => r.side);
+      S.rooms.forEach(v => { if (!S.mode[v]) S.mode[v] = "list"; });   // a room opens on the list until it has been laid out
+    }
+  }
   if (!mine.length) { $("#views").innerHTML = `<div class="empty">You do not have any tabs on The Pass yet. Ask the GM.</div>`; return; }
   $("#tabsin").innerHTML = mine.map(t => `<button class="tabbtn" role="tab" data-view="${t[0]}">${esc(t[1])}</button>`).join("");
   $$(".tabbtn").forEach(b => b.addEventListener("click", () => goView(b.dataset.view)));
@@ -928,8 +948,8 @@ async function boot(){
   goView(mine[0][0]);
   setInterval(() => { if (!document.hidden) pollState(); }, 4000);
   setInterval(() => { if (!document.hidden) tickClock(); }, 5000);
-  setInterval(() => { if (!document.hidden && (S.view === "marquee" || S.view === "restaurant") && !(S.sh && S.sh.filter)) loadLayout(S.view).catch(() => {}); }, 60000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollState(true); if (S.view === "marquee" || S.view === "restaurant") loadLayout(S.view).catch(() => {}); } });
+  setInterval(() => { if (!document.hidden && isBoardView(S.view) && !(S.sh && S.sh.filter)) loadLayout(S.view).catch(() => {}); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollState(true); if (isBoardView(S.view)) loadLayout(S.view).catch(() => {}); } });
   call("settings.get").then(r => { S.red = r.red; }).catch(() => {});
   setInterval(() => { call("settings.get").then(r => { S.red = r.red; }).catch(() => {}); }, 120000);
 }
