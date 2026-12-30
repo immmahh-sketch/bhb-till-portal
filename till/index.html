@@ -640,6 +640,9 @@ function groupColour(m){
    name, because the menu does not record them. */
 const L = (bg, fg) => ({ bg, fg: fg || "#fff" });
 const isAF = n => /zero|0\.0%|non[- ]alcoholic|alcohol free/.test(n) && !/coke/.test(n);
+/* What makes something a cocktail rather than a measure of spirit. Everything else in that group is a
+   spirit: the menu lists them by brand (Smirnoff, Hendrick's), so there is nothing else to go on. */
+const COCKTAIL = /sour|martini|mojito|margarita|spritz|bloody mary|cocktail/;
 function look(m){
   const n = String(m.name || "").toLowerCase();
   const dg = m.drink_group || "", sec = m.section || "", sub = m.sub_group || "";
@@ -657,8 +660,11 @@ function look(m){
       if (/neck oil|ipa|pale ale/.test(n)) return L("#B8651B");
       return L("#E0A82E", "#3d2c05");                                             // lager
     }
-    if (dg === "Spirits and cocktails") return /spritz/.test(n) ? L("#E0702A")
-      : /martini|sour/.test(n) ? L("#6E3B6E") : /mojito/.test(n) ? L("#3F8F5B") : L("#A33A3A");
+    if (dg === "Spirits and cocktails") {
+      if (!COCKTAIL.test(n)) return L("#6B4E2E");                                 // a measure of spirit
+      return /spritz/.test(n) ? L("#E0702A") : /martini|sour/.test(n) ? L("#6E3B6E")
+        : /mojito/.test(n) ? L("#3F8F5B") : L("#A33A3A");
+    }
     if (dg === "Soft drinks") {
       if (/coke|cola|pepsi/.test(n)) return L("#3A2A22");
       if (/tonic|ginger|slim|fever-?tree|lemonade|soda/.test(n)) return L("#6F8FA3");
@@ -700,7 +706,8 @@ function subOf(m){
   if (dg === "Bottles and Draft") return isAF(n) ? "Alcohol free"
     : /guinness|newcastle|john smith|timothy taylor|white rat|stout|ale\b/.test(n) ? "Ales, stout & IPA"
     : /neck oil|ipa|pale ale/.test(n) ? "Ales, stout & IPA" : /cider/.test(n) ? "Cider" : "Lager";
-  if (dg === "Spirits and cocktails") return isAF(n) ? "Alcohol free" : /spritz/.test(n) ? "Spritz" : "Cocktails";
+  if (dg === "Spirits and cocktails") return isAF(n) ? "Alcohol free"
+    : !COCKTAIL.test(n) ? "Spirits" : /spritz/.test(n) ? "Spritz" : "Cocktails";
   if (dg === "Soft drinks") return /juice|j2 ?0|j20|fruit shoot|appletiser/.test(n) ? "Juice & kids"
     : /tonic|fever-?tree|ginger|slim|soda/.test(n) ? "Mixers" : /water/.test(n) ? "Water"
     : /red bull|monster/.test(n) ? "Energy" : "Fizzy";
@@ -710,7 +717,7 @@ function subOf(m){
 }
 /* The order sections appear in, where we have an opinion. Anything else follows, alphabetically. */
 const SUB_ORDER = ["Red", "White", "Rosé", "Sparkling", "Lager", "Ales, stout & IPA", "Cider", "Alcohol free",
-  "Cocktails", "Spritz", "Fizzy", "Juice & kids", "Mixers", "Water", "Energy",
+  "Spirits", "Cocktails", "Spritz", "Fizzy", "Juice & kids", "Mixers", "Water", "Energy",
   "Coffee", "Tea", "Hot chocolate", "Liqueur coffee",
   "Our Steaks", "Sauces", "Burgers", "Hot Sandwiches", "Cold Sandwiches", "On the Side"];
 const subRank = n => { const i = SUB_ORDER.indexOf(n); return i < 0 ? 900 : i; };
