@@ -80,7 +80,7 @@
      ever needs revisiting. */
   #unfoldVideo{position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0;pointer-events:none}
   #unfoldCanvas{display:none;position:fixed;inset:0;z-index:50;width:100vw;height:100vh}
-  .letter.video-reveal{position:fixed;z-index:52;
+  .letter.video-reveal{position:fixed;z-index:52;transform-origin:50% 0;
     width:520px;max-width:none;
     background:none;border:none;box-shadow:none;overflow:visible;
     opacity:0;transition:opacity 1s ease}
@@ -270,10 +270,21 @@
       function positionCardOverVideoFrame(){
         var r = computeVideoRect();
         var scale = r.w / VIDEO_W;
+        var cardH = (CARD.bottom - CARD.top) * scale;
+        letter.style.maxHeight = ""; // clear the folded envelope's clip before measuring
         letter.style.left = Math.round(r.x + CARD.left * scale) + "px";
         letter.style.top = Math.round(r.y + CARD.top * scale) + "px";
         letter.style.width = Math.round((CARD.right - CARD.left) * scale) + "px";
         letter.style.transform = "none";
+        // The real wording can run longer than the blank space the video's
+        // card leaves for it (it's just typed text, not something the
+        // video itself can resize to) — shrink the whole card uniformly,
+        // pinned to its own top-centre, so it fits within the card's
+        // actual height instead of spilling past the paper onto the
+        // envelope/background below.
+        var naturalH = letter.offsetHeight;
+        var fit = naturalH > cardH ? cardH / naturalH : 1;
+        letter.style.transform = fit < 1 ? "scale(" + fit.toFixed(4) + ")" : "none";
       }
 
       function showRealWords(){
@@ -305,7 +316,6 @@
         document.body.appendChild(letter);
         letter.style.display = "";
         positionCardOverVideoFrame();
-        letter.style.maxHeight = "";
         letter.classList.add("video-reveal");
         requestAnimationFrame(function(){ letter.classList.add("show"); });
       }
