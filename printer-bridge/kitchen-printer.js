@@ -154,8 +154,15 @@ async function printAutoTickets() {
       if (hasFood(payload)) {
         const foodTicket = buildTicket(job, { kind: "kitchen" });
         const pass1 = P1();
-        for (const ip of foodPrinters()) await send(`food-${ip}`, `food check ${ip === pass1 ? "pass" : ip}`, foodTicket, ip, ip === pass1);
-        if (hasDessert(payload)) for (const ip of dessertPrinters()) await send(`desserts-${ip}`, "desserts", foodTicket, ip, false);
+        // A till can name the printer for its own check (Till Admin, 30 Dec 2026). When it does, that is
+        // where it goes and nowhere else: the point is that the check lands beside the right section.
+        const named = payload.printer ? ipOf(String(payload.printer)) : null;
+        if (named) {
+          await send(`named-${named}`, `${payload.course || "food"} check ${named}`, foodTicket, named, true);
+        } else {
+          for (const ip of foodPrinters()) await send(`food-${ip}`, `food check ${ip === pass1 ? "pass" : ip}`, foodTicket, ip, ip === pass1);
+          if (hasDessert(payload)) for (const ip of dessertPrinters()) await send(`desserts-${ip}`, "desserts", foodTicket, ip, false);
+        }
       }
 
       // Full ROOM SERVICE / FOH check always prints - it covers drinks and

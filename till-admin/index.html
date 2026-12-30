@@ -268,13 +268,46 @@ function viewSettings(){
     '<div class="field"><label for="sVat">VAT number</label><input id="sVat" type="text" value="' + esc(s.vat_no) + '"></div>' +
     '<div class="field"><label for="sFoot">Words at the bottom</label><textarea id="sFoot">' + esc(s.footer) + '</textarea></div></div></div>' +
     '<button class="btn" id="sSave" type="button">Save the settings</button></div>';
-  h += '<div class="card"><h3>Tills that are set up</h3>' +
-    ((S.d.devices || []).length ? '<table class="t"><thead><tr><th>Till</th><th>Set up</th><th>Last used</th><th>On</th><th></th></tr></thead><tbody>' +
-      S.d.devices.map(x => '<tr><td>' + esc(x.name) + '</td><td class="muted">' + fmtDT(x.created_at) + '</td><td class="muted">' + (x.last_seen_at ? fmtDT(x.last_seen_at) : "never") + '</td>' +
-        '<td>' + (x.active ? "Yes" : "No") + '</td><td><button class="btn small ' + (x.active ? "danger" : "ghost") + '" type="button" data-dev="' + x.id + '" data-on="' + (!x.active) + '">' + (x.active ? "Switch off" : "Switch on") + '</button></td></tr>').join("") +
-      '</tbody></table>' : '<div class="empty">No till has been set up yet</div>') +
+  h += '<div class="card"><h3>Look at the till</h3>' +
+    '<p class="muted" style="margin:0 0 10px">Opens a till you can play with: the real menu, the real buttons, the real questions a dish asks. ' +
+    'Nothing on it prints, no payment can be taken, and its tabs are kept apart from the real ones. ' +
+    'Use it to see a change before the team does, without picking up a tablet mid-service.</p>' +
+    '<button class="btn" id="vTill" type="button">Open the preview till</button> ' +
+    '<button class="btn ghost" id="vClear" type="button">Throw away what is on it</button>' +
+    '<div id="vOut"></div></div>';
+  h += '<div class="card"><h3>Tills, and where each one prints</h3>' +
+    '<p class="muted" style="margin:0 0 12px">Each till can send its checks to printers of its own, so an order prints beside the people cooking it. ' +
+    'Food is split by course, so starters, mains and puddings can go to different sections if you want. ' +
+    'Leave a box on <b>As set up now</b> and that check goes wherever the printer bridge already sends it.</p>' +
+    ((S.d.devices || []).length ? (S.d.devices || []).map(x => tillCard(x)).join("")
+      : '<div class="empty">No till has been set up yet</div>') +
     '<p class="muted" style="margin-top:12px">Switch a till off if a tablet is lost or replaced. It then needs the till code again.</p></div>';
   return h;
+}
+
+/** One till: what it is called, when it was last used, and where each of its checks prints. */
+function tillCard(x){
+  const KINDS = [["starters", "Starters"], ["mains", "Mains"], ["desserts", "Puddings"], ["drinks", "Drinks"], ["receipts", "Guest receipts"]];
+  const to = x.print_to || {};
+  const printers = (S.d.printers || []).filter(p => !p.off);
+  const pick = (kind) => '<div class="field"><label for="pr-' + x.id + '-' + kind + '">' + KINDS.find(k => k[0] === kind)[1] + '</label>' +
+    '<select id="pr-' + x.id + '-' + kind + '" data-prdev="' + x.id + '" data-prkind="' + kind + '">' +
+      '<option value="">As set up now</option>' +
+      printers.map(p => '<option value="' + esc(p.key) + '"' + (to[kind] === p.key ? " selected" : "") + '>' + esc(p.label || p.key) + '</option>').join("") +
+    '</select></div>';
+  return '<div class="card" style="box-shadow:none;border:1px solid var(--mist);margin-bottom:12px">' +
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<b style="font-size:17px">' + esc(x.name) + '</b>' +
+      '<span class="muted small">' + (x.default_area ? esc(x.default_area) + ' &middot; ' : "") +
+        'last used ' + (x.last_seen_at ? esc(fmtDT(x.last_seen_at)) : "never") + '</span>' +
+      '<span class="spacer" style="margin-left:auto"></span>' +
+      '<button class="btn small ' + (x.active ? "danger" : "ghost") + '" type="button" data-dev="' + x.id + '" data-on="' + (!x.active) + '">' +
+        (x.active ? "Switch off" : "Switch on") + '</button></div>' +
+    (printers.length
+      ? '<div class="grid2" style="margin-top:12px">' + KINDS.map(k => pick(k[0])).join("") + '</div>' +
+        '<button class="btn small" type="button" data-prsave="' + x.id + '">Save where this till prints</button>'
+      : '<p class="muted" style="margin-top:10px">No printers are set up yet — add them in the Printer Settings tile.</p>') +
+    '</div>';
 }
 
 /* ---------------------------------------------------------- sales */
@@ -337,6 +370,26 @@ function wire(){
   }; });
   if (el("#sFill")) el("#sFill").onclick = fillPins;
   if (el("#sSave")) el("#sSave").onclick = saveSettings;
+  if (el("#vTill")) el("#vTill").onclick = async () => {
+    try { const d = await call("admin.preview");
+      window.open(d.url, "_blank", "noopener");
+      $("#vOut").innerHTML = '<p class="muted small" style="margin-top:10px">Opened in another tab.' +
+        (d.tabs ? ' It has ' + d.tabs + ' practice tab' + (d.tabs === 1 ? "" : "s") + ' on it from last time.' : '') + '</p>';
+    } catch(e){ toast(e.message, true); }
+  };
+  if (el("#vClear")) el("#vClear").onclick = async () => {
+    if (!confirm("Throw away every practice tab on the preview till? Real tabs are not touched.")) return;
+    try { const d = await call("admin.preview", { clear:true });
+      toast(d.cleared ? d.cleared + " practice tab" + (d.cleared === 1 ? "" : "s") + " thrown away" : "Nothing to throw away");
+    } catch(e){ toast(e.message, true); }
+  };
+  $$("[data-prsave]").forEach(btn => { btn.onclick = async () => {
+    const id = btn.dataset.prsave, print_to = {};
+    $$('[data-prdev="' + id + '"]').forEach(sel => { if (sel.value) print_to[sel.dataset.prkind] = sel.value; });
+    btn.disabled = true;
+    try { const d = await call("admin.devices", { id, active:true, print_to }); S.d.devices = d.devices; render(); toast("Saved"); }
+    catch(e){ toast(e.message, true); btn.disabled = false; }
+  }; });
   $$("[data-dev]").forEach(b => { b.onclick = async () => {
     try { const d = await call("admin.devices", { id:b.dataset.dev, active:b.dataset.on === "true" }); S.d.devices = d.devices; render(); toast("Saved"); }
     catch(e){ toast(e.message, true); }

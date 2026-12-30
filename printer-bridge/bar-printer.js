@@ -102,7 +102,11 @@ async function pollOnce() {
         } else {
           await withTestFlag(job);
           if (hasDrinks(job.payload || {})) {
-            const r = await printToAll(buildTicket(job, { kind: "bar-check" }), barCheckPrinters(), barIp(), passIp(), PRINTER_PORT);
+            // a till that names its own drinks printer gets that one, and only that one
+            const named = job.payload && job.payload.printer ? ipOf(String(job.payload.printer)) : null;
+            const r = named
+              ? await printToAll(buildTicket(job, { kind: "bar-check" }), [named], named, null, PRINTER_PORT)
+              : await printToAll(buildTicket(job, { kind: "bar-check" }), barCheckPrinters(), barIp(), passIp(), PRINTER_PORT);
             if (r.redirected) console.log(`[${new Date().toLocaleTimeString()}] ${label}: BAR PRINTER NOT WORKING (${r.why}), printed on the pass printer instead`);
           }
         }

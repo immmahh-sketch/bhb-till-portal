@@ -62,6 +62,9 @@ main{flex:1 1 auto; min-height:0; display:flex}
 .gatecard h1{font-size:25px; color:var(--sage); line-height:1.15}
 .gatecard .sub{font-size:11px; letter-spacing:var(--track); text-transform:uppercase; color:var(--sage-70); margin:6px 0 20px}
 .whogrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px}
+#previewBar{position:fixed; left:0; right:0; bottom:0; z-index:400; background:#B3342C; color:#fff; text-align:center;
+  font-size:12px; font-weight:700; letter-spacing:.06em; padding:7px 10px; pointer-events:none}
+body.ispreview{padding-bottom:30px}
 .pindots{display:flex; gap:12px; justify-content:center; margin:18px 0 6px; min-height:18px}
 .pindots .dot{width:14px; height:14px; border-radius:50%; border:2px solid var(--sage-40,#A8B5A6); background:transparent}
 .pindots .dot.on{background:var(--sage); border-color:var(--sage)}
@@ -251,7 +254,10 @@ const money = n => { n = Number(n) || 0; return (n < 0 ? "-" : "") + "£" + Math
 const fmtT = iso => { try { return new Date(iso).toLocaleTimeString("en-GB", { timeZone:"Europe/London", hour:"2-digit", minute:"2-digit" }); } catch(e){ return ""; } };
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c === "x" ? r : (r&3|8)).toString(16); }));
 function toast(msg, bad){ const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toast._t); toast._t = setTimeout(() => { t.className = "toast"; }, bad ? 5200 : 2300); }
-const devToken = () => { try { return localStorage.getItem(LS_DEV) || ""; } catch(e){ return ""; } };
+/* Opened from Till Admin as ?preview=<token>: a real till to look at, that prints nothing and takes
+   nothing. The token is never kept on the device, so this tablet is not quietly turned into one. */
+const PREVIEW = new URLSearchParams(location.search).get("preview") || "";
+const devToken = () => { if (PREVIEW) return PREVIEW; try { return localStorage.getItem(LS_DEV) || ""; } catch(e){ return ""; } };
 const narrow = () => window.innerWidth < 720;        // a phone, rather than a till screen or a tablet
 
 /** Al-Dente, the booking diary. The till's own device token stands in for a sign-in, as it does everywhere else. */
@@ -333,11 +339,19 @@ async function showStaffPick(){
   $("#gatebox").innerHTML = '<div class="empty">Loading...</div>';
   let list = S.staff;
   if (!list.length) {
-    try { const d = await call("hello"); list = d.staff || []; S.device = d.device; S.requirePin = !!d.require_pin; }
+    try { const d = await call("hello"); list = d.staff || []; S.device = d.device; S.requirePin = !!d.require_pin && !PREVIEW; }
     catch(e){ /* fall through to the message below */ }
   }
   S.staff = list;
   // With PINs on, the till asks for a PIN and works out who you are from it. No list of names.
+  // The preview is the exception: nobody is serving on it, so it opens straight up.
+  if (PREVIEW) {
+    const anyone = (list[0] || {}).id;
+    if (anyone) return signIn(anyone, "");
+    $("#gatebox").innerHTML = '<h1>Nobody can serve yet</h1><div class="sub">Preview</div>' +
+      '<p class="muted">Add the team in Till Admin &rsaquo; Who can serve, then open the preview again.</p>';
+    return;
+  }
   if (S.requirePin) return showPinPad();
   if (!list.length) {
     $("#gatebox").innerHTML = '<h1>Nobody can serve yet</h1><div class="sub">Black Horse Beamish</div>' +
@@ -446,6 +460,13 @@ async function signIn(id, pin){
   }
 }
 function applyBoot(d){
+  if (PREVIEW && !document.querySelector("#previewBar")) {
+    const bar = document.createElement("div");
+    bar.id = "previewBar";
+    bar.textContent = "PREVIEW TILL — nothing here prints, and no payment can be taken";
+    document.body.appendChild(bar);
+    document.body.classList.add("ispreview");
+  }
   S.boot = d; S.me = d.me; S.settings = d.settings; S.menu = d.menu || []; S.groups = d.groups || []; S.buttons = d.buttons || [];
   S.areas = d.areas || []; S.tabs = d.tabs || []; S.cooking = d.cooking || []; S.staff = (d.staff || []).length ? d.staff : S.staff;
   if (!S.group && S.groups.length) S.group = S.groups[0].id;
