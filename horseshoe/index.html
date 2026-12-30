@@ -68,11 +68,11 @@ table.t td.n,table.t th.n{text-align:right}
 .dgr.hdr{position:sticky; top:0; background:#fff; z-index:3; min-height:26px; border-bottom:2px solid var(--gold)}
 .dgn{flex:0 0 136px; width:136px; position:sticky; left:0; z-index:2; background:#fff; border-right:1px solid var(--mist); padding:3px 8px; display:flex; flex-direction:column; justify-content:center; line-height:1.15}
 .dgn b{font-size:13px} .dgn span{font-size:11px; color:var(--sage-70)}
-.dgt{position:relative; height:34px; background-image:linear-gradient(90deg,var(--mist) 1px,transparent 1px); background-size:26px 100%}
+.dgt{position:relative; height:34px; background-image:linear-gradient(90deg,var(--mist) 1px,transparent 1px); background-size:60px 100%}
 .dgr.pace .dgt,.dgr.hdr .dgt{display:flex; background-image:none}
-.dgh{flex:0 0 26px; font-size:9px; color:var(--sage-70); text-align:left; padding:6px 0 0 2px; border-left:1px solid var(--mist); height:26px}
+.dgh{flex:0 0 auto; font-size:9px; color:var(--sage-70); text-align:left; padding:6px 0 0 2px; border-left:1px solid var(--mist); height:26px; overflow:hidden; white-space:nowrap}
 .dgh.hr{color:var(--ink); font-weight:700; font-size:11px}
-.dgp{flex:0 0 26px; height:34px; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; border-left:1px solid var(--mist); cursor:pointer}
+.dgp{flex:0 0 auto; height:34px; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; border-left:1px solid var(--mist); cursor:pointer; overflow:hidden}
 .dgp.some{background:#E5EDE5; color:#2F5B31} .dgp.near{background:#F4EBCF; color:#7a5f36} .dgp.over{background:#F1D3CF; color:var(--red)}
 .dgp.shut{background:repeating-linear-gradient(45deg,#E2E2E0,#E2E2E0 4px,#D4D4D2 4px,#D4D4D2 8px); color:#8a8a86}
 .dgp.set{box-shadow:inset 0 -3px 0 var(--gold)}
@@ -84,6 +84,9 @@ table.t td.n,table.t th.n{text-align:right}
 .dgb.lock{outline:2px solid var(--ink); outline-offset:-2px}
 .dgb.here{outline:2px solid #fff; outline-offset:-3px}
 .dgkey{display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px}
+.zoom{display:inline-flex; gap:0; border:1px solid var(--mist); border-radius:8px; overflow:hidden; background:#fff}
+.zoom button{border:0; background:#fff; padding:0 13px; height:44px; cursor:pointer; font-size:14px; color:var(--sage); border-left:1px solid var(--mist)}
+.zoom button:first-child{border-left:0} .zoom button:hover{background:var(--sage-10)}
 .daybar{display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:12px}
 .daybar input[type=date]{padding:9px 11px; border:1px solid var(--mist); border-radius:8px; font-size:15px}
 .chip{border:1px solid var(--mist); background:#fff; border-radius:999px; padding:7px 14px; cursor:pointer; font-size:13px; min-height:38px}
@@ -117,7 +120,7 @@ table.t td.n,table.t th.n{text-align:right}
 "use strict";
 const CFG = { SUPABASE_URL:"https://safcrtrfdzsnftghibot.supabase.co", SUPABASE_KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
 const DG = { COL:26, LEFT:136 };
-const S = { me:null, d:null, view:"", date:"", dg:null, list:null, guests:null, rep:null, find:"", status:"all", areaFilter:"", dragSuppress:false };
+const S = { me:null, d:null, view:"", date:"", dg:null, zoom:0, list:null, guests:null, rep:null, find:"", status:"all", areaFilter:"", dragSuppress:false };
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const money = n => { n = Number(n) || 0; return (n < 0 ? "-" : "") + "£" + Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits:2, maximumFractionDigits:2 }); };
@@ -175,10 +178,18 @@ async function viewDiary(force){
 }
 async function reloadDiary(msg){ try { S.dg = await call("diary", { date:S.date }); drawDiary(); if (msg) toast(msg); } catch(e){ toast(e.message, true); } }
 
+/** How wide a minute is. Fit means the whole day on screen with no sideways scrolling; the zoom buttons override it. */
+function ppm(){
+  const d = S.dg, total = mins(d.grid.end) - mins(d.grid.open);
+  if (S.zoom) return S.zoom;
+  const shell = document.querySelector(".shell");
+  const avail = Math.max(360, (shell ? shell.clientWidth : 1200) - DG.LEFT - 40);
+  return Math.max(0.35, Math.min(2.4, avail / total));
+}
 function dgBlock(x, tbl){
-  const d = S.dg;
-  const left = (mins(x.time) - mins(d.grid.open)) / d.grid.step * DG.COL;
-  const width = Math.max(DG.COL, (mins(x.end_time) - mins(x.time)) / d.grid.step * DG.COL) - 2;
+  const d = S.dg, P = ppm();
+  const left = (mins(x.time) - mins(d.grid.open)) * P;
+  const width = Math.max(22, (mins(x.end_time) - mins(x.time)) * P) - 2;
   const svc = (d.services.find(s => s.key === x.service_key) || {}).colour || "#4D604F";
   const live = ["arrived","seated","ordered","mains","dessert","bill"].includes(x.status);
   const bg = x.status === "booked" ? "#B08D57" : x.status === "finished" ? "#9a9a96" : live ? "#2F5B31" : svc;
@@ -189,16 +200,22 @@ function dgBlock(x, tbl){
     style="left:${left}px;width:${width}px;background:${esc(bg)}" title="${esc(title)}"><b>${x.covers}</b> ${esc(x.name)}${icons ? " " + icons : ""}${x.locked ? " 🔒" : ""}</button>`;
 }
 function drawDiary(){
-  const d = S.dg, edit = canEdit();
-  const total = (mins(d.grid.end) - mins(d.grid.open)) / d.grid.step * DG.COL;
-  const headCount = Math.round((mins(d.grid.end) - mins(d.grid.open)) / d.grid.step);
+  const d = S.dg, edit = canEdit(), P = ppm();
+  const openM = mins(d.grid.open), total = (mins(d.grid.end) - openM) * P;
+  // an hour label where there is room, otherwise every two hours; the half-hour gets a tick
+  const everyMin = P * 60 >= 44 ? 30 : P * 60 >= 26 ? 60 : 120;
   let hdr = "";
-  for (let i = 0; i < headCount; i++) { const t = hm(mins(d.grid.open) + i * d.grid.step), m = t.slice(3);
-    hdr += `<div class="dgh${m === "00" ? " hr" : ""}" style="width:${DG.COL}px">${m === "00" ? t : (m === "30" ? ":30" : "")}</div>`; }
+  // the last label is trimmed so the row of them comes to exactly the width of the grid, and nothing overflows
+  for (let m = openM; m < mins(d.grid.end); m += everyMin) {
+    const t = hm(m), full = t.slice(3) === "00";
+    const wide = Math.min(everyMin, mins(d.grid.end) - m) * P;
+    hdr += `<div class="dgh${full ? " hr" : ""}" style="width:${wide}px">${full ? t.slice(0, 2) : ":" + t.slice(3)}</div>`;
+  }
+  const slotW = d.grid.step * P;
   const pace = `<div class="dgr pace"><div class="dgn"><b>Arriving</b><span>covers a slot</span></div><div class="dgt" style="width:${total}px">${
     d.pace.map(p => { const r = p.allowed ? p.used / p.allowed : (p.used ? 2 : 0);
       const c = p.shut ? "shut" : r > 1.001 ? "over" : r > .8 ? "near" : r > 0 ? "some" : "";
-      return `<div class="dgp ${c}${p.overridden ? " set" : ""}" data-slot="${esc(p.time)}" style="width:${DG.COL}px" title="${p.used} arriving at ${p.time}; ${p.shut ? "closed" : "room for " + p.allowed}${p.overridden ? " (set by hand)" : ""}. Click to change.">${p.used || ""}</div>`; }).join("")
+      return `<div class="dgp ${c}${p.overridden ? " set" : ""}" data-slot="${esc(p.time)}" style="width:${slotW}px" title="${p.used} arriving at ${p.time}; ${p.shut ? "closed" : "room for " + p.allowed}${p.overridden ? " (set by hand)" : ""}. Click to change.">${p.used || ""}</div>`; }).join("")
   }</div></div>`;
   const byArea = {};
   d.tables.forEach(t => { (byArea[t.area] = byArea[t.area] || []).push(t); });
@@ -210,7 +227,7 @@ function drawDiary(){
     ts.forEach(t => {
       const here = d.bookings.filter(x => (x.tables || []).includes(t.name));
       rows += `<div class="dgr"><div class="dgn"><b>${esc(t.name)}</b><span>${t.seats} seats</span></div>` +
-        `<div class="dgt free" data-tbl="${esc(t.name)}" data-seats="${t.seats}" style="width:${total}px" title="Click an empty space to take a booking here">${here.map(x => dgBlock(x, t.name)).join("")}</div></div>`;
+        `<div class="dgt free" data-tbl="${esc(t.name)}" data-seats="${t.seats}" style="width:${total}px;background-size:${60 * P}px 100%" title="Click an empty space to take a booking here">${here.map(x => dgBlock(x, t.name)).join("")}</div></div>`;
     });
   });
   const loose = d.bookings.filter(x => !(x.tables || []).length);
@@ -219,7 +236,8 @@ function drawDiary(){
   const t = d.totals;
   $("#views").innerHTML =
     `<div class="pagehead"><h2>Diary</h2><span class="hint">${esc(dayName(d.date))}</span><span class="spacer"></span>
-       ${edit ? '<button class="btn ghost" id="dayBtn" type="button">Change this day</button> <button class="btn" id="newBtn" type="button">Take a booking</button>' : ""}</div>
+       <span class="zoom"><button type="button" id="zOut" title="Show less of the day, bigger">&minus;</button><button type="button" id="zFit" title="Fit the whole day on screen">Fit</button><button type="button" id="zIn" title="Show more detail">+</button></span>
+       ${edit ? '<button class="btn" id="newBtn" type="button">Take a booking</button>' : ""}</div>
      <div class="daybar">
        <button class="btn ghost small" id="prev" type="button">&larr;</button>
        <input type="date" id="dpick" value="${esc(d.date)}">
@@ -233,10 +251,12 @@ function drawDiary(){
      ${d.note && !d.closed ? `<div class="flags">${esc(d.note)}</div>` : ""}
      ${d.closures.length ? `<div class="flags">Closed on this day: ${d.closures.map(c => esc(c.label)).join("; ")}.</div>` : ""}
      <div class="tiles">
-       <div class="tile"><div class="v">${t.covers}</div><div class="l">covers</div><div class="s">${t.bookings} booking${t.bookings === 1 ? "" : "s"}</div></div>
+       ${d.services.map(sv => { const b2 = d.bookings.filter(x => x.service_key === sv.key);
+         return `<div class="tile"><div class="v">${b2.reduce((n, x) => n + Number(x.covers), 0)}</div><div class="l">${esc(sv.label)} covers</div><div class="s">${b2.length} booking${b2.length === 1 ? "" : "s"}</div></div>`; }).join("")}
+       <div class="tile"><div class="v">${t.covers}</div><div class="l">covers in all</div><div class="s">${t.bookings} booking${t.bookings === 1 ? "" : "s"}</div></div>
        <div class="tile"><div class="v">${t.in_house}</div><div class="l">in just now</div><div class="s">tables with guests at them</div></div>
-       <div class="tile"><div class="v">${t.no_table}</div><div class="l">no table yet</div></div>
-       <div class="tile"><div class="v">${t.preorders_due}</div><div class="l">pre-orders due</div></div>
+       ${t.no_table ? `<div class="tile"><div class="v">${t.no_table}</div><div class="l">no table yet</div></div>` : ""}
+       ${t.preorders_due ? `<div class="tile"><div class="v">${t.preorders_due}</div><div class="l">pre-orders due</div></div>` : ""}
        <div class="tile"><div class="v">${money(t.deposits)}</div><div class="l">deposits paid</div></div>
      </div>
      <div class="card" style="padding:0;overflow:hidden"><div class="dgw"><div style="width:${DG.LEFT + total}px">
@@ -253,13 +273,12 @@ function drawDiary(){
         d.cancelled.map(x => `<tr><td>${esc(x.time)}</td><td>${esc(x.name)}</td><td class="n">${x.covers}</td><td class="small">${esc(STATUS[x.status])}${x.cancel_reason ? " — " + esc(x.cancel_reason) : ""}</td><td><button class="btn ghost small" type="button" data-bk="${esc(x.id)}">Open</button></td></tr>`).join("")
       }</tbody></table></div>` : ""}`;
 
-  // open where the day actually is: the first booking, or the time now
+  // when the day has been zoomed in and no longer fits, open where it actually is: the first booking, or the time now
   const scroller = $(".dgw");
-  if (scroller) {
+  if (scroller && scroller.scrollWidth > scroller.clientWidth + 4) {
     const nowHm = new Date().toLocaleTimeString("en-GB", { timeZone:"Europe/London", hour:"2-digit", minute:"2-digit", hour12:false });
     const first = d.bookings.length ? d.bookings.reduce((m, x) => Math.min(m, mins(x.time)), 1e9) : mins(nowHm);
-    const at = Math.max(0, (Math.max(mins(d.grid.open), first - 40) - mins(d.grid.open)) / d.grid.step * DG.COL);
-    scroller.scrollLeft = at;
+    scroller.scrollLeft = Math.max(0, (Math.max(mins(d.grid.open), first - 40) - mins(d.grid.open)) * P);
   }
   $("#prev").onclick = () => { S.date = addDays(S.date, -1); viewDiary(); };
   $("#next").onclick = () => { S.date = addDays(S.date, 1); viewDiary(); };
@@ -267,14 +286,17 @@ function drawDiary(){
   $("#dpick").onchange = e => { S.date = e.target.value; viewDiary(); };
   $$("[data-area]").forEach(b => { b.onclick = () => { S.areaFilter = b.dataset.area; drawDiary(); }; });
   if ($("#newBtn")) $("#newBtn").onclick = () => bookingForm(null);
-  if ($("#dayBtn")) $("#dayBtn").onclick = dayForm;
+  $("#zFit").onclick = () => { S.zoom = 0; drawDiary(); };
+  $("#zIn").onclick = () => { S.zoom = Math.min(2.4, (S.zoom || ppm()) * 1.4); drawDiary(); };
+  $("#zOut").onclick = () => { S.zoom = Math.max(0.35, (S.zoom || ppm()) / 1.4); drawDiary(); };
   $$("[data-bk]").forEach(b => { b.onclick = () => { if (S.dragSuppress) { S.dragSuppress = false; return; } openBooking(b.dataset.bk); }; });
   $$(".dgp[data-slot]").forEach(el => { el.onclick = () => slotForm(el.dataset.slot); });
   if (edit) {
     $$(".dgt.free").forEach(el => el.onclick = e => {
       if (e.target.closest(".dgb")) return;
-      const x = Math.floor((e.clientX - el.getBoundingClientRect().left) / DG.COL);
-      bookingForm(null, { time:hm(mins(d.grid.open) + x * d.grid.step), tables:[el.dataset.tbl] });
+      const at = (e.clientX - el.getBoundingClientRect().left) / ppm();
+      const step = d.grid.step, m = mins(d.grid.open) + Math.round(at / step) * step;
+      bookingForm(null, { time:hm(Math.max(mins(d.grid.open), Math.min(mins(d.grid.last_start), m))), tables:[el.dataset.tbl] });
     });
     wireDrag();
   }
@@ -308,8 +330,9 @@ function wireDrag(){
     if (!was.moved) return;
     S.dragSuppress = true; setTimeout(() => { S.dragSuppress = false; }, 350);
     const lane = laneAt(e.clientX, e.clientY, was.el); if (!lane) return;
-    const x = Math.floor((e.clientX - lane.getBoundingClientRect().left) / DG.COL);
-    const time = hm(mins(d.grid.open) + Math.max(0, x) * d.grid.step), tbl = lane.dataset.tbl;
+    const at = (e.clientX - lane.getBoundingClientRect().left) / ppm();
+    const step = d.grid.step;
+    const time = hm(Math.max(mins(d.grid.open), Math.min(mins(d.grid.last_start), mins(d.grid.open) + Math.round(at / step) * step))), tbl = lane.dataset.tbl;
     if (time === was.bk.time && (was.bk.tables || [])[0] === tbl) return;
     const go = async force => {
       try { await call("book.move", { id:was.bk.id, time, tables:[tbl], force }); await reloadDiary(`${was.bk.name} moved to table ${tbl} at ${time}.`); }
@@ -467,8 +490,9 @@ function bookingForm(x, seed){
 }
 
 /* closing a day, a service, or one arrival time */
-function dayForm(){
-  const d = S.dg;
+async function dayForm(date){
+  // in Settings there is no diary loaded, so fetch that day on its own
+  const d = (date && (!S.dg || S.dg.date !== date)) ? await call("diary", { date }) : S.dg;
   const whole = (d.day_overrides || []).find(o => !o.service_key) || {};
   openModal(`<h3>${esc(dayName(d.date))}</h3>`,
     `<p class="small muted" style="margin:0 0 12px">Close this day, start later or finish earlier, or let more or fewer people arrive in each slot — just for this date. Everything here is for this one day; the usual week lives in Settings.</p>
@@ -495,7 +519,8 @@ function dayForm(){
         if (closed || cov !== "") await call("day.set", { date:d.date, service_key:s.key, closed, covers_per_slot:cov === "" ? null : cov });
         else await call("day.set", { date:d.date, service_key:s.key, remove:true }).catch(() => {});
       }
-      closeModal(); await reloadDiary("The day is saved.");
+      closeModal();
+      if (S.view === "diary") await reloadDiary("The day is saved."); else toast("The day is saved.");
     } catch(e){ toast(e.message, true); }
   };
 }
@@ -623,7 +648,7 @@ function viewSettings(){
            <div class="field"><label for="sHead">How much a head</label><input id="sHead" type="number" step="0.5" min="0" value="${Number(s.deposit_per_head)}"></div></div>
          <div class="field"><label for="sTerms">The terms the guest is shown</label><textarea id="sTerms">${esc(s.deposit_terms)}</textarea></div>
          <div class="field"><label for="sCancel">Free cancellation up to (hours before)</label><input id="sCancel" type="number" min="0" max="336" value="${s.cancel_hours}"></div>
-         <p class="tiny muted">Afternoon tea has its own rate, set on the service below. A booking the team take on the phone skips the deposit unless they tick to ask for one.</p>
+         <p class="tiny muted">Afternoon tea has its own rate, set on the service below. A booking taken on the phone is asked for the deposit too; the team can let a guest off, but only by saying who allowed it and why.</p>
        </div>
      </div>
      <div class="row2">
@@ -657,6 +682,11 @@ function viewSettings(){
            <td class="n">${Number(x.deposit_per_head) ? money(x.deposit_per_head) + " pp" : "—"}</td><td>${x.online ? "Yes" : "No"}</td>
            <td>${canEdit() ? `<button class="btn ghost small" type="button" data-svc="${esc(x.id)}">Change</button>` : ""}</td></tr>`).join("")
        }</tbody></table></div>
+     <div class="card"><h3>Close a day, or change its hours</h3>
+       <p class="small muted">For one date only: close the whole day, start later or finish earlier, change the covers a slot allows, or close just one service.</p>
+       <div class="daybar"><input type="date" id="dayPick" value="${esc(S.date || d.today)}">
+         <button class="btn ghost" id="dayGo" type="button">Open that day</button></div>
+       <p class="tiny muted" style="margin:0">A day that has been changed shows a note at the top of the diary.</p></div>
      <div class="card"><h3>Closed times that repeat</h3>
        <p class="small muted">Sundays finishing early, the patio being shut, the marquee only running on a Sunday.</p>
        <table class="t"><thead><tr><th>What</th><th>Days</th><th>From</th><th>Until</th><th>Where</th><th></th></tr></thead><tbody>${
@@ -680,6 +710,7 @@ function viewSettings(){
         thanks_on:$("#tOn").checked, thanks_subject:$("#tSub").value, thanks_ask:$("#tAsk").value, feedback_url:$("#tUrl").value });
       S.d.settings = r.settings; toast("Saved."); } catch(e){ toast(e.message, true); }
   };
+  if ($("#dayGo")) $("#dayGo").onclick = () => dayForm($("#dayPick").value).catch(e => toast(e.message, true));
   $$("[data-svc]").forEach(b => { b.onclick = () => serviceForm(S.d.services.find(x => x.id === b.dataset.svc)); });
   $$("[data-rule]").forEach(b => { b.onclick = () => ruleForm((S.d.rules || []).find(x => x.id === b.dataset.rule)); });
   if ($("#ruleNew")) $("#ruleNew").onclick = () => ruleForm(null);
@@ -804,6 +835,7 @@ function openModal(head, body, foot){
 }
 function closeModal(){ const v = $("#veil"); if (v) v.remove(); }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+let _rz; addEventListener("resize", () => { clearTimeout(_rz); _rz = setTimeout(() => { if (S.view === "diary" && S.dg && !S.zoom) drawDiary(); }, 200); });
 boot();
 </script>
 </body>
