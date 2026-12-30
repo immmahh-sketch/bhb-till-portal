@@ -96,6 +96,10 @@ function priceRow(label, amount) {
   return label + amt.padStart(LINE_WIDTH - label.length) + "\n";
 }
 
+function plain(t, max) {
+  return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/#/g, "").replace(/[^\x20-\x7e]/g, "?").trim().slice(0, max || 200);
+}
+
 function buildTicket(job, opts = {}) {
   const kindKey = opts.kind || "kitchen";
   const cfg = KIND[kindKey];
@@ -115,6 +119,9 @@ function buildTicket(job, opts = {}) {
   // the order is carried out to the vehicle in takeaway packaging - the ticket
   // has to make both impossible to miss, whichever strip of paper is torn off.
   const isCamper = p.channel === "camper";
+  // A check from the bar and restaurant till (30 Dec 2026): it carries the room and table, and never the room-service wording or sign-off.
+  const isTill = !!p.till;
+  const tillWhere = isTill ? (p.table_no ? "Table " + String(p.table_no) : p.kind === "bar" ? "BAR TAB" : "AD HOC SALE") : "";
   const camperReg = String(p.room_number ?? "-").toUpperCase().replace(/[^\x20-\x7e]/g, "").replace(/#/g, "").trim() || "-";
   const created = job.created_at ? new Date(job.created_at) : null;
   const date = created ? created.toLocaleDateString("en-GB") : "";
@@ -165,7 +172,8 @@ function buildTicket(job, opts = {}) {
     chunks.push(escBytes([0x1d, 0x21, 0x00])); // back to normal size
   }
   chunks.push(escBytes([0x1d, 0x21, 0x11])); // double height + width
-  push(`${isStaffFood ? "STAFF FOOD" : isCamper ? "CAMPER VAN" : isOutside ? "OUTSIDE" : "ROOM SERVICE"}\n`);
+  // a till check in a room says which room; a bar tab or an ad hoc sale has no room, and the line below it says which it is
+  if (!isTill || p.area) push(`${isTill ? plain(p.area, 16).toUpperCase() : isStaffFood ? "STAFF FOOD" : isCamper ? "CAMPER VAN" : isOutside ? "OUTSIDE" : "ROOM SERVICE"}\n`);
   chunks.push(escBytes([0x1d, 0x21, 0x00])); // back to normal size
   if (isCamper) {
     // Registration in triple size (10 chars/line); double if it's longer than that.
@@ -177,8 +185,13 @@ function buildTicket(job, opts = {}) {
     chunks.push(escBytes([0x1d, 0x21, 0x00]));
   } else {
     if (big) chunks.push(escBytes([0x1d, 0x21, 0x11])); // the room or table number in double size too (27 Oct 2026: bigger text for the chefs)
-    push(isStaffFood ? "COLLECTING AT 12:30PM\n" : `${isOutside ? "Table " : "Room "}${p.room_number ?? "-"}\n`);
+    push(isTill ? tillWhere + "\n" : isStaffFood ? "COLLECTING AT 12:30PM\n" : `${isOutside ? "Table " : "Room "}${p.room_number ?? "-"}\n`);
     if (big) chunks.push(escBytes([0x1d, 0x21, 0x00]));
+    if (isTill && (p.covers || p.served_by)) {
+      chunks.push(escBytes([0x1b, 0x45, 0x00]));
+      push(`${p.covers ? p.covers + " covers" : ""}${p.covers && p.served_by ? "  " : ""}${p.served_by ? plain(p.served_by, 20) : ""}\n`);
+      chunks.push(escBytes([0x1b, 0x45, 0x01]));
+    }
   }
   chunks.push(escBytes([0x1b, 0x45, 0x00])); // bold off
   push(rule());
@@ -251,7 +264,7 @@ function buildTicket(job, opts = {}) {
     }
   }
 
-  if (cfg.signoff && !isOutside && !isCamper && !isStaffFood) {
+  if (cfg.signoff && !isOutside && !isCamper && !isStaffFood && !isTill) {
     push(rule());
     chunks.push(escBytes([0x0a, 0x0a, 0x0a])); // gap before sign-off, further down the check
     chunks.push(escBytes([0x1b, 0x61, 0x00])); // left align
@@ -287,9 +300,6 @@ function buildTicket(job, opts = {}) {
 
 // Black Horse Botanicals receipt (a separate business that sells in the pub: its own name, no VAT details, nothing about the pub's tills).
 // The payload is the receipt JSON the Botanicals tablet sends: { business_name, address_lines[], footer, ts, receipt_no, team_member, is_refund, test, lines:[{name,qty,unit_price,line_total}], total }.
-function plain(t, max) {
-  return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/#/g, "").replace(/[^\x20-\x7e]/g, "?").trim().slice(0, max || 200);
-}
 function buildBotanicalsReceipt(job) {
   const p = job.payload || {};
   const refund = !!p.is_refund, sign = refund ? -1 : 1;

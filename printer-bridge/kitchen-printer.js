@@ -156,7 +156,9 @@ async function printAutoTickets() {
 
       // Full ROOM SERVICE / FOH check always prints - it covers drinks and
       // pricing too, so it's needed even for a drinks-only order.
-      for (const ip of STAFF_COPY_PRINTERS) await send(`staff-copy-${ip}`, "staff-copy", buildTicket(job, { kind: "staff-copy" }), ip, ip === STAFF_COPY_PRINTERS[0]);
+      // A check from the bar and restaurant till (payload.till, 30 Dec 2026) is not a room-service order: the guest's bill prints at the till
+      // itself, so the priced staff copy would only be a second, wrongly-worded copy of the food check.
+      if (!payload.till) for (const ip of STAFF_COPY_PRINTERS) await send(`staff-copy-${ip}`, "staff-copy", buildTicket(job, { kind: "staff-copy" }), ip, ip === STAFF_COPY_PRINTERS[0]);
 
       if (failures.length) throw new Error(failures.join("; "));
       deliveredFor.delete(job.id);
