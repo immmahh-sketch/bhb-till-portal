@@ -82,6 +82,7 @@ main{flex:1 1 auto; min-height:0; display:flex}
 .tbl{position:absolute; border:2px solid var(--sage-70); background:var(--sage-10); color:var(--sage); display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:700; font-size:15px; line-height:1.1; padding:2px}
 .tbl.round{border-radius:50%}
 .tbl.open{background:var(--sage); border-color:var(--sage); color:#fff}
+.adrift{background:#FBF4E4; border-left:4px solid #B08D57; border-radius:8px; padding:10px 12px; margin:10px 0; font-size:13px; line-height:1.45}
 .tbl.booked{background:#F4EBCF; border-color:var(--gold-line,#B08D57); border-style:dashed; color:#6d5320}
 .tabcard.booked{border-color:#B08D57; border-style:dashed}
 .tbl .s{font-size:10px; font-weight:500; opacity:.8}
@@ -104,6 +105,9 @@ main{flex:1 1 auto; min-height:0; display:flex}
 .ibtn:active{transform:scale(.97)}
 .ibtn .p{font-size:12px; font-weight:700; opacity:.92; margin-top:4px}
 .ibtn .more{font-size:10px; letter-spacing:.1em; text-transform:uppercase; opacity:.85}
+.ihead.sub{display:flex; align-items:center; gap:8px; margin-top:14px}
+.ihead.sub:first-child{margin-top:0}
+.ihead.sub i{width:12px; height:12px; border-radius:50%; border:1px solid rgba(0,0,0,.15); flex:0 0 auto}
 .ihead{grid-column:1/-1; font-size:11px; letter-spacing:var(--track); text-transform:uppercase; color:var(--sage-70); padding:8px 2px 0; font-weight:700}
 .msearch{flex:0 0 auto; padding:8px 10px 0}
 .msearch input{width:100%; padding:11px 13px; border:1px solid var(--mist); border-radius:9px; font-size:16px}
@@ -483,6 +487,15 @@ function viewFloor(){
        '<button class="btn ghost" id="newBar" type="button">New bar tab</button> ' +
        '<button class="btn" id="newAdhoc" type="button">Ad hoc sale</button></div>';
   h += '<div class="rooms">' + S.areas.map(a => '<button class="roombtn" type="button" data-area="' + esc(a.area) + '" aria-pressed="' + (room && a.area === room.area) + '">' + esc(a.area) + '</button>').join("") + '</div>';
+  // The rooms on this screen come from the Table plans tab of The Pass. A booking on a table that is
+  // not laid out there has nowhere to be tapped, so say so plainly rather than quietly losing it.
+  const onPlan = new Set(S.areas.flatMap(a => (a.tables || []).map(t => String(t.id))));
+  const adrift = (S.bookings || []).filter(b => !["finished", "cancelled", "no_show"].includes(b.status)
+    && (b.tables || []).length && !(b.tables || []).some(t => onPlan.has(String(t))));
+  if (adrift.length) h += '<div class="adrift"><b>' + adrift.length + (adrift.length === 1 ? ' booking is' : ' bookings are') +
+    ' on a table that is not on any plan:</b> ' + adrift.slice(0, 6).map(b => esc(b.time + " " + b.name + " (table " + (b.tables || []).join("+") + ")")).join(", ") +
+    (adrift.length > 6 ? " and " + (adrift.length - 6) + " more" : "") +
+    '. Open a bar tab for them, or lay that room out in The Pass under Table plans.</div>';
   if (room && narrow()) {
     // a phone: the plan's tables come out too small to tap, so the room is a list instead
     h += '<div class="tablist">' + room.tables.map(t => {
@@ -552,26 +565,124 @@ function itemButtons(g){
     const q = S.find.trim().toLowerCase();
     const hits = S.menu.filter(m => m.name.toLowerCase().includes(q)).slice(0, 60);
     if (!hits.length) return '<div class="ihead">Nothing matches that</div>';
-    return '<div class="ihead">' + hits.length + ' found</div>' + hits.map(m => itemBtn(m, groupColour(m))).join("");
+    return '<div class="ihead">' + hits.length + ' found</div>' + hits.map(m => itemBtn(m, null)).join("");
   }
   if (!g) return '<div class="ihead">No buttons set up yet — see Till Admin in the portal</div>';
   const rows = S.buttons.filter(b => b.group_id === g.id);
   if (!rows.length) return '<div class="ihead">Nothing in this group yet</div>';
-  return rows.map(b => {
-    if (b.kind === "heading") return '<div class="ihead">' + esc(b.label || "") + '</div>';
-    const m = menuById(b.product_id);
-    if (!m) return "";
-    return itemBtn(m, b.colour || g.colour, b.label, b.wide);
+
+  // A heading set by hand in Till Admin means that group is already laid out the way somebody wants
+  // it, so it is left exactly as it is. Otherwise the group is broken into its own named sections.
+  const byHand = rows.some(b => b.kind === "heading");
+  const btn = b => { const m = menuById(b.product_id); return m ? itemBtn(m, b.colour, b.label, b.wide) : ""; };
+  if (byHand) return rows.map(b => b.kind === "heading" ? '<div class="ihead">' + esc(b.label || "") + '</div>' : btn(b)).join("");
+
+  const items = rows.filter(b => b.kind !== "heading" && menuById(b.product_id));
+  const bucket = new Map();
+  items.forEach(b => { const k = subOf(menuById(b.product_id)) || ""; if (!bucket.has(k)) bucket.set(k, []); bucket.get(k).push(b); });
+  if (bucket.size <= 1) return items.map(btn).join("");          // one section is no section: keep it flat
+
+  const names = [...bucket.keys()].sort((a, c) => (a === "" ? -1 : c === "" ? 1 : 0) || subRank(a) - subRank(c) || a.localeCompare(c));
+  return names.map(n => {
+    const list = bucket.get(n);
+    const dot = look(menuById(list[0].product_id)).bg;
+    return (n ? '<div class="ihead sub"><i style="background:' + esc(dot) + '"></i>' + esc(n) + '</div>' : "") + list.map(btn).join("");
   }).join("");
 }
 function groupColour(m){
   const g = S.groups.find(x => (x.category === "food" ? x.label === m.section : x.label === m.drink_group));
   return (g && g.colour) || "#4D604F";
 }
+
+/* ---------------------------------------------- what each button looks like, and where it sits
+   The same idea as the George Ridley till: a button is coloured by what it actually is, not by
+   which group it happens to be in, and a group is broken into named sections so a dish or a drink
+   is found by eye rather than by reading every tile. The wine type and the menu's own sub-groups
+   come from the menu itself; only the buckets inside the big drink groups are worked out from the
+   name, because the menu does not record them. */
+const L = (bg, fg) => ({ bg, fg: fg || "#fff" });
+const isAF = n => /zero|0\.0%|non[- ]alcoholic|alcohol free/.test(n) && !/coke/.test(n);
+function look(m){
+  const n = String(m.name || "").toLowerCase();
+  const dg = m.drink_group || "", sec = m.section || "", sub = m.sub_group || "";
+
+  if (dg === "Wine") {
+    const w = String(m.wine_type || "").toLowerCase();
+    return w === "red" ? L("#7B1E2B") : w === "rose" ? L("#EBA3B6", "#4a1d2a")
+      : w === "sparkling" ? L("#D8BE6A", "#3b3110") : L("#E9DA94", "#4a4215");
+  }
+  if (dg) {
+    if (isAF(n)) return L("#2F7A76");                                             // alcohol free, whatever it is
+    if (dg === "Bottles and Draft") {
+      if (/guinness|newcastle|john smith|timothy taylor|white rat|stout|ale\b/.test(n)) return L("#4A2F1E");
+      if (/cider/.test(n)) return L("#A5B43C", "#2d3410");
+      if (/neck oil|ipa|pale ale/.test(n)) return L("#B8651B");
+      return L("#E0A82E", "#3d2c05");                                             // lager
+    }
+    if (dg === "Spirits and cocktails") return /spritz/.test(n) ? L("#E0702A")
+      : /martini|sour/.test(n) ? L("#6E3B6E") : /mojito/.test(n) ? L("#3F8F5B") : L("#A33A3A");
+    if (dg === "Soft drinks") {
+      if (/coke|cola|pepsi/.test(n)) return L("#3A2A22");
+      if (/tonic|ginger|slim|fever-?tree|lemonade|soda/.test(n)) return L("#6F8FA3");
+      if (/water/.test(n)) return L("#9CC7DD", "#143040");
+      if (/red bull|monster/.test(n)) return L("#2F4D8F");
+      return L("#E0892B", "#3d2403");                                             // juice, J2O, kids
+    }
+    if (dg === "Hot beverages") return /chocolate/.test(n) ? L("#6B4A32")
+      : /amaretto|cointreau|tia maria|baileys|irish/.test(n) ? L("#5A3A6B") : /tea/.test(n) ? L("#8A7A45") : L("#4B332A");
+    return L("#4D604F");
+  }
+
+  // food, by the section it is on the menu and the menu's own sub-group
+  if (/sauce/i.test(sub)) return L("#8C5A2B");
+  if (/steak/i.test(sub) || sec === "Steak Night") return L("#7B2E2E");
+  if (/burger/i.test(sub)) return L("#A8512B");
+  if (/cold sandwich/i.test(sub)) return L("#6F8FA3");
+  if (/hot sandwich/i.test(sub)) return L("#B8651B");
+  if (/on the side/i.test(sub)) return L("#6E7F5C");
+  switch (sec) {
+    case "Starters": return L("#5E7C8A");
+    case "While You Wait": return L("#8795A8", "#15202b");
+    case "Pub Classics": return L("#4D604F");
+    case "Grill": return L("#7B2E2E");
+    case "Sunday Lunch": return L("#8C6239");
+    case "Winter Warmers": return L("#9C5B2E");
+    case "Lunch Menu": return L("#5F7A6B");
+    case "Sides": return L("#6E7F5C");
+    case "Kids Food": return L("#3F8F5B");
+    case "Desserts": return L("#8E5572");
+  }
+  return L("#4D604F");
+}
+/** The named section a button sits under, inside its group. "" means it has no section of its own. */
+function subOf(m){
+  const n = String(m.name || "").toLowerCase(), dg = m.drink_group || "";
+  if (dg === "Wine") { const w = String(m.wine_type || "").toLowerCase();
+    return w === "red" ? "Red" : w === "white" ? "White" : w === "rose" ? "Rosé" : w === "sparkling" ? "Sparkling" : "Wine"; }
+  if (dg === "Bottles and Draft") return isAF(n) ? "Alcohol free"
+    : /guinness|newcastle|john smith|timothy taylor|white rat|stout|ale\b/.test(n) ? "Ales, stout & IPA"
+    : /neck oil|ipa|pale ale/.test(n) ? "Ales, stout & IPA" : /cider/.test(n) ? "Cider" : "Lager";
+  if (dg === "Spirits and cocktails") return isAF(n) ? "Alcohol free" : /spritz/.test(n) ? "Spritz" : "Cocktails";
+  if (dg === "Soft drinks") return /juice|j2 ?0|j20|fruit shoot|appletiser/.test(n) ? "Juice & kids"
+    : /tonic|fever-?tree|ginger|slim|soda/.test(n) ? "Mixers" : /water/.test(n) ? "Water"
+    : /red bull|monster/.test(n) ? "Energy" : "Fizzy";
+  if (dg === "Hot beverages") return /amaretto|cointreau|tia maria|baileys|irish/.test(n) ? "Liqueur coffee"
+    : /chocolate/.test(n) ? "Hot chocolate" : /tea/.test(n) ? "Tea" : "Coffee";
+  return m.sub_group || "";                       // food: the menu's own sub-group, if it has one
+}
+/* The order sections appear in, where we have an opinion. Anything else follows, alphabetically. */
+const SUB_ORDER = ["Red", "White", "Rosé", "Sparkling", "Lager", "Ales, stout & IPA", "Cider", "Alcohol free",
+  "Cocktails", "Spritz", "Fizzy", "Juice & kids", "Mixers", "Water", "Energy",
+  "Coffee", "Tea", "Hot chocolate", "Liqueur coffee",
+  "Our Steaks", "Sauces", "Burgers", "Hot Sandwiches", "Cold Sandwiches", "On the Side"];
+const subRank = n => { const i = SUB_ORDER.indexOf(n); return i < 0 ? 900 : i; };
 function itemBtn(m, colour, label, wide){
   const choices = (m.variants && m.variants.length) || (m.combo_groups && m.combo_groups.length) || m.cooking;
   const from = m.variants && m.variants.length ? Math.min.apply(null, m.variants.map(v => v.price)) : m.price;
-  return '<button class="ibtn" type="button" data-item="' + m.id + '" style="background:' + esc(colour) + (wide ? ';grid-column:span 2' : '') + '">' +
+  // A colour set on the button itself in Till Admin always wins; otherwise the button is coloured
+  // by what it is, so a red wine looks like a red wine on every screen it appears.
+  const lk = look(m), bg = colour || lk.bg, fg = colour ? "#fff" : lk.fg;
+  return '<button class="ibtn" type="button" data-item="' + m.id + '" style="background:' + esc(bg) + ';color:' + esc(fg) + (wide ? ';grid-column:span 2' : '') + '">' +
     '<span>' + esc(label || m.name) + '</span>' +
     '<span class="p">' + (choices ? '<span class="more">Choose</span> ' : "") + ((m.variants && m.variants.length) ? "from " : "") + money(from) + '</span></button>';
 }
