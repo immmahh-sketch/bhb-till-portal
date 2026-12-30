@@ -316,6 +316,15 @@
         document.body.appendChild(letter);
         letter.style.display = "";
         positionCardOverVideoFrame();
+        // The fit above measures the real wording's natural height — but if
+        // Cormorant Garamond/Pinyon Script are still loading at this exact
+        // moment (video.ended can fire before a slow web font request
+        // finishes), that measurement is taken against bulkier fallback
+        // fonts, over-shrinking the card. Redo it once the real fonts are
+        // confirmed in, so the final size always matches the real wording.
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(positionCardOverVideoFrame);
+        }
         letter.classList.add("video-reveal");
         requestAnimationFrame(function(){ letter.classList.add("show"); });
       }
