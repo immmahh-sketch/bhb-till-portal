@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   var FN = "/functions/v1/waw-api";
-  var WA = { d: null, filter: "open", bq: "", adding: false, addSup: false, addTask: false };
+  var WA = { d: null, filter: "open", bq: "", adding: false, addSup: false, addTask: false, ag: "" };
   var VIEWS = ["wa_overview", "wa_plan", "wa_suppliers", "wa_bookings"];
 
   var el = function (id) { return document.getElementById(id); };
@@ -195,9 +195,57 @@
         fld("What they donate", '<input type="text" data-wa-f="donation" value="' + esc(x.donation || "") + '">') + fld("Worth (£)", '<input type="text" data-wa-f="est_value" inputmode="decimal" value="' + esc(x.est_value == null ? "" : x.est_value) + '">') +
         fld("Contract / confirmation", '<input type="text" data-wa-f="confirmation" placeholder="Where the email or contract is kept" value="' + esc(x.confirmation || "") + '">') +
         fld("Confirmed on", '<input type="date" data-wa-f="confirmed_on" value="' + esc(x.confirmed_on ? String(x.confirmed_on).slice(0, 10) : "") + '">') +
-        '</div><div class="wa-f" style="margin-top:10px"><label>Notes</label><input type="text" data-wa-f="notes" value="' + esc(x.notes || "") + '"></div></div>';
+        '</div><div class="wa-f" style="margin-top:10px"><label>Notes</label><input type="text" data-wa-f="notes" value="' + esc(x.notes || "") + '"></div>' + agreeBlock(x) + '</div>';
     });
     return h;
+  }
+
+  /* the e-signed agreement on each supplier card */
+  function agreeBlock(x) {
+    var list = (WA.d.agreements || []).filter(function (a) { return a.supplier_id === x.id; });
+    var signed = list.filter(function (a) { return a.status === "signed" && !a.is_test; })[0];
+    var h = '<div style="border-top:1px solid var(--mist);margin-top:12px;padding-top:10px"><div class="label" style="margin-bottom:6px">Agreement</div>';
+    var line = function (a) {
+      var what, btns = "";
+      var b = function (act, label, extra) { return ' <button class="btn btn--sm' + (extra || "") + '" data-wa="' + act + '" data-id="' + esc(a.id) + '">' + label + '</button>'; };
+      if (a.status === "signed") { what = "<b>Signed</b> " + esc(ukDT(a.signed_at)); btns = b("ag-file", "Signed PDF"); }
+      else if (a.status === "signing") what = "Being signed now";
+      else {
+        what = (a.expired ? "<b>Link expired</b>" : a.first_viewed_at ? "<b>Opened</b> " + esc(ukDT(a.first_viewed_at)) + ", not signed yet" : "<b>Waiting to be signed</b>") +
+          (a.emailed_at ? ", emailed to " + esc(a.is_test ? "you (test)" : a.sent_to) + " " + esc(ukDT(a.emailed_at)) : ", link not emailed");
+        if (a.link) btns = ' <button class="btn btn--sm" data-wa="copy" data-v="' + esc(a.link) + '">Copy link</button> <a class="btn btn--sm" href="' + esc(a.link) + '" target="_blank" rel="noopener">Open</a>';
+        if (a.sent_to || a.is_test) btns += b("ag-resend", a.emailed_at ? "Email again" : "Email it");
+        btns += b("ag-withdraw", "Withdraw", " btn--danger");
+      }
+      if (a.is_test) btns += b("ag-testdel", "Delete test", " btn--danger");
+      return '<div class="wa-row wa-small" style="margin-bottom:6px">' + (a.is_test ? '<span class="pill pill--late">TEST</span> ' : "") + '<span>' + what + '</span>' + btns + '</div>';
+    };
+    var live = list.filter(function (a) { return a.status !== "withdrawn"; });
+    h += live.length ? live.map(line).join("") : '<p class="muted wa-small" style="margin:0 0 6px">Nothing sent yet.</p>';
+    if (WA.ag !== x.id) return h + '<button class="btn btn--sm" data-wa="ag-new" data-id="' + esc(x.id) + '">' + (signed ? "Send a new agreement" : "Send agreement") + '</button></div>';
+    var saved = {}; try { saved = JSON.parse(localStorage.getItem("waw_signer") || "{}"); } catch (e) {}
+    h += '<div style="background:var(--sage-10);padding:12px;margin-top:4px"><p class="muted wa-small" style="margin:0 0 8px">They check their details and gift on their phone, then sign. It is filled in from this card' + (x.donation && x.est_value != null ? "" : " (they will have to fill in what is missing)") + '.</p><div class="wa-grid">' +
+      fld("Email it to", '<input type="email" id="agEmail" value="' + esc(x.email || "") + '">') +
+      fld("Signing for Black Horse (name)", '<input type="text" id="agName" value="' + esc(saved.name || "") + '">') +
+      fld("Their role", '<input type="text" id="agRole" value="' + esc(saved.role || "") + '" placeholder="e.g. General Manager">') +
+      fld("Prize wedding held by", '<input type="date" id="agDeadline" value="' + esc(saved.deadline || "2028-12-31") + '">') +
+      '</div><div class="wa-f" style="margin-top:8px"><label>Message in the email (optional)</label><input type="text" id="agMsg" maxlength="600"></div>' +
+      '<div class="wa-row" style="margin-top:10px"><button class="btn btn--primary btn--sm" data-wa="ag-send" data-v="email" data-id="' + esc(x.id) + '">Email it to them</button>' +
+      '<button class="btn btn--sm" data-wa="ag-send" data-v="link" data-id="' + esc(x.id) + '">Make a link only</button>' +
+      '<button class="btn btn--sm" data-wa="ag-send" data-v="test" data-id="' + esc(x.id) + '">Send a test to gm@</button>' +
+      '<button class="btn btn--sm" data-wa="ag-new" data-id="">Cancel</button></div></div>';
+    return h + '</div>';
+  }
+  async function agreeSend(supplierId, how) {
+    var s = WA.d.suppliers.filter(function (x) { return x.id === supplierId; })[0];
+    var p = { supplier_id: supplierId, email: val("agEmail").trim(), venue_name: val("agName").trim(), venue_role: val("agRole").trim(), deadline: val("agDeadline"), message: val("agMsg"), test: how === "test", email_it: how !== "link" };
+    try { localStorage.setItem("waw_signer", JSON.stringify({ name: p.venue_name, role: p.venue_role, deadline: p.deadline })); } catch (e) {}
+    if (how === "email" && !confirm("Email the agreement to " + (p.email || "(no address)") + (s && s.name ? " for " + s.name : "") + "?")) return;
+    var signed = (WA.d.agreements || []).some(function (a) { return a.supplier_id === supplierId && a.status === "signed" && !a.is_test; });
+    if (how !== "test" && signed) { if (!confirm("They have already signed one. Send another?")) return; p.replace_signed = true; }
+    var r = await wcall("admin.agree_send", p);
+    WA.ag = "";
+    await reload(how === "link" ? "Link made: use Copy link" : r.emailed ? (how === "test" ? "Test sent to gm@" : "Agreement sent") : "Made, but the email did not send: " + r.mail_error);
   }
 
   /* ---------------------------------------------------------------- Bookings */
@@ -267,6 +315,12 @@
     else if (a === "task-add") run(async function () { await wcall("admin.task_save", { title: val("ntTitle"), category: val("ntCat"), owner: val("ntOwner"), due_date: val("ntDue") }); WA.addTask = false; await reload("Task added"); });
     else if (a === "task-del") { if (confirm("Delete this task?")) run(async function () { await wcall("admin.task_delete", { id: id }); await reload(); }); }
     else if (a === "sup-new") { WA.addSup = !WA.addSup; paint(); }
+    else if (a === "ag-new") { WA.ag = id || ""; paint(); }
+    else if (a === "ag-send") { b.disabled = true; run(async function () { try { await agreeSend(id, v); } finally { b.disabled = false; } }); }
+    else if (a === "ag-resend") run(async function () { var r = await wcall("admin.agree_resend", { id: id }); await reload(r.ok ? "Sent" : "Not sent: " + r.error); });
+    else if (a === "ag-withdraw") { if (confirm("Withdraw this agreement? The link stops working.")) run(async function () { await wcall("admin.agree_withdraw", { id: id }); await reload("Withdrawn"); }); }
+    else if (a === "ag-testdel") { if (confirm("Delete this test agreement?")) run(async function () { await wcall("admin.agree_test_clean", { ids: [id] }); await reload("Test deleted"); }); }
+    else if (a === "ag-file") { var w = window.open("", "_blank"); run(async function () { try { var r = await wcall("admin.agree_file", { id: id }); if (w) w.location = r.url; else location.href = r.url; } catch (e) { if (w) w.close(); throw e; } }); }
     else if (a === "sup-add") run(async function () { await wcall("admin.supplier_save", { category: val("nsCat") || "Other", name: val("nsName") }); WA.addSup = false; await reload("Supplier added"); });
     else if (a === "sup-del") { if (confirm("Delete this supplier?")) run(async function () { await wcall("admin.supplier_delete", { id: id }); await reload(); }); }
     else if (a === "bk-new") { WA.adding = !WA.adding; paint(); }
