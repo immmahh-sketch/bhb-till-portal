@@ -38,6 +38,8 @@ nav.tabs{background:var(--sage-dark)}
 .btn.danger{background:var(--white); color:var(--alert); border-color:var(--alert)}
 .btn.small{min-height:34px; padding:5px 11px; font-size:11px; letter-spacing:.08em} .btn:disabled{opacity:.5; cursor:default}
 .card{background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; margin-bottom:14px}
+.card.warn{background:#FBF4E4; border-left:4px solid #B08D57}
+.modal.wide{max-width:860px; width:min(94vw,860px)}
 .card h3{font-size:22px; color:var(--sage); margin-bottom:10px}
 .card p{margin:0 0 10px}
 .field{margin-bottom:14px} .field label{display:block; font-size:10px; letter-spacing:var(--track-label); text-transform:uppercase; color:var(--sage-70); margin-bottom:4px}
@@ -210,14 +212,23 @@ function viewLayout(){
 
 /* ---------------------------------------------------------- who can serve */
 function viewTeam(){
-  let h = '<div class="pagehead"><h2>Who can serve</h2><span class="hint">Everyone who can take an order at the till.</span><span class="spacer"></span><button class="btn" id="sNew" type="button">Add someone</button></div>';
-  h += '<div class="card"><table class="t"><thead><tr><th>Name</th><th>PIN</th><th>Can take sent items off</th><th>Can refund</th><th>Order</th><th></th><th></th></tr></thead><tbody>';
-  (S.d.staff || []).filter(p => p.active).forEach(p => {
+  const live = (S.d.staff || []).filter(p => p.active);
+  const noPin = live.filter(p => !p.pin);
+  let h = '<div class="pagehead"><h2>Who can serve</h2><span class="hint">Everyone who can sign on at the till, and what they may do.</span><span class="spacer"></span>' +
+    '<button class="btn ghost" id="sPayroll" type="button">Bring the team in from payroll</button> ' +
+    '<button class="btn" id="sNew" type="button">Add someone</button></div>';
+  if (noPin.length) h += '<div class="card warn"><strong>' + noPin.length + (noPin.length === 1 ? ' person has' : ' people have') +
+    ' no PIN yet:</strong> ' + noPin.map(p => esc(p.name)).join(", ") +
+    '. They cannot sign on until they have one. <button class="btn small" id="sFill" type="button">Give them a PIN</button></div>';
+  h += '<div class="card"><table class="t"><thead><tr><th>Name</th><th>PIN</th><th>Supervisor</th>' +
+    '<th>Can take sent items off</th><th>Can refund</th><th>Order</th><th></th><th></th></tr></thead><tbody>';
+  live.forEach(p => {
     h += '<tr data-id="' + p.id + '">' +
       '<td><input type="text" data-f="name" value="' + esc(p.name) + '"></td>' +
       '<td><input type="text" data-f="pin" value="' + esc(p.pin || "") + '" inputmode="numeric" placeholder="none" style="max-width:90px"></td>' +
-      '<td><input type="checkbox" data-f="can_void"' + (p.can_void ? " checked" : "") + '></td>' +
-      '<td><input type="checkbox" data-f="can_refund"' + (p.can_refund ? " checked" : "") + '></td>' +
+      '<td><input type="checkbox" data-f="is_supervisor"' + (p.is_supervisor ? " checked" : "") + '></td>' +
+      '<td><input type="checkbox" data-f="can_void"' + (p.can_void && !p.is_supervisor ? " checked" : "") + (p.is_supervisor ? " disabled" : "") + '></td>' +
+      '<td><input type="checkbox" data-f="can_refund"' + (p.can_refund && !p.is_supervisor ? " checked" : "") + (p.is_supervisor ? " disabled" : "") + '></td>' +
       '<td><input type="number" data-f="sort_order" value="' + p.sort_order + '" style="max-width:80px"></td>' +
       '<td><button class="btn small" type="button" data-save="' + p.id + '">Save</button></td>' +
       '<td><button class="btn small danger" type="button" data-del="' + p.id + '">Take off</button></td></tr>';
@@ -225,7 +236,9 @@ function viewTeam(){
   h += '</tbody></table>';
   const gone = (S.d.staff || []).filter(p => !p.active);
   if (gone.length) h += '<p class="muted" style="margin-top:12px">No longer serving: ' + gone.map(p => esc(p.name)).join(", ") + '</p>';
-  h += '<p class="muted" style="margin-top:12px">A PIN is only asked for if <strong>Ask everyone for a PIN</strong> is ticked under Settings.</p></div>';
+  h += '<p class="muted" style="margin-top:12px"><strong>Supervisor</strong> covers refunds, taking sent items off a tab, the X read and the end of day. ' +
+    'The two ticks beside it let you trust a server with one of those without making them a supervisor. ' +
+    'A PIN names one person, so no two people may share one.</p></div>';
   return h;
 }
 
@@ -317,6 +330,12 @@ function wire(){
   $$("[data-colour]").forEach(b => { b.onclick = () => buttonColour(b.dataset.colour); });
 
   if (el("#sNew")) el("#sNew").onclick = newStaff;
+  if (el("#sPayroll")) el("#sPayroll").onclick = payrollImport;
+  document.querySelectorAll('[data-f="is_supervisor"]').forEach(c => { c.onchange = () => {
+    const tr = c.closest("tr");
+    ["can_void", "can_refund"].forEach(k => { const x = tr.querySelector('[data-f="' + k + '"]'); if (x) { x.disabled = c.checked; if (c.checked) x.checked = false; } });
+  }; });
+  if (el("#sFill")) el("#sFill").onclick = fillPins;
   if (el("#sSave")) el("#sSave").onclick = saveSettings;
   $$("[data-dev]").forEach(b => { b.onclick = async () => {
     try { const d = await call("admin.devices", { id:b.dataset.dev, active:b.dataset.on === "true" }); S.d.devices = d.devices; render(); toast("Saved"); }
@@ -431,14 +450,68 @@ function buttonColour(id){
 function newStaff(){
   modal({ title:"Add someone to the till",
     body:'<div class="field"><label for="pName">Name</label><input id="pName" type="text"></div>' +
-      '<div class="field"><label for="pPin">PIN (4 to 6 numbers, or leave empty)</label><input id="pPin" type="text" inputmode="numeric"></div>' +
+      '<div class="field"><label for="pPin">PIN (4 to 6 numbers)</label><input id="pPin" type="text" inputmode="numeric" value="' + suggestPin() + '"></div>' +
+      '<div class="field inline"><input id="pSup" type="checkbox"><label for="pSup">Supervisor (refunds, voids, X read, end of day)</label></div>' +
       '<div class="field inline"><input id="pVoid" type="checkbox"><label for="pVoid">Can take sent items off a tab</label></div>' +
       '<div class="field inline"><input id="pRef" type="checkbox"><label for="pRef">Can give refunds</label></div>',
     ok:"Add them",
     onOk:async () => {
       const name = $("#pName").value.trim(); if (!name) throw new Error("Give their name.");
-      const d = await call("admin.staff", { name, pin:$("#pPin").value, can_void:$("#pVoid").checked, can_refund:$("#pRef").checked });
+      const d = await call("admin.staff", { name, pin:$("#pPin").value, is_supervisor:$("#pSup").checked,
+        can_void:$("#pVoid").checked, can_refund:$("#pRef").checked });
       S.d.staff = d.staff; render(); toast("Added");
+    } });
+}
+/** A four-digit PIN nobody on the list is already using. */
+function suggestPin(){
+  const taken = new Set((S.d.staff || []).map(p => String(p.pin || "")).filter(Boolean));
+  const silly = new Set(["0000","1111","2222","3333","4444","5555","6666","7777","8888","9999","1234","4321","0123"]);
+  for (let i = 0; i < 400; i++) {
+    const p = String(Math.floor(Math.random() * 9000) + 1000);
+    if (!taken.has(p) && !silly.has(p)) return p;
+  }
+  return "";
+}
+/** Give a PIN to everyone on the till who has not got one. */
+async function fillPins(){
+  const noPin = (S.d.staff || []).filter(p => p.active && !p.pin);
+  if (!noPin.length) return;
+  if (!confirm("Give a PIN to " + noPin.length + (noPin.length === 1 ? " person" : " people") + "? You will see each one on this page, to pass on.")) return;
+  for (const p of noPin) {
+    try { const d = await call("admin.staff", { id:p.id, pin:suggestPin() }); S.d.staff = d.staff; }
+    catch(e){ toast(e.message, true); break; }
+  }
+  render(); toast("Done");
+}
+/** The team as payroll has them, to tick through. Nothing is saved until the GM presses the button. */
+async function payrollImport(){
+  let d;
+  try { d = await call("admin.payroll_names"); }
+  catch(e){ return toast(e.message, true); }
+  const people = d.people || [];
+  if (!people.length) return toast("Payroll has no names for the latest week.", true);
+  const rows = people.map((p, i) =>
+    '<tr><td><input type="checkbox" data-i="' + i + '" class="pick"' + (p.serves ? " checked" : "") + '></td>' +
+    '<td>' + esc(p.name) + (p.already ? ' <span class="muted">(already on)</span>' : "") + '</td>' +
+    '<td class="muted">' + esc(p.group || "") + '</td>' +
+    '<td><input type="checkbox" data-s="' + i + '" class="sup"' + (p.supervisor ? " checked" : "") + '></td></tr>').join("");
+  modal({ title:"The team, from payroll",
+    wide:true,
+    body:'<p class="muted">From the week beginning ' + esc(d.week_start || "—") + '. Kitchen and housekeeping start unticked. ' +
+      'Everyone brought in gets a PIN of their own, which you will see on the list afterwards.</p>' +
+      '<div style="max-height:46vh; overflow:auto"><table class="t"><thead><tr><th>On the till</th><th>Name</th><th>Payroll says</th><th>Supervisor</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>',
+    ok:"Bring them in",
+    onOk:async () => {
+      const want = [];
+      document.querySelectorAll(".pick").forEach(c => { if (c.checked) {
+        const i = +c.dataset.i, sup = document.querySelector('.sup[data-s="' + i + '"]');
+        want.push({ key:people[i].key, name:people[i].name, supervisor: !!(sup && sup.checked) });
+      } });
+      if (!want.length) throw new Error("Tick at least one person.");
+      const r = await call("admin.staff_import", { people:want });
+      S.d.staff = r.staff; render();
+      toast(r.added + " added, " + r.updated + " updated");
     } });
 }
 async function saveSettings(){
@@ -459,7 +532,7 @@ async function saveSettings(){
 function modal(cfg){
   closeModal();
   const v = document.createElement("div"); v.className = "veil"; v.id = "veil";
-  v.innerHTML = '<div class="modal"><h3>' + esc(cfg.title) + '</h3><div class="mb">' + cfg.body + '</div>' +
+  v.innerHTML = '<div class="modal' + (cfg.wide ? " wide" : "") + '"><h3>' + esc(cfg.title) + '</h3><div class="mb">' + cfg.body + '</div>' +
     '<div class="mf"><button class="btn ghost" id="mCancel" type="button">Cancel</button><button class="btn" id="mOk" type="button">' + esc(cfg.ok || "Save") + '</button></div></div>';
   document.body.appendChild(v);
   $("#mCancel").onclick = closeModal;

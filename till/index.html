@@ -60,6 +60,14 @@ main{flex:1 1 auto; min-height:0; display:flex}
 .gatecard h1{font-size:25px; color:var(--sage); line-height:1.15}
 .gatecard .sub{font-size:11px; letter-spacing:var(--track); text-transform:uppercase; color:var(--sage-70); margin:6px 0 20px}
 .whogrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px}
+.pindots{display:flex; gap:12px; justify-content:center; margin:18px 0 6px; min-height:18px}
+.pindots .dot{width:14px; height:14px; border-radius:50%; border:2px solid var(--sage-40,#A8B5A6); background:transparent}
+.pindots .dot.on{background:var(--sage); border-color:var(--sage)}
+.pinmsg{color:#9B2C2C; font-size:13px; margin:4px 0 0; text-align:center}
+.pinpad{display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:14px}
+.pinkey{min-height:64px; font-size:24px; font-weight:600; border:1px solid var(--mist); border-radius:12px; background:#fff; color:var(--sage)}
+.pinkey.small{font-size:14px; font-weight:700; letter-spacing:.04em}
+.pinkey:active{background:var(--sage); color:#fff}
 .whobtn{border:1px solid var(--mist); background:#fff; border-radius:var(--r); padding:18px 10px; font-size:17px; font-weight:600; min-height:72px}
 .whobtn:hover{background:var(--sage-10); border-color:var(--sage)}
 .pinpad{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; max-width:260px; margin:0 auto}
@@ -230,7 +238,7 @@ const LS_DEV = "bhb_till_device_v1";
 
 const S = {
   boot:null, view:"floor", me:null, staff:[], menu:[], groups:[], buttons:[], areas:[], tabs:[], settings:null, cooking:[],
-  bookings:[], bookingsErr:"",
+  bookings:[], bookingsErr:"", requirePin:false, pinEntry:"",
   area:"", tab:null, group:"", find:"", sel:{}, pinFor:null, pin:"", sales:null, lastReceipt:null, busy:false
 };
 const $ = (s, r) => (r || document).querySelector(s);
@@ -323,10 +331,12 @@ async function showStaffPick(){
   $("#gatebox").innerHTML = '<div class="empty">Loading...</div>';
   let list = S.staff;
   if (!list.length) {
-    try { const d = await call("hello"); list = d.staff || []; S.device = d.device; }
+    try { const d = await call("hello"); list = d.staff || []; S.device = d.device; S.requirePin = !!d.require_pin; }
     catch(e){ /* fall through to the message below */ }
   }
   S.staff = list;
+  // With PINs on, the till asks for a PIN and works out who you are from it. No list of names.
+  if (S.requirePin) return showPinPad();
   if (!list.length) {
     $("#gatebox").innerHTML = '<h1>Nobody can serve yet</h1><div class="sub">Black Horse Beamish</div>' +
       '<p class="muted">Add the team in the Staff Portal, under Till Admin &rsaquo; Who can serve. Then press Try again.</p>' +
@@ -341,6 +351,57 @@ async function showStaffPick(){
     '<button class="btn ghost wide" id="forget" type="button" style="margin-top:14px">Set this till up again</button>';
   $$("#gatebox .whobtn").forEach(btn => { btn.onclick = () => pickStaff(btn.dataset.id, btn.textContent); });
   $("#forget").onclick = () => { if (confirm("Set this till up again? You will need the till code.")) { localStorage.removeItem(LS_DEV); showRegister(""); } };
+}
+
+/** Sign on with a PIN. The PIN belongs to one person, so typing it says who you are. */
+function showPinPad(msg){
+  $("#gate").hidden = false; $("#app").hidden = true;
+  S.pinEntry = "";
+  const keys = ["1","2","3","4","5","6","7","8","9","clear","0","back"];
+  $("#gatebox").innerHTML = '<h1>Sign on</h1><div class="sub">Type your PIN</div>' +
+    '<div class="pindots" id="pinDots" aria-live="polite"></div>' +
+    '<p class="pinmsg" id="pinMsg">' + esc(msg || "") + '</p>' +
+    '<div class="pinpad">' + keys.map(k =>
+      '<button class="pinkey' + (k === "clear" || k === "back" ? " small" : "") + '" type="button" data-k="' + k + '">' +
+      (k === "clear" ? "Clear" : k === "back" ? "&larr;" : k) + '</button>').join("") + '</div>' +
+    '<button class="btn ghost wide" id="forget" type="button" style="margin-top:14px">Set this till up again</button>';
+  drawDots();
+  $$("#gatebox .pinkey").forEach(b => { b.onclick = () => pinKey(b.dataset.k); });
+  $("#forget").onclick = () => { if (confirm("Set this till up again? You will need the till code.")) { localStorage.removeItem(LS_DEV); showRegister(""); } };
+}
+function drawDots(){
+  const el = $("#pinDots"); if (!el) return;
+  el.innerHTML = Array.from({ length:Math.max(4, S.pinEntry.length) },
+    (_, i) => '<span class="dot' + (i < S.pinEntry.length ? " on" : "") + '"></span>').join("");
+}
+function setMsg(t){
+  let el = $("#pinMsg");
+  if (!el) { el = document.createElement("p"); el.id = "pinMsg"; el.className = "pinmsg"; const d = $("#pinDots"); if (d) d.after(el); }
+  el.textContent = t || "";
+}
+function pinKey(k){
+  if (k === "clear") S.pinEntry = "";
+  else if (k === "back") S.pinEntry = S.pinEntry.slice(0, -1);
+  else if (S.pinEntry.length < 6) S.pinEntry += k;
+  drawDots();
+  if (S.pinEntry.length < 4) setMsg("");
+  else tryPin();
+}
+let pinBusy = false;
+async function tryPin(){
+  if (pinBusy) return;
+  const pin = S.pinEntry;
+  pinBusy = true;
+  try {
+    const d = await call("sign_in", { pin });
+    S.pinEntry = "";
+    await signIn(d.me.staff_id, pin);
+  } catch(e){
+    // Four digits that are not a PIN may still be the start of a longer one, so the message says so
+    // rather than wiping what they have typed. At six there is nowhere left to go.
+    if (pin.length >= 6) { S.pinEntry = ""; showPinPad("That PIN is not recognised. Try again."); }
+    else { setMsg("Not recognised yet. Keep typing if your PIN is longer, or press Clear."); }
+  } finally { pinBusy = false; }
 }
 
 function pickStaff(id, name){
@@ -377,7 +438,8 @@ async function signIn(id, pin){
   } catch(e){
     toast(e.message, true);
     S.pin = "";
-    if (/PIN/i.test(e.message)) askPin(id, (S.staff.find(p => p.id === id) || {}).name || "");
+    if (S.requirePin) showPinPad(e.message);
+    else if (/PIN/i.test(e.message)) askPin(id, (S.staff.find(p => p.id === id) || {}).name || "");
     else showStaffPick();
   }
 }
@@ -556,9 +618,12 @@ function padFor(t){
 
 /* ---------------------------------------------- sales and the reads */
 function viewSales(){
+  // an X read and the end of day are a supervisor's job, so a server does not see the buttons at all
+  const sup = !!(S.me && S.me.can_read);
   let h = '<div class="pad"><div class="secthead"><h2>Sales</h2><span class="sp"></span>' +
-    '<button class="btn ghost" id="readX" type="button">X read</button> ' +
-    '<button class="btn ghost" id="readZ" type="button">Z read</button></div>';
+    (sup ? '<button class="btn ghost" id="readX" type="button">X read</button> ' +
+           '<button class="btn ghost" id="readZ" type="button">Z read</button>'
+         : '<span class="muted" style="font-size:12px">A supervisor runs the X read and the end of day.</span>') + '</div>';
   if (!S.sales) { h += '<div class="loading empty">Loading...</div></div>'; setTimeout(loadSales, 10); return h; }
   const rows = S.sales.sales || [];
   if (!rows.length) h += '<div class="card"><div class="empty">Nothing has been put through this till yet</div></div>';
