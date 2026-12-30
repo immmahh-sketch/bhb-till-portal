@@ -48,7 +48,13 @@ table.t{border-collapse:collapse; width:100%} table.t th{font-size:11px; letter-
 .toast{position:fixed; left:50%; bottom:22px; transform:translateX(-50%) translateY(30px); background:var(--ink); color:#fff; padding:11px 18px; border-radius:999px; opacity:0; pointer-events:none; transition:.2s; z-index:900; font-size:14px} .toast.on{opacity:1; transform:translateX(-50%)} .toast.bad{background:var(--red)}
 .rowbtns{display:flex; gap:6px; flex-wrap:wrap}
 .dlgbg{position:fixed; inset:0; background:rgba(38,38,38,.6); z-index:10000; display:flex; align-items:center; justify-content:center; padding:16px}
-.dlgcard{background:#fff; border-radius:12px; max-width:440px; width:100%; padding:20px 22px 18px; box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.dlgcard{background:#fff; border-radius:12px; max-width:440px; width:100%; max-height:100%; overflow:auto; padding:20px 22px 18px; box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.dlgcard.wide{max-width:560px}
+.choice{display:flex; gap:18px; flex-wrap:wrap; margin:12px 0 8px; font-size:14px} .choice label{display:flex; align-items:center; gap:7px; cursor:pointer; min-height:32px}
+.pickbar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px}
+.pgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; max-height:38vh; overflow:auto; margin-bottom:8px}
+.pg{display:flex; flex-direction:column; align-items:center; gap:4px; border:2px solid var(--mist); border-radius:8px; padding:5px; cursor:pointer; font-size:12px; background:#fff}
+.pg.on{border-color:var(--sage); background:var(--sage-10)} .pg canvas{width:100%; height:auto; background:#fff; box-shadow:0 0 0 1px var(--mist)} .pg span{display:flex; align-items:center; gap:5px}
 </style>
 </head>
 <body>
@@ -131,21 +137,84 @@ function readFileAsB64(file) {
 }
 
 /* ------------------------------------------------------------- small dialogs */
-function copiesDialog(menu) {
+/* the uploaded PDF, fetched once per version of a menu (used by Download and by the page pictures) */
+var PDF_CACHE = {};
+function menuPdf(m) {
+  var key = m.id + "|" + m.updated_at;
+  if (!PDF_CACHE[key]) PDF_CACHE[key] = api("menu.view", { id: m.id }).then(function (d) {
+    if (!d.pdf_b64) throw new Error("The original file for this menu was not kept. Upload it again in Settings.");
+    return d.pdf_b64;
+  }).catch(function (e) { delete PDF_CACHE[key]; throw e; });
+  return PDF_CACHE[key];
+}
+function pdfBytes(b64) { return Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); }); }
+async function downloadMenu(m, btn) {
+  btn.disabled = true;
+  try {
+    var url = URL.createObjectURL(new Blob([pdfBytes(await menuPdf(m))], { type: "application/pdf" }));
+    var a = document.createElement("a"); a.href = url; a.download = (m.title.replace(/[\\\/:*?"<>|]+/g, " ").trim() || "menu") + ".pdf";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    toast("Downloading " + m.title + ".");
+  } catch (err) { toast(err.message, true); }
+  btn.disabled = false;
+}
+async function drawThumbs(m, canvases, stillOpen) {
+  var b64 = await menuPdf(m); await ensurePdfWorker();
+  var pdf = await pdfjsLib.getDocument({ data: pdfBytes(b64) }).promise;
+  for (var n = 1; n <= Math.min(pdf.numPages, canvases.length) && stillOpen(); n++) {
+    var page = await pdf.getPage(n), vp = page.getViewport({ scale: 220 / page.getViewport({ scale: 1 }).width });
+    var cv = canvases[n - 1]; cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+  }
+}
+/* resolves to null (cancelled) or { copies, pages } where pages is null for every page, or the chosen page numbers */
+function printDialog(menu) {
   return new Promise(function (resolve) {
+    var total = Number(menu.page_count) || 1, chosen = {}, thumbsAsked = false, open = true;
     var bg = document.createElement("div"); bg.className = "dlgbg"; bg.setAttribute("role", "dialog"); bg.setAttribute("aria-modal", "true");
-    bg.innerHTML = '<div class="dlgcard"><h2 style="margin:0 0 4px;font-size:22px">Print ' + esc(menu.title) + '?</h2>' +
-      '<p style="margin:0 0 14px;color:#4a4a4a;font-size:13.5px">It will go to the office printer straight away (' + esc(menu.page_count) + ' page' + (menu.page_count === 1 ? "" : "s") + ', ' + esc(menu.paper_size) + ' ' + esc(menu.orientation) + (menu.duplex ? ", two-sided" : "") + (menu.color ? ", colour" : ", black &amp; white") + ').</p>' +
+    var tiles = ""; for (var n = 1; n <= total; n++) tiles += '<label class="pg"><canvas width="100" height="141"></canvas><span><input type="checkbox" value="' + n + '"> Page ' + n + '</span></label>';
+    bg.innerHTML = '<div class="dlgcard wide"><h2 style="margin:0 0 4px;font-size:22px">Print ' + esc(menu.title) + '?</h2>' +
+      '<p style="margin:0;color:#4a4a4a;font-size:13.5px">It will go to the office printer straight away (' + esc(menu.paper_size) + ' ' + esc(menu.orientation) + (menu.duplex ? ", two-sided" : "") + (menu.color ? ", colour" : ", black &amp; white") + ').</p>' +
+      (total > 1 ? '<div class="choice"><label><input type="radio" name="cp_which" value="all" checked> All ' + total + ' pages</label><label><input type="radio" name="cp_which" value="some"> Choose pages</label></div>' +
+        '<div id="cp_pick" hidden><div class="pickbar"><button type="button" class="btn small ghost" id="cp_all">Select all</button><button type="button" class="btn small ghost" id="cp_none">Clear</button><span class="small muted" id="cp_count"></span></div>' +
+        '<div class="pgrid">' + tiles + '</div><div class="small muted" id="cp_note" style="margin-bottom:8px"></div></div>' : '<div style="height:12px"></div>') +
       '<div class="f"><label for="cp_n">How many copies?</label><input id="cp_n" type="number" min="1" max="20" step="1" value="1"></div>' +
       '<div style="display:flex;gap:10px;margin-top:14px"><button type="button" id="cp_go" class="btn" style="flex:1">Print</button><button type="button" id="cp_no" class="btn ghost" style="flex:1">Cancel</button></div></div>';
     document.body.appendChild(bg);
-    function done(v) { document.removeEventListener("keydown", onKey, true); if (bg.parentNode) bg.parentNode.removeChild(bg); resolve(v); }
+    function el(s) { return bg.querySelector(s); }
+    function some() { var r = el('input[value="some"]'); return !!r && r.checked; }
+    function picked() { return Object.keys(chosen).map(Number).sort(function (a, b) { return a - b; }); }
+    function refresh() {
+      var list = picked();
+      if (el("#cp_pick")) {
+        el("#cp_pick").hidden = !some();
+        bg.querySelectorAll(".pg").forEach(function (t) { var c = t.querySelector("input"); c.checked = !!chosen[c.value]; t.classList.toggle("on", c.checked); });
+        el("#cp_count").textContent = list.length + " of " + total + " pages chosen";
+        var pairs = []; for (var i = 0; i < list.length; i += 2) pairs.push(list.slice(i, i + 2).join(" + "));
+        el("#cp_note").textContent = menu.duplex && list.length > 1 ? "Two-sided: each sheet has, front and back: pages " + pairs.join(", then ") + "." : "";
+      }
+      el("#cp_go").disabled = some() && !list.length;
+    }
+    function done(v) { open = false; document.removeEventListener("keydown", onKey, true); if (bg.parentNode) bg.parentNode.removeChild(bg); resolve(v); }
     function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); done(null); } }
     document.addEventListener("keydown", onKey, true);
-    bg.querySelector("#cp_go").addEventListener("click", function () { var n = Math.min(20, Math.max(1, Math.round(Number(bg.querySelector("#cp_n").value) || 1))); done(n); });
-    bg.querySelector("#cp_no").addEventListener("click", function () { done(null); });
+    bg.addEventListener("change", function (e) {
+      if (e.target.type === "checkbox") { if (e.target.checked) chosen[e.target.value] = true; else delete chosen[e.target.value]; }
+      if (e.target.name === "cp_which" && some() && !thumbsAsked) {
+        thumbsAsked = true;
+        drawThumbs(menu, Array.prototype.slice.call(bg.querySelectorAll(".pg canvas")), function () { return open; }).catch(function (err) { if (open) toast("Page pictures could not be shown: " + err.message, true); });
+      }
+      refresh();
+    });
+    if (total > 1) {
+      el("#cp_all").addEventListener("click", function () { for (var n = 1; n <= total; n++) chosen[n] = true; refresh(); });
+      el("#cp_none").addEventListener("click", function () { chosen = {}; refresh(); });
+    }
+    el("#cp_go").addEventListener("click", function () { done({ copies: Math.min(20, Math.max(1, Math.round(Number(el("#cp_n").value) || 1))), pages: some() ? picked() : null }); });
+    el("#cp_no").addEventListener("click", function () { done(null); });
     bg.addEventListener("mousedown", function (e) { if (e.target === bg) done(null); });
-    setTimeout(function () { bg.querySelector("#cp_n").focus(); bg.querySelector("#cp_n").select(); }, 30);
+    setTimeout(function () { el("#cp_n").focus(); el("#cp_n").select(); }, 30);
   });
 }
 function confirmDialog(title, text, button) {
@@ -182,20 +251,21 @@ function summaryLine(m) {
 function showPrint(v) {
   var live = S.menus.filter(function (m) { return m.active; });
   v.innerHTML = '<div class="pagehead"><h2>Print a menu</h2><span id="agent">' + agentNote(S.agent) + '</span></div>' +
-    '<p class="lead">Pick the menu you need and how many copies. Paper size, orientation, sides and colour are already set up for each one in Settings.</p>' +
+    '<p class="lead">Pick the menu you need, then print all of it or just some pages, or download it. Paper size, orientation, sides and colour are already set up for each one in Settings.</p>' +
     (S.agent && !S.agent.online ? '<div class="notice warn" style="margin-bottom:14px">The print agent on the office PC has not been seen for a while. Print jobs wait in the queue and print when it is back.</div>' : '') +
     '<div class="card">' + (live.length ? live.map(function (m) {
-      return '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--mist)"><div style="flex:1;min-width:220px"><b style="font-size:17px">' + esc(m.title) + '</b><div class="small muted">' + summaryLine(m) + '</div></div><button class="btn" data-pact="print" data-id="' + m.id + '">Print</button></div>';
+      return '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--mist)"><div style="flex:1;min-width:220px"><b style="font-size:17px">' + esc(m.title) + '</b><div class="small muted">' + summaryLine(m) + '</div></div><div class="rowbtns">' + (m.has_pdf ? '<button class="btn ghost" data-pact="download" data-id="' + m.id + '">Download</button>' : '') + '<button class="btn" data-pact="print" data-id="' + m.id + '">Print</button></div></div>';
     }).join("") : '<p class="muted">No menus are set up yet. Add one in Settings.</p>') + '</div>' +
     '<div id="printmsg"></div>';
 }
 document.addEventListener("click", async function (e) {
   var b = e.target.closest("[data-pact]"); if (!b || b.disabled) return;
   var m = S.menus.filter(function (x) { return x.id === b.dataset.id; })[0]; if (!m) return;
-  var n = await copiesDialog(m); if (!n) return;
+  if (b.dataset.pact === "download") return downloadMenu(m, b);
+  var pick = await printDialog(m); if (!pick) return;
   var msg = $("#printmsg"); b.disabled = true;
   try {
-    var r = await api("job.create", { menu_id: m.id, copies: n });
+    var r = await api("job.create", { menu_id: m.id, copies: pick.copies, pages: pick.pages || undefined });
     msg.innerHTML = '<div class="notice ok">Sent to the office printer' + (r.agent_online ? '' : ', but the print agent has not been seen for a while') + '. Check <b>Sent to print</b> for its progress.</div>';
     toast("Sent to print.");
   } catch (err) { msg.innerHTML = '<div class="notice bad">' + esc(err.message) + '</div>'; toast(err.message, true); }
@@ -248,7 +318,7 @@ function menuRows() {
   return list.map(function (m, i) {
     return '<tr><td><b>' + esc(m.title) + '</b><div class="small muted">' + summaryLine(m) + '</div></td>' +
       '<td><label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;text-transform:none;letter-spacing:0"><input type="checkbox" data-sact="active" data-id="' + m.id + '"' + (m.active ? " checked" : "") + '> Active</label></td>' +
-      '<td class="rowbtns"><button class="btn small ghost" data-sact="up" data-id="' + m.id + '"' + (i === 0 ? " disabled" : "") + '>&uarr;</button><button class="btn small ghost" data-sact="down" data-id="' + m.id + '"' + (i === list.length - 1 ? " disabled" : "") + '>&darr;</button><button class="btn small ghost" data-sact="edit" data-id="' + m.id + '">Edit</button><button class="btn small danger" data-sact="delete" data-id="' + m.id + '">Delete</button></td></tr>';
+      '<td class="rowbtns">' + (m.has_pdf ? '<button class="btn small ghost" data-sact="download" data-id="' + m.id + '">Download</button>' : '') + '<button class="btn small ghost" data-sact="up" data-id="' + m.id + '"' + (i === 0 ? " disabled" : "") + '>&uarr;</button><button class="btn small ghost" data-sact="down" data-id="' + m.id + '"' + (i === list.length - 1 ? " disabled" : "") + '>&darr;</button><button class="btn small ghost" data-sact="edit" data-id="' + m.id + '">Edit</button><button class="btn small danger" data-sact="delete" data-id="' + m.id + '">Delete</button></td></tr>';
   }).join("");
 }
 function showSettings(v) {
@@ -259,7 +329,8 @@ function showSettings(v) {
     '<div class="card"><h3>Printer</h3><p class="small muted" style="margin:0">Printing is done by a small program on an office PC that is always on and can see the "Office Printer" - a separate copy of the same idea used for Prosecco Labels, place cards and gift vouchers, so it never interferes with them. Phones and tablets send the menu to it over the internet, so no laptop needs to be on the network. <span>' + agentNote(S.agent) + '</span></p></div>';
 }
 document.addEventListener("click", function (e) {
-  var b = e.target.closest("[data-sact]"); if (!b) return;
+  var b = e.target.closest("[data-sact]"); if (!b || b.disabled) return;
+  if (b.dataset.sact === "download") { var dm = S.menus.filter(function (x) { return x.id === b.dataset.id; })[0]; if (dm) downloadMenu(dm, b); }
   if (b.dataset.sact === "edit") { EDIT_ID = b.dataset.id; $("#menuform").innerHTML = formHtml(); $("#menuform").scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
 document.addEventListener("click", function (e) { if (e.target.closest("[data-fact='cancel']")) { EDIT_ID = null; $("#menuform").innerHTML = formHtml(); } });
