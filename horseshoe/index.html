@@ -219,7 +219,7 @@ function drawDiary(){
   const t = d.totals;
   $("#views").innerHTML =
     `<div class="pagehead"><h2>Diary</h2><span class="hint">${esc(dayName(d.date))}</span><span class="spacer"></span>
-       ${edit ? '<button class="btn ghost" id="dayBtn" type="button">Close the day</button> <button class="btn" id="newBtn" type="button">Take a booking</button>' : ""}</div>
+       ${edit ? '<button class="btn ghost" id="dayBtn" type="button">Change this day</button> <button class="btn" id="newBtn" type="button">Take a booking</button>' : ""}</div>
      <div class="daybar">
        <button class="btn ghost small" id="prev" type="button">&larr;</button>
        <input type="date" id="dpick" value="${esc(d.date)}">
@@ -342,7 +342,10 @@ async function openBooking(id){
         ${x.high_chairs ? `<div class="small">${x.high_chairs} high chair${x.high_chairs === 1 ? "" : "s"}</div>` : ""}
         ${Number(x.deposit_paid) > 0 ? `<div class="small good"><b>Deposit paid:</b> ${money(x.deposit_paid)}</div>`
           : Number(x.deposit_due) > 0 ? `<div class="small"><b>Deposit due:</b> ${money(x.deposit_due)}</div>`
-          : x.deposit_waived ? `<div class="small muted">Deposit not asked for</div>` : ""}
+          : x.deposit_waived ? `<div class="small muted"><b>Let off the deposit</b>${x.deposit_override_by ? " by " + esc(x.deposit_override_by) : ""}${x.deposit_override_reason ? " — " + esc(x.deposit_override_reason) : ""}</div>` : ""}
+        ${canEdit() && Number(x.deposit_paid) === 0 && !["cancelled","no_show","finished"].includes(x.status) ? `<div style="margin-top:7px">
+          ${Number(x.deposit_due) > 0 ? `<button class="btn ghost small" type="button" id="depSend">Email them the deposit link</button> <button class="btn ghost small" type="button" id="depOff">Let them off</button>`
+            : x.deposit_waived ? `<button class="btn ghost small" type="button" id="depOn">Ask for the deposit after all</button>` : ""}</div>` : ""}
         ${g ? `<div class="small muted" style="margin-top:6px">${esc(g.name)}: ${g.visits} visit${g.visits === 1 ? "" : "s"}${g.no_shows ? ", " + g.no_shows + " no-show" + (g.no_shows === 1 ? "" : "s") : ""}${(g.tags || []).length ? " · " + (g.tags || []).join(", ") : ""}${g.notes ? "<br>" + esc(g.notes) : ""}</div>` : ""}
       </div></div>
      ${canEdit() && !["cancelled","no_show"].includes(x.status) ? `<div class="steps" id="steps">${STEPS.map((s, i) =>
@@ -365,6 +368,19 @@ async function openBooking(id){
   if ($("#steps")) $$("#steps [data-step]").forEach(btn => { btn.onclick = async () => {
     try { await call("book.status", { id:x.id, status:btn.dataset.step }); closeModal(); await reloadDiary(STEPS.find(s => s[0] === btn.dataset.step)[1] + " for " + x.name + "."); }
     catch(e){ toast(e.message, true); } }; });
+  if ($("#depSend")) $("#depSend").onclick = async () => {
+    try { const r = await call("deposit.request", { booking_id:x.id }); closeModal();
+      toast(r.emailed ? "Deposit link emailed (" + money(r.amount) + ")." : "Link made, but the email did not send."); }
+    catch(e){ toast(e.message, true); } };
+  if ($("#depOff")) $("#depOff").onclick = async () => {
+    const by = prompt("Who allowed them to be let off the deposit?", S.me.name); if (by === null) return;
+    const why = prompt("Why?"); if (why === null) return;
+    if (!why.trim()) return toast("Say why, so it is on the booking.", true);
+    try { await call("deposit.waive", { booking_id:x.id, on:true, by, reason:why }); closeModal(); await reloadDiary("Let off the deposit."); }
+    catch(e){ toast(e.message, true); } };
+  if ($("#depOn")) $("#depOn").onclick = async () => {
+    try { const r = await call("deposit.waive", { booking_id:x.id, on:false }); closeModal(); await reloadDiary("Deposit of " + money(r.deposit_due) + " is due again."); }
+    catch(e){ toast(e.message, true); } };
   if ($("#poSend")) $("#poSend").onclick = async () => {
     try { const r = await call("preorder.send", { booking_id:x.id }); toast(r.emailed ? "Pre-order link emailed." : "Link made, but the email did not send."); closeModal(); }
     catch(e){ toast(e.message, true); } };
@@ -407,7 +423,10 @@ function bookingForm(x, seed){
      </div>
      <div class="field"><label for="bNotes">What they asked for</label><textarea id="bNotes">${esc(x ? x.notes || "" : "")}</textarea></div>
      <div class="field"><label for="bStaff">Our own note (never shown to the guest)</label><textarea id="bStaff">${esc(x ? x.staff_notes || "" : "")}</textarea></div>
-     ${x ? "" : `<div class="field inline"><input id="bDep" type="checkbox"><label for="bDep">Ask for a deposit (off for a booking taken on the phone)</label></div>
+     ${x ? "" : `<div class="field inline"><input id="bDep" type="checkbox" checked><label for="bDep">Ask for a deposit if one is due</label></div>
+       <div id="bDepOff" hidden><div class="flags"><b>Letting them off the deposit.</b> Say who allowed it and why — it goes on the booking.</div>
+         <div class="row2"><div class="field"><label for="bDepWho">Who allowed it</label><input id="bDepWho" type="text" value="${esc(S.me.name)}"></div>
+           <div class="field"><label for="bDepWhy">Why</label><input id="bDepWhy" type="text" placeholder="Regular, booked by the office, goodwill"></div></div></div>
        <div class="field inline"><input id="bMail" type="checkbox" checked><label for="bMail">Email them a confirmation</label></div>
        <div class="field inline"><input id="bPre" type="checkbox" checked><label for="bPre">Send a pre-order if the party is big enough</label></div>`}`;
   openModal(`<h3>${x ? "Change the booking" : "Take a booking"}</h3>`, body,
@@ -415,6 +434,7 @@ function bookingForm(x, seed){
   $("#fCancel").onclick = closeModal;
   const picked = new Set(x ? (x.codes || []) : []);
   $$(".codebtn").forEach(b => { b.onclick = () => { const k = b.dataset.code; if (picked.has(k)) { picked.delete(k); b.classList.remove("on"); } else { picked.add(k); b.classList.add("on"); } }; });
+  if ($("#bDep")) $("#bDep").onchange = () => { $("#bDepOff").hidden = $("#bDep").checked; };
   $("#fSave").onclick = async () => {
     const payload = { date:$("#bDate").value, time:$("#bTime").value, covers:$("#bCovers").value, name:$("#bName").value,
       phone:$("#bPhone").value, email:$("#bEmail").value, area_pref:$("#bArea").value, occasion:$("#bOcc").value,
@@ -426,10 +446,14 @@ function bookingForm(x, seed){
       $("#fSave").disabled = true;
       try {
         if (x) { await call("book.save", { id:x.id, ...payload }); if (tbl || payload.time !== x.time) await call("book.move", { id:x.id, time:payload.time, tables:payload.tables || x.tables, force:true }); }
-        else { payload.deposit_waived = !$("#bDep").checked; payload.email_confirm = $("#bMail").checked; payload.send_preorder = $("#bPre").checked; payload.force = force;
-               const r = await call("book.create", payload);
-               if (r.no_table) toast("Taken, but no table was free — place it by hand.", true);
-               if (r.preorder_url) toast("Taken. A pre-order link has been made.");
+        else {
+          payload.deposit_waived = !$("#bDep").checked;
+          if (payload.deposit_waived) { payload.deposit_override_by = $("#bDepWho").value; payload.deposit_override_reason = $("#bDepWhy").value; }
+          payload.email_confirm = $("#bMail").checked; payload.send_preorder = $("#bPre").checked; payload.force = force;
+          const r = await call("book.create", payload);
+          if (r.no_table) toast("Taken, but no table was free — place it by hand.", true);
+          else if (r.deposit_due > 0) toast("Taken. A deposit of " + money(r.deposit_due) + " is due — send them the link from the booking.");
+          else if (r.preorder_url) toast("Taken. A pre-order link has been made.");
         }
         closeModal(); await reloadDiary(x ? "Saved." : "Booking taken.");
       } catch(e){
@@ -447,7 +471,8 @@ function dayForm(){
   const d = S.dg;
   const whole = (d.day_overrides || []).find(o => !o.service_key) || {};
   openModal(`<h3>${esc(dayName(d.date))}</h3>`,
-    `<div class="field inline"><input id="dClosed" type="checkbox"${whole.closed ? " checked" : ""}><label for="dClosed">Closed all day — take no bookings at all</label></div>
+    `<p class="small muted" style="margin:0 0 12px">Close this day, start later or finish earlier, or let more or fewer people arrive in each slot — just for this date. Everything here is for this one day; the usual week lives in Settings.</p>
+     <div class="field inline"><input id="dClosed" type="checkbox"${whole.closed ? " checked" : ""}><label for="dClosed">Closed all day — take no bookings at all</label></div>
      <div class="row2">
        <div class="field"><label for="dFrom">First booking (leave empty for the usual)</label><input id="dFrom" type="time" step="300" value="${esc(whole.first_time || "")}"></div>
        <div class="field"><label for="dTo">Last booking</label><input id="dTo" type="time" step="300" value="${esc(whole.last_time || "")}"></div>
