@@ -4,7 +4,7 @@
 <script src="/shared/auth.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Horseshoe</title>
+<title>Al-Dente</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -111,7 +111,7 @@ table.t td.n,table.t th.n{text-align:right}
 <body>
 
 <div id="gate"><div class="gatecard"><div class="empty">Loading…</div></div></div>
-<header class="top"><div class="topin"><span class="brand">Horseshoe</span><span class="who" id="who"></span></div></header>
+<header class="top"><div class="topin"><span class="brand">Al-Dente</span><span class="who" id="who"></span></div></header>
 <nav class="tabs"><div class="tabsin" id="tabs"></div></nav>
 <div class="shell"><div id="views"><div class="empty">Loading…</div></div></div>
 <div id="toast" class="toast"></div>
@@ -158,7 +158,7 @@ async function boot(){
     $$("#tabs .tabbtn").forEach(b => { b.onclick = () => { S.view = b.dataset.view; render(); }; });
     render();
   } catch(e){
-    $("#gate").innerHTML = `<div class="gatecard"><h1>Not signed in</h1><p class="muted">${esc(e.message)}</p><p class="muted">Open Horseshoe from the Staff Portal.</p></div>`;
+    $("#gate").innerHTML = `<div class="gatecard"><h1>Not signed in</h1><p class="muted">${esc(e.message)}</p><p class="muted">Open Al-Dente from the Staff Portal.</p></div>`;
   }
 }
 function render(){
@@ -395,12 +395,25 @@ async function openBooking(id){
     try { const r = await call("deposit.request", { booking_id:x.id }); closeModal();
       toast(r.emailed ? "Deposit link emailed (" + money(r.amount) + ")." : "Link made, but the email did not send."); }
     catch(e){ toast(e.message, true); } };
-  if ($("#depOff")) $("#depOff").onclick = async () => {
-    const by = prompt("Who allowed them to be let off the deposit?", S.me.name); if (by === null) return;
-    const why = prompt("Why?"); if (why === null) return;
-    if (!why.trim()) return toast("Say why, so it is on the booking.", true);
-    try { await call("deposit.waive", { booking_id:x.id, on:true, by, reason:why }); closeModal(); await reloadDiary("Let off the deposit."); }
-    catch(e){ toast(e.message, true); } };
+  if ($("#depOff")) $("#depOff").onclick = () => {
+    // Only a supervisor can let a booking off, and they say so with their own till PIN rather than a name
+    // typed into a box - so the booking records who actually did it.
+    openModal(
+      `<div class="mh"><h3>Let them off the deposit</h3></div>`,
+      `<div class="flags">A supervisor has to put their own till PIN in &mdash; the same one they sign on at the till with.</div>
+       <div class="field"><label for="wPin">Supervisor's till PIN</label><input id="wPin" type="password" inputmode="numeric" autocomplete="off" placeholder="4 to 6 numbers"></div>
+       <div class="field"><label for="wWhy">Why are they being let off?</label><input id="wWhy" type="text" placeholder="Regular, booked by the office, goodwill"></div>`,
+      `<button class="btn ghost" type="button" id="wNo">Cancel</button><button class="btn" type="button" id="wYes">Let them off</button>`);
+    $("#wNo").onclick = closeModal;
+    $("#wYes").onclick = async () => {
+      const pin = $("#wPin").value.trim(), why = $("#wWhy").value.trim();
+      if (!why) return toast("Say why, so it is on the booking.", true);
+      const btn = $("#wYes"); btn.disabled = true;
+      try { await call("deposit.waive", { booking_id:x.id, on:true, supervisor_pin:pin, reason:why });
+        closeModal(); await reloadDiary("Let off the deposit."); }
+      catch(e){ toast(e.message, true); btn.disabled = false; }
+    };
+  };
   if ($("#depOn")) $("#depOn").onclick = async () => {
     try { const r = await call("deposit.waive", { booking_id:x.id, on:false }); closeModal(); await reloadDiary("Deposit of " + money(r.deposit_due) + " is due again."); }
     catch(e){ toast(e.message, true); } };
@@ -447,8 +460,8 @@ function bookingForm(x, seed){
      <div class="field"><label for="bNotes">What they asked for</label><textarea id="bNotes">${esc(x ? x.notes || "" : "")}</textarea></div>
      <div class="field"><label for="bStaff">Our own note (never shown to the guest)</label><textarea id="bStaff">${esc(x ? x.staff_notes || "" : "")}</textarea></div>
      ${x ? "" : `<div class="field inline"><input id="bDep" type="checkbox" checked><label for="bDep">Ask for a deposit if one is due</label></div>
-       <div id="bDepOff" hidden><div class="flags"><b>Letting them off the deposit.</b> Say who allowed it and why — it goes on the booking.</div>
-         <div class="row2"><div class="field"><label for="bDepWho">Who allowed it</label><input id="bDepWho" type="text" value="${esc(S.me.name)}"></div>
+       <div id="bDepOff" hidden><div class="flags"><b>Letting them off the deposit.</b> A supervisor has to put their own till PIN in — the same one they sign on with. It goes on the booking with their name.</div>
+         <div class="row2"><div class="field"><label for="bDepPin">Supervisor's till PIN</label><input id="bDepPin" type="password" inputmode="numeric" autocomplete="off" placeholder="4 to 6 numbers"></div>
            <div class="field"><label for="bDepWhy">Why</label><input id="bDepWhy" type="text" placeholder="Regular, booked by the office, goodwill"></div></div></div>
        <div class="field inline"><input id="bMail" type="checkbox" checked><label for="bMail">Email them a confirmation</label></div>
        <div class="field inline"><input id="bPre" type="checkbox" checked><label for="bPre">Send a pre-order if the party is big enough</label></div>`}`;
@@ -471,7 +484,7 @@ function bookingForm(x, seed){
         if (x) { await call("book.save", { id:x.id, ...payload }); if (tbl || payload.time !== x.time) await call("book.move", { id:x.id, time:payload.time, tables:payload.tables || x.tables, force:true }); }
         else {
           payload.deposit_waived = !$("#bDep").checked;
-          if (payload.deposit_waived) { payload.deposit_override_by = $("#bDepWho").value; payload.deposit_override_reason = $("#bDepWhy").value; }
+          if (payload.deposit_waived) { payload.supervisor_pin = $("#bDepPin").value.trim(); payload.deposit_override_reason = $("#bDepWhy").value; }
           payload.email_confirm = $("#bMail").checked; payload.send_preorder = $("#bPre").checked; payload.force = force;
           const r = await call("book.create", payload);
           if (r.no_table) toast("Taken, but no table was free — place it by hand.", true);
@@ -565,7 +578,7 @@ async function viewList(){
   $("#lStatus").onchange = e => { S.status = e.target.value; viewList(); };
   let t; $("#lFind").oninput = e => { S.find = e.target.value; clearTimeout(t); t = setTimeout(viewList, 350); };
   $$("[data-bk]").forEach(b => { b.onclick = () => openBooking(b.dataset.bk); });
-  $("#csv").onclick = () => download("horseshoe-bookings-" + from + "-to-" + to + ".csv",
+  $("#csv").onclick = () => download("al-dente-bookings-" + from + "-to-" + to + ".csv",
     [["Date","Time","Name","Covers","Table","Status","Source","Phone","Email","Occasion","Notes","Allergies","Deposit paid","Reference"]]
       .concat(rows.map(x => [x.date, x.time, x.name, x.covers, (x.tables || []).join("+"), STATUS[x.status] || x.status, x.source, x.phone || "", x.email || "", x.occasion || "", x.notes || "", x.allergies || "", x.deposit_paid, x.ref])));
 }
@@ -634,7 +647,7 @@ function guestForm(g){
 function viewSettings(){
   const d = S.d, s = d.settings;
   $("#views").innerHTML =
-    `<div class="pagehead"><h2>Settings</h2><span class="hint">How Horseshoe takes bookings and what it says to guests.</span></div>
+    `<div class="pagehead"><h2>Settings</h2><span class="hint">How Al-Dente takes bookings and what it says to guests.</span></div>
      <div class="row2">
        <div class="card"><h3>Online booking</h3>
          <div class="field inline"><input id="sOpen" type="checkbox"${s.online_open ? " checked" : ""}><label for="sOpen">Guests can book on the website</label></div>
@@ -819,8 +832,8 @@ async function viewReports(){
   $("#rFrom").onchange = e => { S.repFrom = e.target.value; viewReports(); };
   $("#rTo").onchange = e => { S.repTo = e.target.value; viewReports(); };
   $$("[data-range]").forEach(b => { b.onclick = () => { S.repTo = S.d.today; S.repFrom = addDays(S.d.today, -Number(b.dataset.range) + 1); viewReports(); }; });
-  $("#rCsv").onclick = () => download(`horseshoe-report-${from}-to-${to}.csv`,
-    [["Horseshoe report", from + " to " + to], [], ["Covers", t.covers], ["Bookings", t.bookings], ["Average party", t.avg_party],
+  $("#rCsv").onclick = () => download(`al-dente-report-${from}-to-${to}.csv`,
+    [["Al-Dente report", from + " to " + to], [], ["Covers", t.covers], ["Bookings", t.bookings], ["Average party", t.avg_party],
      ["Average minutes at the table", t.avg_duration], ["No shows", t.no_shows], ["No-show rate %", t.no_show_rate],
      ["Cancelled", t.cancels], ["Deposits taken", t.deposits_taken], [], ["Day", "Bookings", "Covers"]]
       .concat(r.by_day.map(x => [x.name, x.bookings, x.covers]))
