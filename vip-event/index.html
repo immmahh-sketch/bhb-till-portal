@@ -141,7 +141,7 @@
               <circle cx="75" cy="8" r="2.4" fill="#C9A56B"/>
             </svg>
             <div class="eyebrow-2">An exclusive invitation</div>
-            <h2>You're invited.</h2>
+            <h2 id="headline">You're invited.</h2>
             <div class="when">Saturday 30th January &middot; 7pm &mdash; Midnight</div>
             <p>We cordially invite you to an exclusive, invitation-only event for our booked couples.</p>
             <p>Dress to impress for a night of music, magic &amp; food, finished off with our DJ helping you dance the night away. Come and celebrate your countdown as the weeks roll by towards your big day, with some of our favourite suppliers there to showcase their talents in a night of entertainment.</p>
@@ -230,6 +230,9 @@
       // already shows its own crease line, so no separate one is drawn.
       var VIDEO_W = 720, VIDEO_H = 1280;
       var CARD = { left: 52, right: 671, top: 211, bottom: 1195 };
+      // The video's own printed gold flourish, measured the same way —
+      // the headline must clear this or it visually crosses the ornament.
+      var FLOURISH_BOTTOM = 358;
 
       // object-fit:contain's own math, done by hand since a <canvas> has no
       // such CSS property — used both to draw the video frame and to place
@@ -271,19 +274,45 @@
         var r = computeVideoRect();
         var scale = r.w / VIDEO_W;
         var cardH = (CARD.bottom - CARD.top) * scale;
+        var headline = document.getElementById("headline");
+        var cta = document.getElementById("rsvp-link");
         letter.style.maxHeight = ""; // clear the folded envelope's clip before measuring
         letter.style.left = Math.round(r.x + CARD.left * scale) + "px";
         letter.style.top = Math.round(r.y + CARD.top * scale) + "px";
         letter.style.width = Math.round((CARD.right - CARD.left) * scale) + "px";
         letter.style.transform = "none";
+        headline.style.marginTop = "";
+
+        // Figure out the fit first, at the headline's default position, so
+        // step two below can convert a screen-pixel gap into this scale's
+        // own (pre-shrink) pixels.
+        function fitFor(wordingH){ return wordingH > cardH ? cardH / wordingH : 1; }
+        var wordingH = cta.getBoundingClientRect().top - letter.getBoundingClientRect().top;
+        var fit = fitFor(wordingH);
+
+        // The video has its own printed gold flourish at a fixed point on
+        // the paper — push the headline below it (not something CSS can
+        // know about on its own) rather than let the script lettering
+        // cross the ornament.
+        var flourishScreenY = r.y + FLOURISH_BOTTOM * scale;
+        var headlineOffsetUnscaled = headline.getBoundingClientRect().top - letter.getBoundingClientRect().top;
+        var headlineScreenY = letter.getBoundingClientRect().top + fit * headlineOffsetUnscaled;
+        var shortBy = flourishScreenY - headlineScreenY;
+        if (shortBy > 0) {
+          headline.style.marginTop = Math.ceil(shortBy / fit) + "px";
+          // The wording just grew (by the margin above), re-fit once more
+          // against the now-taller content — the wording still has to
+          // fit the card's height, just starting lower.
+          wordingH = cta.getBoundingClientRect().top - letter.getBoundingClientRect().top;
+          fit = fitFor(wordingH);
+        }
+
         // The real wording can run longer than the blank space the video's
         // card leaves for it (it's just typed text, not something the
         // video itself can resize to) — shrink the whole card uniformly,
-        // pinned to its own top-centre, so it fits within the card's
-        // actual height instead of spilling past the paper onto the
-        // envelope/background below.
-        var naturalH = letter.offsetHeight;
-        var fit = naturalH > cardH ? cardH / naturalH : 1;
+        // pinned to its own top-centre, so the WORDING (not the button —
+        // that's allowed to land on the envelope/background below the
+        // paper) fits within the card's actual printed height.
         letter.style.transform = fit < 1 ? "scale(" + fit.toFixed(4) + ")" : "none";
       }
 
