@@ -76,6 +76,14 @@ table.t td.n,table.t th.n{text-align:right}
 .dgp.some{background:#E5EDE5; color:#2F5B31} .dgp.near{background:#F4EBCF; color:#7a5f36} .dgp.over{background:#F1D3CF; color:var(--red)}
 .dgp.shut{background:repeating-linear-gradient(45deg,#E2E2E0,#E2E2E0 4px,#D4D4D2 4px,#D4D4D2 8px); color:#8a8a86}
 .dgp.set{box-shadow:inset 0 -3px 0 var(--gold)}
+/* the time-now line */
+.dgall{position:relative}
+.dgs.shutarea{color:var(--sage-70); background:repeating-linear-gradient(45deg,#F2F2F0,#F2F2F0 5px,#EAEAE7 5px,#EAEAE7 10px); cursor:pointer; user-select:none}
+.dgs.shutarea:hover{background:#E8EDE7}
+.dgs .fold{display:inline-block; width:14px; color:var(--sage); font-size:11px}
+.dgnow{position:absolute; top:0; bottom:0; width:2px; background:#B3342C; z-index:5; pointer-events:none}
+.dgnowt{position:absolute; top:0; left:-1px; transform:translateX(-50%); background:#B3342C; color:#fff; font-size:9px;
+  font-weight:700; letter-spacing:.04em; padding:1px 5px; border-radius:0 0 6px 6px; white-space:nowrap}
 .dgs{background:var(--sage-10); font-family:var(--display); font-size:16px; color:var(--berry); padding:4px 10px; position:sticky; left:0; border-bottom:1px solid var(--mist)}
 .dgt.free{cursor:cell} .dgt.free:hover{background-color:#F4F0E4}
 .dgb{position:absolute; top:3px; height:28px; border:0; border-radius:6px; color:#fff; font-size:12px; padding:0 6px; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:grab; box-shadow:0 1px 2px rgba(0,0,0,.25); user-select:none; -webkit-user-select:none}
@@ -120,7 +128,8 @@ table.t td.n,table.t th.n{text-align:right}
 "use strict";
 const CFG = { SUPABASE_URL:"https://safcrtrfdzsnftghibot.supabase.co", SUPABASE_KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
 const DG = { COL:26, LEFT:136 };
-const S = { me:null, d:null, view:"", date:"", dg:null, zoom:0, list:null, guests:null, rep:null, find:"", status:"all", areaFilter:"", dragSuppress:false };
+const S = { me:null, d:null, view:"", date:"", dg:null, zoom:0, list:null, guests:null, rep:null, find:"", status:"all", areaFilter:"", dragSuppress:false,
+  openAreas:{} };     // rooms closed today that somebody has opened up anyway, while the page is open
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const money = n => { n = Number(n) || 0; return (n < 0 ? "-" : "") + "£" + Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits:2, maximumFractionDigits:2 }); };
@@ -199,9 +208,33 @@ function dgBlock(x, tbl){
   return `<button type="button" class="dgb${x.locked ? " lock" : ""}${live ? " here" : ""}" data-bk="${esc(x.id)}" data-tbl="${esc(tbl || "")}"
     style="left:${left}px;width:${width}px;background:${esc(bg)}" title="${esc(title)}"><b>${x.covers}</b> ${esc(x.name)}${icons ? " " + icons : ""}${x.locked ? " 🔒" : ""}</button>`;
 }
+/** True when a close-out covers this room for the whole of the day the diary is showing.
+ *  Rules with no rooms named apply to the whole venue, so they close every room. */
+function closedAllDay(d, areaKey) {
+  const openM = mins(d.grid.open), endM = mins(d.grid.end);
+  return (d.closures || []).some(r => {
+    if (r.active === false) return false;
+    const rooms = r.areas || [];
+    if (rooms.length && !rooms.includes(areaKey)) return false;
+    return mins(r.from_time) <= openM && mins(r.to_time) >= endM;
+  });
+}
+
+/** A line down the day at the time it is now, so you can see at a glance what is coming next.
+ *  Only on today: on any other day there is no "now" to show. */
+function nowLine(openM, P, total) {
+  if (S.date !== ukToday()) return "";
+  const now = mins(new Date().toLocaleTimeString("en-GB", { timeZone:"Europe/London", hour:"2-digit", minute:"2-digit", hour12:false }));
+  if (now < openM || now > openM + total / P) return "";      // before we open, or after the grid ends
+  const x = DG.LEFT + (now - openM) * P;
+  return `<div class="dgnow" id="dgNow" style="left:${x.toFixed(1)}px"><span class="dgnowt">${hm(now)}</span></div>`;
+}
+const ukToday = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London" }).format(new Date());
+
 function drawDiary(){
   const d = S.dg, edit = canEdit(), P = ppm();
   const openM = mins(d.grid.open), total = (mins(d.grid.end) - openM) * P;
+  S.dgP = P;        // the scale this grid was drawn at: the time-now line has to use the same one
   // an hour label where there is room, otherwise every two hours; the half-hour gets a tick
   const everyMin = P * 60 >= 44 ? 30 : P * 60 >= 26 ? 60 : 120;
   let hdr = "";
@@ -223,7 +256,16 @@ function drawDiary(){
   d.areas.forEach(a => {
     const ts = byArea[a.key] || []; if (!ts.length) return;
     if (S.areaFilter && S.areaFilter !== a.key) return;
-    rows += `<div class="dgs">${esc(a.label)}</div>`;
+    // A room that is closed all day is folded away, so the diary shows the rooms actually taking
+    // bookings. Click the arrow to open it: its tables are still there, and anything already booked
+    // in it still shows. A room with bookings on it never folds itself away.
+    const booked = d.bookings.filter(x => (x.tables || []).some(n => ts.some(t => t.name === n))).length;
+    const shut = closedAllDay(d, a.key) && !booked;
+    const open = S.openAreas[a.key] === true || !shut;
+    rows += `<div class="dgs${shut ? " shutarea" : ""}" data-area-fold="${esc(a.key)}" title="${shut ? "Not taking bookings today. Click to show it anyway." : ""}">` +
+      (shut ? `<span class="fold">${open ? "&#9662;" : "&#9656;"}</span>` : "") + esc(a.label) +
+      (shut ? ` <span class="tiny muted">not bookable today${open ? "" : ` &middot; ${ts.length} table${ts.length === 1 ? "" : "s"}`}</span>` : "") + `</div>`;
+    if (!open) return;
     ts.forEach(t => {
       const here = d.bookings.filter(x => (x.tables || []).includes(t.name));
       rows += `<div class="dgr"><div class="dgn"><b>${esc(t.name)}</b><span>${t.seats} seats</span></div>` +
@@ -259,7 +301,8 @@ function drawDiary(){
        ${t.preorders_due ? `<div class="tile"><div class="v">${t.preorders_due}</div><div class="l">pre-orders due</div></div>` : ""}
        <div class="tile"><div class="v">${money(t.deposits)}</div><div class="l">deposits paid</div></div>
      </div>
-     <div class="card" style="padding:0;overflow:hidden"><div class="dgw"><div style="width:${DG.LEFT + total}px">
+     <div class="card" style="padding:0;overflow:hidden"><div class="dgw"><div class="dgall" style="width:${DG.LEFT + total}px">
+       ${nowLine(openM, P, total)}
        <div class="dgr hdr"><div class="dgn"></div><div class="dgt" style="width:${total}px;display:flex">${hdr}</div></div>
        ${pace}${rows || '<div class="empty">No tables are set up yet. Add them in Settings.</div>'}
      </div></div></div>
@@ -280,6 +323,11 @@ function drawDiary(){
     const first = d.bookings.length ? d.bookings.reduce((m, x) => Math.min(m, mins(x.time)), 1e9) : mins(nowHm);
     scroller.scrollLeft = Math.max(0, (Math.max(mins(d.grid.open), first - 40) - mins(d.grid.open)) * P);
   }
+  $$("[data-area-fold]").forEach(el => { el.onclick = () => {
+    const k = el.dataset.areaFold;
+    S.openAreas[k] = !S.openAreas[k];
+    drawDiary();
+  }; });
   $("#prev").onclick = () => { S.date = addDays(S.date, -1); viewDiary(); };
   $("#next").onclick = () => { S.date = addDays(S.date, 1); viewDiary(); };
   $("#todayBtn").onclick = () => { S.date = S.d.today; viewDiary(); };
@@ -851,6 +899,22 @@ function openModal(head, body, foot){
 function closeModal(){ const v = $("#veil"); if (v) v.remove(); }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 let _rz; addEventListener("resize", () => { clearTimeout(_rz); _rz = setTimeout(() => { if (S.view === "diary" && S.dg && !S.zoom) drawDiary(); }, 200); });
+
+/* The time-now line creeps along on its own, so a diary left open on the pass stays honest without
+   anyone refreshing it. Moving the line is all this does: the bookings are reloaded elsewhere. */
+setInterval(() => {
+  if (document.hidden || S.view !== "diary" || !S.dg) return;
+  const el = $("#dgNow");
+  if (S.date !== ukToday()) { if (el) el.remove(); return; }
+  // the scale the grid was drawn at, not whatever ppm() says now: the page may have grown a scrollbar
+  // since, and a line measured against a different scale drifts away from the bookings it sits beside
+  const P = S.dgP || ppm(), openM = mins(S.dg.grid.open), endM = mins(S.dg.grid.end);
+  const now = mins(new Date().toLocaleTimeString("en-GB", { timeZone:"Europe/London", hour:"2-digit", minute:"2-digit", hour12:false }));
+  if (now < openM || now > endM) { if (el) el.remove(); return; }
+  if (!el) return drawDiary();                       // it has come into range: draw it in
+  el.style.left = (DG.LEFT + (now - openM) * P).toFixed(1) + "px";
+  const t = el.querySelector(".dgnowt"); if (t) t.textContent = hm(now);
+}, 30000);
 boot();
 </script>
 </body>
