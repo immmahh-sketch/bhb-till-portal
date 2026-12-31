@@ -125,7 +125,8 @@ table.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script type="module">
-import { calculate, bankSheet, compareXero, leaverHoliday, DEFAULT_CONFIG, nameKey, personKey, r2, mondayOf, addDays, payFriday, isBonusPayWeek, isLastFridayWeek, bonusMonth } from "./calc.js";
+import { calculate, bankSheet, compareXero, leaverHoliday, DEFAULT_CONFIG, nameKey, personKey, salariedFor, r2, mondayOf, addDays, payFriday, isBonusPayWeek, isLastFridayWeek, bonusMonth } from "./calc.js";
+import { buildHoursReport, toWorkbook } from "./report.js";
 
 const API = "https://safcrtrfdzsnftghibot.supabase.co/functions/v1/payroll-api";
 const APIKEY = "sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU";
@@ -248,7 +249,7 @@ function renderHead() {
   k.push(`<div class="kpi"><div class="l">People</div><div class="v">${t.people}</div><div class="s">${n2(t.planday_hours)} h from Planday</div></div>`);
   k.push(`<div class="kpi"><div class="l">Holiday hours</div><div class="v">${n2(t.holiday)}</div><div class="s">${(S.cfg.holiday_rate * 100).toFixed(2)}% of hours worked</div></div>`);
   k.push(`<div class="kpi"><div class="l">Tip point value</div><div class="v">${gbp(t.point_value)}</div><div class="s">${gbp(t.minimum_paid)} paid as minimums</div></div>`);
-  k.push(`<div class="kpi"><div class="l">Salaried, weekly</div><div class="v">${gbp(t.salaried_weekly)}</div><div class="s">${S.cfg.salaried.filter((s) => s.freq === "Weekly").length} people</div></div>`);
+  k.push(`<div class="kpi"><div class="l">Salaried, weekly</div><div class="v">${gbp(t.salaried_weekly)}</div><div class="s">${c.people.filter((p) => p.salaried && p.salaried.freq === "Weekly").length} people</div></div>`);
   if (x) k.push(`<div class="kpi"><div class="l">Xero net pay</div><div class="v">${gbp(Object.values(x.people).reduce((s, p) => s + (p.net || 0), 0))}</div><div class="s">${S.xcmp ? (S.xcmp.tips_match ? "Tips match" : "Tips do not match") : ""} · ${S.xcmp ? S.xcmp.with_differences : 0} with differences</div></div>`);
   $("#kpis").innerHTML = k.join("");
   const fl = [...c.flags];
@@ -442,6 +443,19 @@ const hvar = (r) => r2(Number(r.worked_hours) + Number(r.leave_hours) - Number(r
 const sgn = (n) => (n > 0 ? "+" : "") + n2(n);
 const monthOf = (wk) => addDays(wk, 6).slice(0, 7);   // the month the week ends in
 const monthName = (m) => new Date(m + "-15T12:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+async function downloadHours(log, keys, from, to) {
+  if (!keys.length) return toast("Tick at least one person.", true);
+  if (!from || !to || from > to) return toast("Check the from and to dates.", true);
+  const btn = $("#rpgo"); btn.disabled = true; btn.textContent = "Getting the shifts from Planday...";
+  try {
+    const end = addDays(mondayOf(to), 6), until = end < S.today ? end : S.today;
+    const detail = await api("hours.detail", { keys, from: mondayOf(from), to: until });
+    const names = keys.map((k) => (log.find((r) => r.key === k) || {}).name || k);
+    XLSX.writeFile(toWorkbook(XLSX, buildHoursReport({ log, detail, keys, from, to: until })), `Hours report - ${names.length > 2 ? names.length + " people" : names.join(" and ")} - ${mondayOf(from)} to ${until}.xlsx`);
+    toast("Downloaded.");
+  } catch (e) { toast(e.message, true); }
+  btn.disabled = false; btn.textContent = "Download Excel";
+}
 async function vHours(v) {
   if (!S.hours) { v.innerHTML = '<div class="card">Loading the hours log...</div>'; try { S.hours = (await api("hours.list")).rows; } catch (e) { toast(e.message, true); return; } }
   const rows = S.hours.filter((r) => !r.marker || /^ZZ TEST/i.test(r.marker));
@@ -460,13 +474,26 @@ async function vHours(v) {
       <span class="muted">or earlier weeks:</span><input id="hback" class="searchbox" style="min-width:60px;width:70px" inputmode="numeric" value="8"><button class="btn ghost" id="hfillback">Log the last N weeks up to this one</button><span class="spacer"></span>
       <select id="hperson" class="searchbox"><option value="">Everyone</option>${people.map((k) => `<option value="${esc(k)}" ${sel === k ? "selected" : ""}>${esc(nameOf(k))}</option>`).join("")}</select></div></div>
     <div class="kpis">${people.map((k) => `<div class="kpi"><div class="l">${esc(nameOf(k))}</div><div class="v ${cls(tot[k])}">${sgn(tot[k])} h</div><div class="s">total · ${esc(monthName(thisM))} ${sgn((byMonth[thisM] || {})[k] || 0)} · ${weeks[k]} week${weeks[k] === 1 ? "" : "s"}</div></div>`).join("")}${people.length ? `<div class="kpi hi"><div class="l">All salaried, total</div><div class="v">${sgn(overall)} h</div><div class="s">over (+) or under (-) contract</div></div>` : ""}</div>
+    ${people.length ? `<div class="card"><h3>Download the report</h3><div class="muted" style="margin-bottom:8px">An Excel file with three sheets: month by month, week by week and day by day (each Planday shift and day of leave). Tick one person or several.</div>
+      <div class="row">${people.map((k) => `<label style="display:inline-flex;gap:6px;align-items:center;margin-right:14px"><input type="checkbox" data-rp="${esc(k)}" ${(S.reportPeople || (sel ? [sel] : people)).includes(k) ? "checked" : ""}> ${esc(nameOf(k))}</label>`).join("")}<button class="btn ghost small" id="rpall">Everyone</button><button class="btn ghost small" id="rpnone">Clear</button></div>
+      <div class="row" style="margin-top:10px"><label>From <input type="date" id="rpfrom" class="searchbox" style="min-width:150px" value="${esc(S.reportFrom || asc[0].week_start)}"></label><label>To <input type="date" id="rpto" class="searchbox" style="min-width:150px" value="${esc(S.reportTo || addDays(asc[asc.length - 1].week_start, 6))}"></label><button class="btn" id="rpgo">Download Excel</button><span class="muted">Whole weeks are used.</span></div></div>` : ""}
     <div class="two"><div class="card"><h3>Monthly variance</h3><div class="scroll"><table class="t"><thead><tr><th class="l">Month</th>${people.map((k) => `<th>${esc(nameOf(k).split(" ")[0])}</th>`).join("")}<th>All</th></tr></thead><tbody>
       ${months.map((m) => `<tr><td class="l"><b>${esc(monthName(m))}</b></td>${people.map((k) => { const x = (byMonth[m] || {})[k]; return `<td class="${x == null ? "" : cls(x)}">${x == null ? "" : sgn(x)}</td>`; }).join("")}<td><b>${sgn(r2(Object.values(byMonth[m]).reduce((s, x) => s + x, 0)))}</b></td></tr>`).join("") || `<tr><td colspan="${people.length + 2}" class="muted l">Nothing logged yet.</td></tr>`}
       <tr class="tot"><td>Total</td>${people.map((k) => `<td>${sgn(tot[k])}</td>`).join("")}<td>${sgn(overall)}</td></tr></tbody></table></div></div>
     <div class="card"><h3>Notes</h3><div class="small">Type leave hours (a day is about 8) and a note such as "annual leave" against a week. Leave counts towards the hours, so a week with a day of annual leave is not under. Paid adj. h = hours already paid on top of salary (overtime, a positive salary adjustment: enter plus) or taken off it (a negative adjustment: enter minus), so the variance is the real over or under. A note with no leave hours just explains the week (for example "GM agreed"). The log fills itself when a week is saved; use the buttons above for earlier weeks.</div></div></div>
     <div class="card"><h3>Week by week</h3><div class="scroll"><table class="t"><thead><tr><th class="l">Week</th><th class="l">Person</th><th>Contract</th><th>Worked</th><th>Leave h</th><th>Paid adj. h</th><th>Variance</th><th>Running</th><th class="l">Note</th></tr></thead><tbody>
     ${shown.map((r, i) => `<tr><td class="l">${esc(fmtShort(r.week_start))} ${r.week_start.slice(0, 4)}</td><td class="l"><b>${esc(r.name)}</b></td><td>${n2(r.contract_hours)}</td><td>${n2(r.worked_hours)}</td><td><input data-h="${i}" data-f="leave_hours" inputmode="decimal" value="${Number(r.leave_hours) ? r.leave_hours : ""}" placeholder="0" style="width:70px"></td><td><input data-h="${i}" data-f="paid_hours" inputmode="decimal" title="${esc(r.paid_note || "")}" value="${Number(r.paid_hours) ? r.paid_hours : ""}" placeholder="0" style="width:70px"></td><td class="${cls(r._var)}"><b>${sgn(r._var)}</b></td><td class="${cls(r._run)}">${sgn(r._run)}</td><td><input class="l" list="hnotes" data-h="${i}" data-f="note" value="${esc(r.note || "")}" style="min-width:220px" placeholder="e.g. annual leave"></td></tr>`).join("") || '<tr><td colspan="9" class="muted l">Nothing logged yet. Press "Log this week from Planday".</td></tr>'}</tbody></table></div><datalist id="hnotes"><option value="Annual leave"><option value="Sick"><option value="Agreed with GM"><option value="Covered an event"></datalist></div>`;
-  $("#hperson").onchange = (e) => { S.hoursPerson = e.target.value; vHours(v); };
+  $("#hperson").onchange = (e) => { S.hoursPerson = e.target.value; S.reportPeople = null; vHours(v); };
+  if ($("#rpgo")) {
+    const ticks = () => [...v.querySelectorAll("[data-rp]")];
+    const picked = () => ticks().filter((el) => el.checked).map((el) => el.dataset.rp);
+    ticks().forEach((el) => el.onchange = () => { S.reportPeople = picked(); });
+    $("#rpall").onclick = () => { ticks().forEach((el) => { el.checked = true; }); S.reportPeople = picked(); };
+    $("#rpnone").onclick = () => { ticks().forEach((el) => { el.checked = false; }); S.reportPeople = []; };
+    $("#rpfrom").onchange = (e) => { S.reportFrom = e.target.value; };
+    $("#rpto").onchange = (e) => { S.reportTo = e.target.value; };
+    $("#rpgo").onclick = () => downloadHours(rows, picked(), $("#rpfrom").value, $("#rpto").value);
+  }
   const reload = async () => { S.hours = (await api("hours.list")).rows; render(); };
   $("#hfill").onclick = async () => { try { if (addDays(S.wk, 6) >= S.today) throw new Error("This week is not finished yet."); await api("hours.fill", { week_start: S.wk }); await reload(); toast("Logged from Planday."); } catch (e) { toast(e.message, true); } };
   $("#hfillback").onclick = async () => { const n = Math.min(26, Math.max(1, Number($("#hback").value) || 1)); const btn = $("#hfillback"); btn.disabled = true; let done = 0; try { for (let i = n - 1; i >= 0; i--) { const wk = addDays(S.wk, -7 * i); if (addDays(wk, 6) >= S.today) continue; btn.textContent = "Logging " + fmtShort(wk) + "..."; await api("hours.fill", { week_start: wk }); done++; } await reload(); toast(done + " week" + (done === 1 ? "" : "s") + " logged."); } catch (e) { toast(e.message + (done ? " (" + done + " weeks done)" : ""), true); btn.disabled = false; btn.textContent = "Log the last N weeks up to this one"; } };
@@ -562,7 +589,7 @@ async function vBank(v) {
 
 // ---------------------------------------------------------------- holiday
 async function vHoliday(v) {
-  const sal = S.cfg.salaried.map((s) => s.name);
+  const sal = [...salariedFor(S.cfg.salaried, S.wk).values()].map((s) => s.name);
   if (!S.leave) { v.innerHTML = `<div class="card"><h3>Holiday tracking</h3><div class="muted">From Planday's approved leave for the year: salaried holiday is "Accrued Leave - Salaried employee" (days). Allowance ${S.cfg.holiday_allowance_days} days (change on the Rules tab).</div><div class="row" style="margin-top:10px"><button class="btn" id="lv">Get the figures from Planday</button></div></div>`; $("#lv").onclick = async () => { $("#lv").disabled = true; try { S.leave = await pullPart("leave"); render(); } catch (e) { toast(e.message, true); $("#lv").disabled = false; } }; return; }
   v.innerHTML = `<div class="card"><h3>Holiday tracking</h3><div class="muted" style="margin-bottom:8px">Approved leave ${esc(S.leave.range[0])} to ${esc(S.leave.range[1])}. Allowance ${S.cfg.holiday_allowance_days} days.</div><div class="scroll"><table class="t"><thead><tr><th class="l">Name</th><th>Days taken</th><th>Booked later</th><th>Annual leave (h)</th><th>TOIL (h)</th><th>Left to book</th></tr></thead><tbody>
     ${sal.map((n) => { const e = S.leave.people[nameKey(n)] || { taken: 0, ahead: 0, hours: 0, toil: 0 }; const left = S.cfg.holiday_allowance_days - e.taken - e.ahead; return `<tr><td class="l"><b>${esc(n)}</b></td><td>${e.taken}</td><td>${e.ahead}</td><td>${e.hours}</td><td>${e.toil}</td><td class="${left < 3 ? "neg" : ""}">${n2(left)}</td></tr>`; }).join("")}</tbody></table></div>
@@ -574,15 +601,15 @@ async function vHoliday(v) {
 function vRules(v) {
   const c = JSON.parse(JSON.stringify(S.cfg));
   const num = (k, label, hint, step) => `<div class="f"><label>${label}</label><input data-k="${k}" inputmode="decimal" value="${c[k]}"><div class="hint">${hint || ""}</div></div>`;
-  const tbl = (key, cols, newRow) => `<div class="card"><h3>${cols.title}</h3><div class="muted" style="margin-bottom:6px">${cols.help}</div><div class="scroll"><table class="t"><thead><tr>${cols.f.map((f) => `<th class="${f[2] === "text" ? "l" : ""}">${f[1]}</th>`).join("")}<th></th></tr></thead><tbody>${c[key].map((r, i) => `<tr>${cols.f.map((f) => `<td>${f[2] === "sel" ? `<select data-t="${key}" data-i="${i}" data-f="${f[0]}">${f[3].map((o) => `<option ${r[f[0]] === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : `<input class="${f[2] === "text" ? "l" : ""}" data-t="${key}" data-i="${i}" data-f="${f[0]}" value="${esc(r[f[0]])}">`}</td>`).join("")}<td><button class="btn ghost small" data-rdel="${key}:${i}">x</button></td></tr>`).join("")}</tbody></table></div><button class="btn ghost small" data-radd="${key}" style="margin-top:8px">Add a row</button></div>`;
+  const tbl = (key, cols, newRow) => `<div class="card"><h3>${cols.title}</h3><div class="muted" style="margin-bottom:6px">${cols.help}</div><div class="scroll"><table class="t"><thead><tr>${cols.f.map((f) => `<th class="${f[2] === "text" ? "l" : ""}">${f[1]}</th>`).join("")}<th></th></tr></thead><tbody>${c[key].map((r, i) => `<tr>${cols.f.map((f) => `<td>${f[2] === "sel" ? `<select data-t="${key}" data-i="${i}" data-f="${f[0]}">${f[3].map((o) => `<option ${r[f[0]] === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : `<input ${f[2] === "date" ? 'type="date"' : ""} class="${f[2] === "text" ? "l" : ""}" data-t="${key}" data-i="${i}" data-f="${f[0]}" value="${esc(r[f[0]])}">`}</td>`).join("")}<td><button class="btn ghost small" data-rdel="${key}:${i}">x</button></td></tr>`).join("")}</tbody></table></div><button class="btn ghost small" data-radd="${key}" style="margin-top:8px">Add a row</button></div>`;
   v.innerHTML = `<div class="card"><h3>Rules</h3><div class="muted" style="margin-bottom:8px">The figures the old workbook kept in its cells. Changes apply to every week you calculate from now on (saved weeks keep their saved totals until re-saved).</div>
     <div class="fields">${num("holiday_rate", "Holiday pay rate", "0.1207 = 12.07% of hours worked")}${num("ta_bonus_each", "TripAdvisor bonus each £", "Per named review (the Score Board decides who)")}${num("sick_weekly_rate", "Sick pay, weekly £", "")}${num("sick_days_per_week", "Days it is split over", "")}${num("wedding_hour_rate", "Wedding bonus £ per hour", "")}${num("holiday_allowance_days", "Holiday allowance, days", "")}${num("leaver_hours_per_day", "Leaver holiday: hours a day", "Used for Leavers Holiday Pay")}</div></div>
     ${tbl("standing", { title: "Always on the tip list", help: "Fixed = exactly these hours and share. Minimum = at least these hours (more if Planday has more); the share then comes from Planday.", f: [["name", "Name", "text"], ["hours", "Hours", "n"], ["share", "Tip share", "n"], ["rule", "Rule", "sel", ["Fixed", "Minimum"]]] })}
     ${tbl("minimum_tips", { title: "Minimum tips", help: "The least these people get: the larger of per-hour x hours worked and the floor.", f: [["name", "Name", "text"], ["per_hour", "£ per hour", "n"], ["floor", "Floor £", "n"]] })}
-    ${tbl("salaried", { title: "Salaried staff", help: "Weekly people are paid salary / 52 for the hours shown. Monthly people get tips only, plus 1/12 salary on the last Friday.", f: [["name", "Name", "text"], ["salary", "Salary £", "n"], ["freq", "Paid", "sel", ["Weekly", "Monthly"]], ["hours", "Salaried hours", "n"]] })}
+    ${tbl("salaried", { title: "Salaried staff", help: "Weekly people are paid salary / 52 for the hours shown. Monthly people get tips only, plus 1/12 salary on the last Friday. From week = the Monday a new salary starts (blank = always); earlier weeks are not affected. For a later change add a second row for the same person; Hourly ends a salary.", f: [["name", "Name", "text"], ["salary", "Salary £", "n"], ["freq", "Paid", "sel", ["Weekly", "Monthly", "Hourly"]], ["hours", "Salaried hours", "n"], ["from", "From week", "date"]] })}
     ${tbl("reminders", { title: "Reminders", help: "Shown on that person's payslip card. Y = every week, CHECK = every week as a check, N = off.", f: [["name", "Name", "text"], ["text", "Reminder", "text"], ["needed", "Needed", "sel", ["Y", "CHECK", "N"]]] })}
     <div class="row"><button class="btn" id="saverules" ${locked() ? "" : ""}>Save rules</button><button class="btn ghost" id="resetrules">Back to the defaults</button></div>`;
-  const read = () => { v.querySelectorAll("[data-k]").forEach((el) => c[el.dataset.k] = Number(el.value) || 0); v.querySelectorAll("[data-t]").forEach((el) => { const r = c[el.dataset.t][Number(el.dataset.i)]; const f = el.dataset.f; r[f] = ["name", "text", "rule", "freq", "needed"].includes(f) ? el.value : Number(el.value) || 0; }); };
+  const read = () => { v.querySelectorAll("[data-k]").forEach((el) => c[el.dataset.k] = Number(el.value) || 0); v.querySelectorAll("[data-t]").forEach((el) => { const r = c[el.dataset.t][Number(el.dataset.i)]; const f = el.dataset.f; r[f] = ["name", "text", "rule", "freq", "needed", "from"].includes(f) ? el.value : Number(el.value) || 0; }); };
   v.querySelectorAll("[data-radd]").forEach((b) => b.onclick = () => { read(); const k = b.dataset.radd; c[k].push(k === "standing" ? { name: "", hours: 0, share: 0, rule: "Fixed" } : k === "minimum_tips" ? { name: "", per_hour: 0, floor: 0 } : k === "salaried" ? { name: "", salary: 0, freq: "Weekly", hours: 0 } : { name: "", text: "", needed: "Y" }); S.cfg = c; vRules(v); });
   v.querySelectorAll("[data-rdel]").forEach((b) => b.onclick = () => { read(); const [k, i] = b.dataset.rdel.split(":"); c[k].splice(Number(i), 1); S.cfg = c; vRules(v); });
   $("#saverules").onclick = async () => { read(); try { const r = await api("config.save", { config: c }); S.cfg = r.config; recalc(); render(); toast("Rules saved."); } catch (e) { toast(e.message, true); } };
