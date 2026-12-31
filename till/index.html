@@ -344,15 +344,9 @@ async function showStaffPick(){
   }
   S.staff = list;
   // With PINs on, the till asks for a PIN and works out who you are from it. No list of names.
-  // The preview is the exception: nobody is serving on it, so it opens straight up.
-  if (PREVIEW) {
-    const anyone = (list[0] || {}).id;
-    if (anyone) return signIn(anyone, "");
-    $("#gatebox").innerHTML = '<h1>Nobody can serve yet</h1><div class="sub">Preview</div>' +
-      '<p class="muted">Add the team in Till Admin &rsaquo; Who can serve, then open the preview again.</p>';
-    return;
-  }
-  if (S.requirePin) return showPinPad();
+  // The preview lists everyone instead, with no PIN: pick a server to see what a server sees, or a
+  // supervisor to see the X read and the refunds. That is most of what there is to test.
+  if (S.requirePin && !PREVIEW) return showPinPad();
   if (!list.length) {
     $("#gatebox").innerHTML = '<h1>Nobody can serve yet</h1><div class="sub">Black Horse Beamish</div>' +
       '<p class="muted">Add the team in the Staff Portal, under Till Admin &rsaquo; Who can serve. Then press Try again.</p>' +
@@ -362,7 +356,8 @@ async function showStaffPick(){
     $("#forget").onclick = () => { localStorage.removeItem(LS_DEV); showRegister(""); };
     return;
   }
-  $("#gatebox").innerHTML = '<h1>Who is serving?</h1><div class="sub">Tap your name</div>' +
+  $("#gatebox").innerHTML = '<h1>' + (PREVIEW ? "Preview till" : "Who is serving?") + '</h1>' +
+    '<div class="sub">' + (PREVIEW ? "Tap anyone — nothing here prints or takes money" : "Tap your name") + '</div>' +
     '<div class="whogrid">' + list.map(p => '<button class="whobtn" type="button" data-id="' + p.id + '">' + esc(p.name) + '</button>').join("") + '</div>' +
     '<button class="btn ghost wide" id="forget" type="button" style="margin-top:14px">Set this till up again</button>';
   $$("#gatebox .whobtn").forEach(btn => { btn.onclick = () => pickStaff(btn.dataset.id, btn.textContent); });
@@ -421,6 +416,7 @@ async function tryPin(){
 }
 
 function pickStaff(id, name){
+  if (PREVIEW) return signIn(id, "");
   const person = S.staff.find(p => p.id === id);
   if (person && person.has_pin) return askPin(id, name);
   signIn(id, "");

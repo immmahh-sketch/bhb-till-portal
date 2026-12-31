@@ -39,6 +39,9 @@ nav.tabs{background:var(--sage-dark)}
 .btn.small{min-height:34px; padding:5px 11px; font-size:11px; letter-spacing:.08em} .btn:disabled{opacity:.5; cursor:default}
 .card{background:var(--white); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; margin-bottom:14px}
 .card.warn{background:#FBF4E4; border-left:4px solid #B08D57}
+.prgrid th{text-align:center; font-size:10px} .prgrid td{text-align:center; padding:7px 10px}
+.prgrid td:first-child, .prgrid th:first-child{text-align:left; white-space:nowrap}
+.prgrid input{width:18px; height:18px}
 .modal.wide{max-width:860px; width:min(94vw,860px)}
 .card h3{font-size:22px; color:var(--sage); margin-bottom:10px}
 .card p{margin:0 0 10px}
@@ -285,16 +288,26 @@ function viewSettings(){
   return h;
 }
 
-/** One till: what it is called, when it was last used, and where each of its checks prints. */
+/** One till: what it is called, when it was last used, and which printers get which of its checks.
+ *  A kind can be ticked for more than one printer, and a printer gets ONE check with everything it is
+ *  ticked for - so a pass ticked for all three courses gets them on a single piece of paper. */
 function tillCard(x){
   const KINDS = [["starters", "Starters"], ["mains", "Mains"], ["desserts", "Puddings"], ["drinks", "Drinks"], ["receipts", "Guest receipts"]];
   const to = x.print_to || {};
+  const on = (kind, key) => { const v = to[kind]; return Array.isArray(v) ? v.includes(key) : v === key; };
   const printers = (S.d.printers || []).filter(p => !p.off);
-  const pick = (kind) => '<div class="field"><label for="pr-' + x.id + '-' + kind + '">' + KINDS.find(k => k[0] === kind)[1] + '</label>' +
-    '<select id="pr-' + x.id + '-' + kind + '" data-prdev="' + x.id + '" data-prkind="' + kind + '">' +
-      '<option value="">As set up now</option>' +
-      printers.map(p => '<option value="' + esc(p.key) + '"' + (to[kind] === p.key ? " selected" : "") + '>' + esc(p.label || p.key) + '</option>').join("") +
-    '</select></div>';
+  const grid = printers.length ? '<div class="tw"><table class="t prgrid"><thead><tr><th></th>' +
+      printers.map(p => '<th>' + esc(p.label || p.key) + '</th>').join("") + '</tr></thead><tbody>' +
+      KINDS.map(k => '<tr><td><b>' + k[1] + '</b></td>' +
+        printers.map(p => '<td><input type="checkbox" data-prdev="' + x.id + '" data-prkind="' + k[0] + '" data-prkey="' + esc(p.key) + '"' +
+          (on(k[0], p.key) ? " checked" : "") + '></td>').join("") + '</tr>').join("") +
+      '</tbody></table></div>' +
+      '<p class="muted small" style="margin:8px 0 10px">Tick every printer that should get that check. ' +
+      'A printer gets <b>one check</b> with everything it is ticked for, in the order the courses are eaten — ' +
+      'so a pass ticked for all three gets starters, mains and puddings on one piece of paper, while a pudding ' +
+      'station ticked for puddings alone gets only those. Tick nothing on a row and that check goes wherever the bridge already sends it.</p>' +
+      '<button class="btn small" type="button" data-prsave="' + x.id + '">Save where this till prints</button>'
+    : '<p class="muted" style="margin-top:10px">No printers are set up yet — add them in the Printer Settings tile.</p>';
   return '<div class="card" style="box-shadow:none;border:1px solid var(--mist);margin-bottom:12px">' +
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
       '<b style="font-size:17px">' + esc(x.name) + '</b>' +
@@ -303,11 +316,7 @@ function tillCard(x){
       '<span class="spacer" style="margin-left:auto"></span>' +
       '<button class="btn small ' + (x.active ? "danger" : "ghost") + '" type="button" data-dev="' + x.id + '" data-on="' + (!x.active) + '">' +
         (x.active ? "Switch off" : "Switch on") + '</button></div>' +
-    (printers.length
-      ? '<div class="grid2" style="margin-top:12px">' + KINDS.map(k => pick(k[0])).join("") + '</div>' +
-        '<button class="btn small" type="button" data-prsave="' + x.id + '">Save where this till prints</button>'
-      : '<p class="muted" style="margin-top:10px">No printers are set up yet — add them in the Printer Settings tile.</p>') +
-    '</div>';
+    '<div style="margin-top:12px">' + grid + '</div></div>';
 }
 
 /* ---------------------------------------------------------- sales */
@@ -385,7 +394,10 @@ function wire(){
   };
   $$("[data-prsave]").forEach(btn => { btn.onclick = async () => {
     const id = btn.dataset.prsave, print_to = {};
-    $$('[data-prdev="' + id + '"]').forEach(sel => { if (sel.value) print_to[sel.dataset.prkind] = sel.value; });
+    $$('[data-prdev="' + id + '"]').forEach(cb => {
+      if (!cb.checked) return;
+      (print_to[cb.dataset.prkind] = print_to[cb.dataset.prkind] || []).push(cb.dataset.prkey);
+    });
     btn.disabled = true;
     try { const d = await call("admin.devices", { id, active:true, print_to }); S.d.devices = d.devices; render(); toast("Saved"); }
     catch(e){ toast(e.message, true); btn.disabled = false; }
