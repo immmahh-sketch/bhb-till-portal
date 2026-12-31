@@ -115,17 +115,18 @@ textarea{min-height:84px; resize:vertical}
 <div class="toast" id="toast"></div>
 <script>
 const CFG = { SUPABASE_URL:"https://safcrtrfdzsnftghibot.supabase.co", SUPABASE_KEY:"sb_publishable_RGaIB8W145BFCWzOxamQvA_7VIkTHMU" };
-const POS = { new:"New position", replacement:"Replacement", re_employed:"Re-employed staff" };
-const REASON = { new:["Reason for the new position", "Why is this position needed?"], replacement:["Who are they replacing?", "Who is leaving, and why?"], re_employed:["Who is being re-employed, and why?", "Their name, and why they are returning"] };
+const POS = { new:"New position", replacement:"Replacement", re_employed:"Re-employed staff", change:"Change of contract" };
+const REASON = { change:["Reason for the change", "For example: now running the bar full time"], new:["Reason for the new position", "Why is this position needed?"], replacement:["Who are they replacing?", "Who is leaving, and why?"], re_employed:["Who is being re-employed, and why?", "Their name, and why they are returning"] };
 const STATUS = { pending:"Waiting for approval", approved:"Approved", declined:"Declined", withdrawn:"Withdrawn" };
-const S = { me:null, deps:[], view:"request", list:null, status:"", openId:null, detail:null, draft:null, pending:0, busy:false };
+const S = { me:null, deps:[], view:"request", list:null, status:"", openId:null, detail:null, draft:null, pending:0, busy:false, staff:null };
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fmtDT = iso => { if(!iso) return ""; try { return new Date(iso).toLocaleString("en-GB",{ timeZone:"Europe/London", day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }).replace(",",""); } catch(e){ return String(iso).slice(0,16); } };
 const fmtDay = iso => { if(!iso) return ""; try { return new Date(iso).toLocaleDateString("en-GB",{ timeZone:"Europe/London", day:"numeric", month:"long", year:"numeric" }); } catch(e){ return String(iso).slice(0,10); } };
 const gbp = n => "£" + Number(n).toLocaleString("en-GB", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits:2 });
+const nameOf = a => a.position_type === "change" ? a.candidate_name : a.job_title;
 const payText = a => a.pay_type === "salaried" ? gbp(a.salary) + " a year" : gbp(a.hourly_rate) + " an hour";
-const hoursText = a => a.hours_type === "zero" ? "Zero hours" : "Contracted, " + Number(a.hours) + " hours a week";
+const hoursText = a => a.hours_type === "zero" ? (a.position_type === "change" ? "No fixed hours" : "Zero hours") : "Contracted, " + Number(a.hours) + " hours a week";
 function toast(msg, bad){ const t=$("#toast"); t.textContent=msg; t.className="toast on"+(bad?" bad":""); clearTimeout(toast._t); toast._t=setTimeout(()=>{t.className="toast";}, bad?5600:2800); }
 function staffEmail(){ try { return sessionStorage.getItem("bhb_staff_email") || ""; } catch(e){ return ""; } }
 async function call(action, payload){
@@ -136,14 +137,19 @@ async function call(action, payload){
 }
 
 /* ------------------------------------------------------------- the request form */
-const blank = () => ({ position_type:"", candidate_name:"", department_id:"", department_name:"", job_title:"", pay_type:"hourly", hourly_rate:"", salary:"", reason:"", hours_type:"", hours:"", fixed_term:null, fixed_term_length:"", confirm:false });
+const blank = () => ({ position_type:"", candidate_name:"", department_id:"", department_name:"", job_title:"", pay_type:"hourly", hourly_rate:"", salary:"", reason:"", hours_type:"", hours:"", fixed_term:null, fixed_term_length:"", confirm:false,
+  planday_employee_id:"", current:null, address:"", current_rate:"", current_hours:"", effective_date:nextMonday(), salaried_terms:true });
+function nextMonday(){ const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.toISOString().slice(0,10); }
 function fromAtr(a){
-  return { position_type:a.position_type, candidate_name:a.candidate_name || "", department_id:a.department_id || "", department_name:a.department_name, job_title:a.job_title, pay_type:a.pay_type,
+  const c = a.current_terms || {};
+  return { ...blank(), planday_employee_id:a.planday_employee_id || "", effective_date:a.effective_date || nextMonday(), salaried_terms:a.salaried_terms !== false,
+    address:(c.address || []).join("\n"), current:c.terms ? { terms:c.terms, name:c.name, started:c.started, source:c.source, warnings:[] } : null, current_rate:(c.terms || {}).hourly_rate ?? "", current_hours:(c.terms || {}).hours ?? "", position_type:a.position_type, candidate_name:a.candidate_name || "", department_id:a.department_id || "", department_name:a.department_name, job_title:a.job_title, pay_type:a.pay_type,
     hourly_rate:a.hourly_rate ?? "", salary:a.salary ?? "", reason:a.reason, hours_type:a.hours_type, hours:a.hours ?? "", fixed_term:!!a.fixed_term, fixed_term_length:a.fixed_term_length || "", confirm:false };
 }
 function pressed(name, val, label){ return `<button type="button" class="opt" data-pick="${name}" data-v="${esc(val)}" aria-pressed="${String(S.draft[name]) === String(val)}">${label}</button>`; }
 function viewRequest(editId){
   if (!S.draft) S.draft = blank();
+  if (S.draft.position_type === "change") return viewChange(editId);
   const d = S.draft, editing = !!editId;
   const rl = REASON[d.position_type] || ["Replacing who? / Reason for the new position", "Who they replace, or why the position is needed"];
   const deptField = S.deps.length
@@ -153,7 +159,7 @@ function viewRequest(editId){
     <div class="notice"><b>Complete this before you advertise.</b> Do not list the position on Indeed or anywhere else until it has been approved. Please complete one for all new, replacement and re-employed staff.</div>
     <form id="rform" novalidate autocomplete="off">
     <div class="card"><h3>The position</h3>
-      <div class="field"><span class="lbl">Replacement / new position</span><div class="opts">${pressed("position_type","new","New position")}${pressed("position_type","replacement","Replacement")}${pressed("position_type","re_employed","Re-employed staff")}</div><div class="ferr" data-err="position_type"></div></div>
+      <div class="field"><span class="lbl">Replacement / new position</span><div class="opts">${pressed("position_type","new","New position")}${pressed("position_type","replacement","Replacement")}${pressed("position_type","re_employed","Re-employed staff")}${S.me.can_change ? pressed("position_type","change","Change of contract") : ""}</div><div class="ferr" data-err="position_type"></div></div>
       <div class="grid2"><div class="field"><label for="f_dept">Department</label>${deptField}<div class="ferr" data-err="department_name"></div></div>
       <div class="field"><label for="f_job">Job title</label><input id="f_job" value="${esc(d.job_title)}" placeholder="For example Waiter / Waitress"><div class="ferr" data-err="job_title"></div></div></div>
       <div class="field"><label for="f_cand">Name of possible employee (if you know it)</label><input id="f_cand" value="${esc(d.candidate_name)}" placeholder="Leave blank if you have not found anyone yet"><div class="ferr" data-err="candidate_name"></div></div>
@@ -173,14 +179,96 @@ function viewRequest(editId){
     <div class="opts noprint"><button type="button" class="btn" data-act="submit">${editing ? "Save changes" : "Send for approval"}</button>${editing ? '<button type="button" class="btn ghost" data-act="canceledit">Cancel</button>' : ""}</div>
     </form>`;
   const form = $("#rform");
+  wireForm(form, editId);
+}
+function wireForm(form, editId){
   form.addEventListener("click", e => {
     const b = e.target.closest("[data-pick]"); if (!b) return;
     const k = b.dataset.pick; let v = b.dataset.v; if (k === "fixed_term") v = v === "true";
-    sync(); S.draft[k] = v;
+    sync(); if (k === "fixed_term" || k === "salaried_terms") v = b.dataset.v === "true"; S.draft[k] = v;
     if (k === "pay_type") { /* keep each amount separately */ }
     viewRequest(editId);
   });
   form.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (!b) return; if (b.dataset.act === "submit") submit(editId); if (b.dataset.act === "canceledit") { S.draft = null; openJob(editId); } });
+}
+/* ------------------------------------------------------------- change of contract */
+function currentText(c){
+  if (!c) return "";
+  const t = c.terms;
+  return `${esc(t.job_title || "No job title")}${t.department_name ? ", " + esc(t.department_name) : ""} · ${t.pay_type === "salaried" ? "Salaried, " + gbp(t.salary) + " a year, " + Number(t.hours || 0) + " hours a week" : "Hourly" + (t.hourly_rate ? ", " + gbp(t.hourly_rate) + " an hour" : "")}${c.started ? " · started " + esc(fmtDay(c.started)) : ""}`;
+}
+function salaryHint(d){
+  const t = d.current && d.current.terms, rate = Number(d.current_rate || (t && t.hourly_rate)), h = Number(d.hours), sal = Number(d.salary);
+  if (d.pay_type !== "salaried" || !(h > 0)) return "";
+  const out = [];
+  if (sal > 0) out.push(`${gbp(Math.round(sal / 52 * 100) / 100)} a week · ${gbp(Math.round(sal / 52 / h * 100) / 100)} an hour`);
+  if (t && t.pay_type === "hourly" && rate > 0) out.push(`<button type="button" class="btn small ghost" data-act="samerate">Same pay per hour: ${gbp(Math.round(rate * h * 52 * 100) / 100)} a year</button>`);
+  return out.join(" &nbsp; ");
+}
+async function viewChange(editId){
+  const d = S.draft, editing = !!editId;
+  if (!S.staff) {
+    $("#views").innerHTML = `<div class="loading">Loading the staff list...</div>`;
+    try { S.staff = (await call("change.staff")).staff; } catch(e){ $("#views").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    if (S.draft !== d || S.view !== "request") return;
+  }
+  const c = d.current, hourlyNow = c && c.terms.pay_type === "hourly";
+  $("#views").innerHTML = `<div class="pagehead"><h2>${editing ? "Change your request" : "Change of contract"}</h2></div>
+    <form id="rform" novalidate autocomplete="off">
+    <div class="card"><h3>Who</h3>
+      <div class="field"><span class="lbl">Type of request</span><div class="opts">${pressed("position_type","new","New position")}${pressed("position_type","replacement","Replacement")}${pressed("position_type","re_employed","Re-employed staff")}${pressed("position_type","change","Change of contract")}</div></div>
+      <div class="field"><label for="f_emp">Whose contract is changing?</label><select id="f_emp" ${editing ? "disabled" : ""}><option value="">Choose...</option>${S.staff.map(p => `<option value="${esc(p.id)}"${String(p.id) === String(d.planday_employee_id) ? " selected" : ""}>${esc(p.name)}${p.job ? " (" + esc(p.job) + ")" : ""}</option>`).join("")}</select><div class="ferr" data-err="planday_employee_id"></div></div>
+      <div id="nowbox">${d.loading ? '<div class="muted">Reading their details from Planday...</div>' : c ? `<div class="notice good"><b>Now:</b> ${currentText(c)}<div style="font-size:12px;margin-top:4px">Pay from: ${esc(c.source || "")}</div></div>${(c.warnings || []).map(w => `<div class="notice">${esc(w)}</div>`).join("")}` : ""}</div>
+      ${c ? `${hourlyNow ? `<div class="grid2"><div class="field"><label for="f_crate">Hourly rate now</label><div class="money"><span>£</span><input id="f_crate" type="number" step="0.01" min="0" value="${esc(d.current_rate)}"></div></div>
+        <div class="field"><label for="f_chours">Contracted hours now (blank if none)</label><input id="f_chours" type="number" step="0.5" min="0" value="${esc(d.current_hours)}" placeholder="No fixed hours"></div></div>` : ""}
+        <div class="field"><label for="f_addr">Home address for the letter</label><textarea id="f_addr" placeholder="Planday has none: type it here, one line at a time">${esc(d.address)}</textarea></div>` : ""}</div>
+    ${c ? `<div class="card"><h3>New terms</h3>
+      <div class="grid2"><div class="field"><label for="f_eff">Takes effect from (a Monday)</label><input id="f_eff" type="date" value="${esc(d.effective_date)}"><div class="ferr" data-err="effective_date"></div></div>
+      <div class="field"><label for="f_job">Job title</label><input id="f_job" value="${esc(d.job_title)}"><div class="ferr" data-err="job_title"></div></div></div>
+      <div class="field"><span class="lbl">How they will be paid</span><div class="opts">${pressed("pay_type","hourly","Hourly paid")}${pressed("pay_type","salaried","Salaried")}</div></div>
+      <div class="grid2"><div class="field"><label for="f_hours">Hours a week${d.pay_type === "salaried" ? "" : " (blank if none)"}</label><input id="f_hours" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(d.hours)}"><div class="ferr" data-err="hours"></div></div>
+      <div class="field"><label for="f_pay">${d.pay_type === "salaried" ? "Annual salary" : "Hourly rate"}</label><div class="money"><span>£</span><input id="f_pay" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(d.pay_type === "salaried" ? d.salary : d.hourly_rate)}"></div><div class="ferr" data-err="pay"></div></div></div>
+      <div id="salhint" class="hint" style="margin:-6px 0 14px">${salaryHint(d)}</div>
+      ${d.pay_type !== c.terms.pay_type ? `<div class="field"><span class="lbl">Contract terms</span><div class="opts">${pressed("salaried_terms","true",d.pay_type === "salaried" ? "Move to the salaried terms" : "Move to the hourly terms")}${pressed("salaried_terms","false","Change pay and hours only")}</div><div class="hint">The salaried contract gives notice in months and the hourly one in weeks, for both sides. Moving terms also brings across the holiday and pay clauses.</div></div>` : ""}
+      <div class="field"><label for="f_reason">Reason for the change</label><textarea id="f_reason" placeholder="${esc(REASON.change[1])}">${esc(d.reason)}</textarea><div class="ferr" data-err="reason"></div></div></div>
+    <div class="card"><div class="sign"><label class="chk"><input type="checkbox" id="f_confirm"${d.confirm ? " checked" : ""}><span>I confirm these details are correct.</span></label></div><div class="ferr" data-err="confirm" style="margin-top:6px"></div></div>` : ""}
+    <div class="ferr" id="formerr" role="alert" style="margin:0 2px 8px"></div>
+    <div class="opts noprint">${c ? `<button type="button" class="btn" data-act="submit">${editing ? "Save changes" : "Send for approval"}</button><button type="button" class="btn ghost" data-act="preview">Preview the letter</button>` : ""}${editing ? '<button type="button" class="btn ghost" data-act="canceledit">Cancel</button>' : ""}</div>
+    </form>`;
+  const form = $("#rform");
+  wireForm(form, editId);
+  form.addEventListener("click", e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    if (b.dataset.act === "preview") previewLetter(b);
+    if (b.dataset.act === "samerate") { sync(); const t = S.draft.current.terms; S.draft.salary = Math.round(Number(S.draft.current_rate || t.hourly_rate) * Number(S.draft.hours) * 100 * 52) / 100; viewChange(editId); }
+  });
+  form.addEventListener("input", e => { if (["f_hours","f_pay","f_crate"].includes(e.target.id)) { sync(); $("#salhint").innerHTML = salaryHint(S.draft); } });
+  $("#f_emp").addEventListener("change", e => pickPerson(e.target.value, editId));
+}
+async function pickPerson(id, editId){
+  sync(); const d = S.draft;
+  Object.assign(d, { planday_employee_id:id, current:null, address:"", loading:!!id });
+  viewChange(editId); if (!id) return;
+  try {
+    const c = (await call("change.current", { planday_id:id })).current;
+    if (S.draft !== d || String(d.planday_employee_id) !== String(id)) return;
+    const t = c.terms;
+    Object.assign(d, { current:c, loading:false, address:c.address.join("\n"), current_rate:t.hourly_rate ?? "", current_hours:t.hours ?? "", job_title:t.job_title || "", department_name:t.department_name || "", department_id:c.department_id || "",
+      pay_type:t.pay_type, hourly_rate:t.hourly_rate ?? "", salary:t.salary ?? "", hours:t.hours ?? "" });
+  } catch(e){ if (S.draft !== d) return; d.loading = false; toast(e.message, true); }
+  if (S.view === "request" && d.position_type === "change") viewChange(editId);
+}
+const changeBody = d => ({ position_type:"change", planday_employee_id:d.planday_employee_id, effective_date:d.effective_date, job_title:d.job_title, department_name:d.department_name, department_id:d.department_id || null, pay_type:d.pay_type,
+  hourly_rate:d.pay_type === "hourly" ? d.hourly_rate : null, salary:d.pay_type === "salaried" ? d.salary : null, hours:d.hours, current_rate:d.current_rate, current_hours:d.current_hours, address:d.address, salaried_terms:d.salaried_terms, reason:d.reason, confirm:d.confirm });
+function savePdf(b64, name){
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type:"application/pdf" })); a.download = name || "Letter.pdf"; document.body.appendChild(a); a.click(); a.remove();
+}
+async function previewLetter(btn){
+  sync(); btn.disabled = true; $("#formerr").textContent = "";
+  try { const r = await call("change.preview", changeBody(S.draft)); savePdf(r.pdf, "DRAFT " + r.name); toast("Draft letter downloaded."); }
+  catch(e){ $("#formerr").textContent = e.message; toast(e.message, true); }
+  btn.disabled = false;
 }
 function sync(){
   const d = S.draft, v = id => { const e = $("#" + id); return e ? e.value.trim() : null; };
@@ -193,9 +281,22 @@ function sync(){
     else { d.department_name = dept.value.trim(); d.department_id = ""; }
   }
   const c = $("#f_confirm"); if (c) d.confirm = c.checked;
+  for (const [id, k] of [["f_eff","effective_date"],["f_addr","address"],["f_crate","current_rate"],["f_chours","current_hours"]]) { const x = v(id); if (x !== null) d[k] = x; }
 }
 function problems(d){
   const e = {};
+  if (d.position_type === "change") {
+    if (!d.current) e.planday_employee_id = "Choose whose contract is changing.";
+    else {
+      if (!d.effective_date || new Date(d.effective_date + "T12:00:00").getDay() !== 1) e.effective_date = "Choose the Monday it starts.";
+      if (!d.job_title) e.job_title = "Enter the job title.";
+      if (!(Number(d.pay_type === "salaried" ? d.salary : d.hourly_rate) > 0)) e.pay = d.pay_type === "salaried" ? "Enter the annual salary in pounds." : "Enter the hourly rate in pounds.";
+      if (d.pay_type === "salaried" && !(Number(d.hours) > 0)) e.hours = "Enter the salaried hours a week.";
+      if (!d.reason || d.reason.length < 3) e.reason = "Say why the contract is changing.";
+      if (!d.confirm) e.confirm = "Tick the box to confirm.";
+    }
+    return e;
+  }
   if (!d.position_type) e.position_type = "Say whether this is a new position, a replacement or re-employed staff.";
   if (!d.department_name) e.department_name = "Choose the department.";
   if (!d.job_title) e.job_title = "Enter the job title.";
@@ -220,7 +321,7 @@ async function submit(editId){
   if (S.busy) return;
   sync(); const d = S.draft, errs = problems(d); showErrors(errs); $("#formerr").textContent = "";
   if (Object.keys(errs).length) { $("#formerr").textContent = "Please fix the highlighted parts."; return; }
-  const body = { position_type:d.position_type, candidate_name:d.candidate_name, department_id:d.department_id || null, department_name:d.department_name, job_title:d.job_title, pay_type:d.pay_type,
+  const body = d.position_type === "change" ? changeBody(d) : { position_type:d.position_type, candidate_name:d.candidate_name, department_id:d.department_id || null, department_name:d.department_name, job_title:d.job_title, pay_type:d.pay_type,
     hourly_rate:d.pay_type === "hourly" ? d.hourly_rate : null, salary:d.pay_type === "salaried" ? d.salary : null, reason:d.reason, hours_type:d.hours_type, hours:d.hours_type === "contracted" ? d.hours : null,
     fixed_term:d.fixed_term === true, fixed_term_length:d.fixed_term ? d.fixed_term_length : "", confirm:true };
   S.busy = true; document.querySelectorAll("[data-act=submit]").forEach(b => b.disabled = true);
@@ -235,8 +336,8 @@ async function submit(editId){
 
 /* ------------------------------------------------------------- lists */
 function card(a, showWho){
-  return `<a class="card job ${esc(a.status)}" href="#" data-open="${esc(a.id)}"><div class="row"><div><div class="t">${esc(a.job_title)}</div>
-    <div class="m">${esc(a.ref || "")} · ${esc(a.department_name)} · ${esc(POS[a.position_type] || a.position_type)}${a.candidate_name ? " · " + esc(a.candidate_name) : ""}</div></div><span class="tag ${esc(a.status)}">${esc(STATUS[a.status] || a.status)}</span></div>
+  return `<a class="card job ${esc(a.status)}" href="#" data-open="${esc(a.id)}"><div class="row"><div><div class="t">${esc(nameOf(a))}</div>
+    <div class="m">${esc(a.ref || "")} · ${esc(a.department_name)} · ${esc(POS[a.position_type] || a.position_type)}${a.position_type === "change" ? " · from " + esc(fmtDay(a.effective_date)) : a.candidate_name ? " · " + esc(a.candidate_name) : ""}</div></div><span class="tag ${esc(a.status)}">${esc(STATUS[a.status] || a.status)}</span></div>
     <div class="m">${esc(payText(a))} · ${esc(hoursText(a))}${a.fixed_term ? " · fixed term" : ""}</div>
     <div class="m">${showWho ? "Requested by " + esc(a.requested_by_name) + ", " : "Requested "}${esc(fmtDT(a.requested_at))}${a.decided_at ? " · " + (a.status === "declined" ? "declined" : "decided") + " by " + esc(a.decided_by_name) : ""}</div></a>`;
 }
@@ -270,7 +371,12 @@ async function openJob(id){
 function renderJob(){
   const D = S.detail, a = D.atr, me = S.me;
   const rl = (REASON[a.position_type] || REASON.new)[0];
-  const rows = [
+  const change = a.position_type === "change";
+  const now = change ? (a.current_terms || {}) : null;
+  const rows = change ? [
+    ["Name of Employee", a.candidate_name], ["Takes effect from", fmtDay(a.effective_date)], ["Now", currentText({ terms: now.terms || {}, started: now.started }).replace(/&amp;/g,"&").replace(/&#39;/g,"'")],
+    ["New Job Title", a.job_title], ["New Rate of Pay", payText(a)], ["New Hours", hoursText(a)], ["Contract terms", a.salaried_terms === false ? "Pay and hours only" : "Move to the terms for that kind of pay"], ["Reason for the change", a.reason],
+  ] : [
     ["Name of Possible Employee", a.candidate_name || "Not known yet"], ["Department", a.department_name], ["Job Title", a.job_title], ["Rate of Pay", payText(a)],
     ["Replacement / New Position", POS[a.position_type] || a.position_type], [rl.replace("?",""), a.reason], ["Zero / Contracted Hours?", a.hours_type === "zero" ? "Zero hours" : "Contracted"],
     ["No. of hours", a.hours_type === "contracted" ? Number(a.hours) + " a week" : "Not applicable"], ["If Fixed Term Contract, how long are they to be employed for", a.fixed_term ? (a.fixed_term_length || "Yes") : "Not a fixed term contract"],
@@ -278,19 +384,20 @@ function renderJob(){
   const decided = a.status === "approved" || a.status === "declined";
   const sig2 = decided ? `<div class="who2">${esc(a.decided_by_name)}</div><div class="hint">${a.status === "approved" ? "Approved" : "Declined"} ${esc(fmtDay(a.decided_at))}</div>${a.decision_note ? `<div style="margin-top:6px;font-size:14px">${esc(a.decision_note)}</div>` : ""}`
     : a.status === "withdrawn" ? `<div class="waiting">Withdrawn by the manager</div>` : `<div class="waiting">Waiting for the General Manager</div>`;
-  const onb = a.status === "approved" ? `<div class="notice good noprint"><b>Approved and added to Onboarding.</b> ${esc(a.requested_by_name)} ${a.onboarding_emailed_at ? "was emailed to complete onboarding for the new starter." : "has not been emailed yet."}${D.starter ? ` Onboarding record: ${esc(D.starter.name_tbc ? "New starter (name to add)" : (D.starter.first_name + " " + D.starter.last_name).trim())}.` : ""}</div>` : "";
+  const onb = change ? (a.status === "approved" ? `<div class="notice good noprint"><b>Approved. The letter is ready below.</b> Print two copies for both of you to sign.${a.payroll_note ? "<br>" + esc(a.payroll_note) : ""}<br>Still to do: update their pay in Xero and Planday.</div>` : "") : a.status === "approved" ? `<div class="notice good noprint"><b>Approved and added to Onboarding.</b> ${esc(a.requested_by_name)} ${a.onboarding_emailed_at ? "was emailed to complete onboarding for the new starter." : "has not been emailed yet."}${D.starter ? ` Onboarding record: ${esc(D.starter.name_tbc ? "New starter (name to add)" : (D.starter.first_name + " " + D.starter.last_name).trim())}.` : ""}</div>` : "";
   const warn = S.warning ? `<div class="notice bad noprint">${esc(S.warning)}</div>` : "";
   const acts = [];
-  if (D.can_decide) acts.push(`<div class="card noprint"><h3>Your decision</h3><div class="field"><label for="f_note">Note (needed if you decline)</label><textarea id="f_note" placeholder="Optional when approving"></textarea></div><div class="opts"><button class="btn" data-act="approve">Approve and add to Onboarding</button><button class="btn danger" data-act="decline">Decline</button></div><p class="hint" style="margin:10px 0 0">Approving puts the person into Onboarding with every detail from this request and emails ${esc(a.requested_by_name)} to complete it.</p></div>`);
+  if (D.can_decide) acts.push(`<div class="card noprint"><h3>Your decision</h3><div class="field"><label for="f_note">Note (needed if you decline)</label><textarea id="f_note" placeholder="Optional when approving"></textarea></div><div class="opts"><button class="btn" data-act="approve">${change ? "Approve and make the letter" : "Approve and add to Onboarding"}</button><button class="btn danger" data-act="decline">Decline</button></div><p class="hint" style="margin:10px 0 0">${change ? "Approving makes the letter, emails it to " + esc(a.requested_by_name) + " and, for a salary, adds it to Payroll from that week. Nothing is sent to " + esc(a.candidate_name) + "." : "Approving puts the person into Onboarding with every detail from this request and emails " + esc(a.requested_by_name) + " to complete it."}</p></div>`);
   const btns = [`<button class="btn ghost" data-act="print">Print</button>`];
   if (D.can_edit) btns.push(`<button class="btn ghost" data-act="edit">Change</button><button class="btn danger" data-act="withdraw">Withdraw</button>`);
   if (a.status === "declined" && a.requested_by_email === me.email) btns.push(`<button class="btn" data-act="again">Raise again with changes</button>`);
-  if (a.status === "approved" && (me.approver || me.admin || a.requested_by_email === me.email)) btns.push(`<button class="btn ghost" data-act="resend">Email the onboarding reminder again</button>`);
+  if (change && a.status === "approved" && me.can_change) btns.unshift(`<button class="btn" data-act="letter">Download the letter</button>`);
+  if (a.status === "approved" && (me.approver || me.admin || a.requested_by_email === me.email)) btns.push(`<button class="btn ghost" data-act="resend">${change ? "Email me the letter again" : "Email the onboarding reminder again"}</button>`);
   $("#views").innerHTML = `<button class="back noprint" data-act="back">&larr; Back</button>
-    <div class="pagehead"><h2>${esc(a.ref)} · ${esc(a.job_title)}</h2><span class="tag ${esc(a.status)}">${esc(STATUS[a.status] || a.status)}</span></div>${onb}${warn}
-    <div class="paper"><h3>Authority to Recruit Request</h3><div class="lead">Please ensure that this form is completed for all new/replacement staff and all re-employed staff.</div>
+    <div class="pagehead"><h2>${esc(a.ref)} · ${esc(nameOf(a))}</h2><span class="tag ${esc(a.status)}">${esc(STATUS[a.status] || a.status)}</span></div>${onb}${warn}
+    <div class="paper"><h3>${change ? "Change of Contract Request" : "Authority to Recruit Request"}</h3><div class="lead">${change ? "A change to the terms of someone already employed." : "Please ensure that this form is completed for all new/replacement staff and all re-employed staff."}</div>
       <dl>${rows.map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-      <div class="sigs"><div class="sigbox"><div class="lbl">Signed by Head of Department</div><div class="who2">${esc(a.requested_by_name)}</div><div class="hint">Signed ${esc(fmtDay(a.requested_at))}</div></div>
+      <div class="sigs"><div class="sigbox"><div class="lbl">${change ? "Requested by" : "Signed by Head of Department"}</div><div class="who2">${esc(a.requested_by_name)}</div><div class="hint">${change ? "Raised" : "Signed"} ${esc(fmtDay(a.requested_at))}</div></div>
       <div class="sigbox"><div class="lbl">Signed by General Manager</div>${sig2}</div></div></div>
     <div class="opts noprint" style="margin:14px 0">${btns.join("")}</div>${acts.join("")}
     <div class="card noprint"><h3>History</h3><div class="tl">${(D.events || []).map(e => `<div class="ev"><div class="h">${esc(fmtDT(e.at))} · ${esc(e.who)}</div>${esc(e.what)}</div>`).join("") || '<div class="muted">Nothing yet.</div>'}</div></div>`;
@@ -306,13 +413,15 @@ async function act(a){
     if (a === "again") { S.draft = fromAtr(D.atr); S.editId = null; goView("request"); return; }
     if (a === "withdraw") { if (!confirmed("withdraw")) return; await call("atr.withdraw", { id }); toast("Withdrawn."); S.list = null; return openJob(id); }
     if (a === "resend") { await call("atr.resend", { id }); toast("Email sent to " + D.atr.requested_by_name + "."); return openJob(id); }
+    if (a === "letter") { const r = await call("atr.letter", { id }); savePdf(r.pdf, r.name); return; }
     if (a === "approve" || a === "decline") {
       const note = ($("#f_note") || {}).value || "";
       if (a === "decline" && !note.trim()) { toast("Please say why you are declining it.", true); $("#f_note").focus(); return; }
       if (!confirmed(a)) return;
       const r = await call("atr.decide", { id, decision:a, note });
       S.warning = r.warning || "";
-      toast(a === "approve" ? (r.emailed === false ? "Approved and added to Onboarding, but the email did not go: " + (r.email_error || "") : "Approved. Added to Onboarding and " + D.atr.requested_by_name + " has been emailed.") : (r.emailed === false ? "Declined, but the email did not go." : "Declined. The manager has been emailed."), r.emailed === false);
+      toast(a === "approve" && D.atr.position_type === "change" ? (r.emailed === false ? "Approved and the letter made, but the email did not go: " + (r.email_error || "") : "Approved. The letter has been made and emailed to " + D.atr.requested_by_name + ".") :
+        a === "approve" ? (r.emailed === false ? "Approved and added to Onboarding, but the email did not go: " + (r.email_error || "") : "Approved. Added to Onboarding and " + D.atr.requested_by_name + " has been emailed.") : (r.emailed === false ? "Declined, but the email did not go." : "Declined. The manager has been emailed."), r.emailed === false);
       S.list = null; S.pending = Math.max(0, S.pending - 1); setBadge(); return openJob(id);
     }
   } catch(e){ toast(e.message, true); }

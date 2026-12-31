@@ -97,6 +97,18 @@ export function leaverHoliday(l, cfg0) {
 
 const stripAgency = (r) => /agency/i.test(String(r.group ?? "")) || /freelance|p&d inns/i.test(`${r.first ?? ""} ${r.last ?? ""}`);
 
+/** The salaried list as it stands for one pay week. A row may carry "from" (the Monday it starts): rows that have not started yet are ignored,
+ *  the latest one that has started wins, and freq "Hourly" ends a salary. Returns a map of name key to row. */
+export function salariedFor(list, weekStart) {
+  const out = new Map();
+  for (const s of [...(list || [])].sort((a, b) => String(a.from || "").localeCompare(String(b.from || "")))) {
+    if (s.from && s.from > weekStart) continue;
+    const k = nameKey(s.name);
+    if (s.freq === "Hourly") out.delete(k); else out.set(k, s);
+  }
+  return out;
+}
+
 /**
  * state = {
  *   week_start, tips_pot (before TripAdvisor), planday: [{first,last,type,tip_share,worked,group,sick_days}] (worked already net of paid breaks),
@@ -113,7 +125,7 @@ export function calculate(state, cfg0) {
   const ov = state.overrides || {};
   const standing = new Map((cfg.standing || []).map((s) => [nameKey(s.name), s]));
   const minTips = new Map((cfg.minimum_tips || []).map((m) => [nameKey(m.name), m]));
-  const salaried = new Map((cfg.salaried || []).map((s) => [nameKey(s.name), s]));
+  const salaried = salariedFor(cfg.salaried, state.week_start);
   const pd = new Map();
   for (const r of state.planday || []) {
     const k = personKey(r.first, r.last);
@@ -179,7 +191,7 @@ export function calculate(state, cfg0) {
   for (const s of state.sickness || []) if (mondayOf(String(s.date)) === wk) addIfMissing(s.name);
   if (ta) for (const x of ta.people || []) if (num(x.bonus) > 0 && !String(x.name).startsWith("(")) addIfMissing(x.name);
   if (bonusWeek && state.wb && state.wb.month === bonusMonth(wk)) for (const x of state.wb.people || []) if (num(x.bonus) > 0 && !String(x.person).startsWith("(")) addIfMissing(x.person);
-  for (const s of cfg.salaried || []) addIfMissing(s.name);
+  for (const s of salaried.values()) addIfMissing(s.name);
   for (const lv of state.leavers || []) addIfMissing(lv.name);
 
   const reminderCfg = cfg.reminders || [];
@@ -256,6 +268,7 @@ export function calculate(state, cfg0) {
   if (state.week_end && state.week_end !== wkEnd) flags.push({ level: "warn", text: "Planday figures are for part of the week only." });
   for (const r of rows) {
     if (r.salaried && r.salaried.freq === "Weekly" && r.planday_hours > 0 && r.salaried.hours - r.planday_hours > 3) flags.push({ level: "info", text: `${r.name}: Planday shows ${r.planday_hours.toFixed(2)} h, ${(r.salaried.hours - r.planday_hours).toFixed(1)} h under the ${r.salaried.hours} salaried hours. Check annual leave before flagging.` });
+    if (r.salaried && r.salaried.from === wk && r.salaried.freq === "Weekly") flags.push({ level: "info", text: `${r.name}: salaried from this week (${r.salaried.hours} h, ${r.salaried.weekly.toFixed(2)} a week). In Xero set Regular Hours to ${r.salaried.hours} (not the Planday timesheet) and take off the 12.07% holiday pay line.` });
     if (r.off_sick_all_week) flags.push({ level: "info", text: `${r.name}: off sick all week. Set Regular Hours to 0 in Xero, sick pay only.` });
   }
   return { week_start: wk, week_end: wkEnd, pay_friday: payFriday(wk), bonus_week: bonusWeek, last_friday: lastFri, people: rows, totals, flags, ta_used: !!ta };
@@ -289,6 +302,7 @@ export function compareXero(calc, xero) {
     if (Math.abs(reg.hours - wantHours) > 0.011) diffs.push({ what: "Regular hours", mine: wantHours.toFixed(2), xero: reg.hours.toFixed(2) });
     if (!r.salaried && Math.abs(hol.hours - r.holiday) > 0.011) diffs.push({ what: "Holiday hours", mine: r.holiday.toFixed(2), xero: hol.hours.toFixed(2) });
     if (Math.abs(tips.amount - r.tips) > 0.011) diffs.push({ what: "Tips", mine: r.tips.toFixed(2), xero: tips.amount.toFixed(2) });
+    if (r.salaried && r.salaried.from && Math.abs(hol.hours) > 0.011) diffs.push({ what: "Holiday hours (salaried, none due)", mine: "0.00", xero: hol.hours.toFixed(2) });
     for (const l of r.lines) {
       if (["sick", "ta", "wedding", "wb", "monthly", "leaver", "manual"].includes(l.kind) && num(l.amount) > 0) {
         const re = l.kind === "sick" ? /sick pay/i : l.kind === "ta" ? /trip ?advisor/i : l.kind === "wedding" ? new RegExp("^" + l.item.replace(/[^a-z ]/gi, ".") + "$", "i") : l.kind === "wb" ? /show-?round|weddings? and events/i : l.kind === "monthly" ? /salary adjustment/i : l.kind === "leaver" ? /leavers? holiday/i : new RegExp(l.item.replace(/[^a-z0-9 ]/gi, "."), "i");
