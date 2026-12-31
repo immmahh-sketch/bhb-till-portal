@@ -236,18 +236,34 @@ function formsBlock(resp, d){
   let h = `<div class="sechead">${S.src === "all" ? "Feedback forms" : esc(KIND_NAME[S.src])} <small class="click" id="openResp" title="See the responses">${resp.length} response${resp.length===1?"":"s"}</small>${SENT_SRC.includes(S.src) && sentFor ? ` <small class="click" id="openSent" title="See the emails sent and whether they were opened" tabindex="0" role="button">&middot; ${sentFor} email${sentFor===1?"":"s"} sent</small>` : ""}</div>`;
   if (!resp.length) return h + `<div class="card"><div class="empty">${S.src === "noshow" ? "No one has answered the no-show email yet." : "No responses in this period yet." + (can("send") ? " Use “Send a form” to give someone a link." : "")}</div></div>`;
   if (S.src === "noshow") return h + noshowBlock(resp, d);
-  const npsVals = resp.map(r => r.nps).filter(n => n != null), pro = npsVals.filter(n => n >= 9).length, det = npsVals.filter(n => n <= 6).length, pas = npsVals.length - pro - det;
+  const npsVals = resp.map(r => Number(r.nps)).filter(n => Number.isFinite(n)), pro = npsVals.filter(n => n >= 9).length, det = npsVals.filter(n => n <= 6).length, pas = npsVals.length - pro - det;
   const avgs = resp.map(r => r.avg).filter(a => a != null), highN = resp.filter(r => r.high).length;
   const kinds = S.src === "all" ? ["mystery","showround"] : (S.src === "guest" ? [] : [S.src]);
   const sent = kinds.reduce((t,k) => t + ((d.requests[k]||{}).sent||0), 0), done = kinds.reduce((t,k) => t + ((d.requests[k]||{}).done||0), 0);
   h += `<div class="kpis">
     <div class="kpi click" id="kpiResp" role="button" tabindex="0" title="See the responses"><div class="l">Responses</div><div class="v">${resp.length}</div><div class="s">${sent ? `${done} of ${sent} ${S.src === "stay" || S.src === "showround" ? "emails" : "links"} sent were answered (${Math.round(done/sent*100)}%)` : "in this period"} &middot; <b>see them</b></div></div>
     <div class="kpi"><div class="l">Net Promoter Score</div><div class="v">${npsVals.length ? ((pro-det)/npsVals.length*100 > 0 ? "+" : "") + Math.round((pro-det)/npsVals.length*100) : "–"}</div><div class="s">${npsVals.length ? `${npsVals.length} recommend scores` : "no recommend scores"}</div></div>
-    <div class="kpi"><div class="l">Average rating</div><div class="v">${Viz.f1(Viz.avg(avgs))}<span style="font-size:16px"> / 5</span></div><div class="s">across all rating questions</div></div>
+    ${avgs.length
+      ? `<div class="kpi"><div class="l">Average rating</div><div class="v">${Viz.f1(Viz.avg(avgs))}<span style="font-size:16px"> / 5</span></div><div class="s">across all rating questions</div></div>`
+      : npsVals.length
+        // this survey only asks the 0 to 10 question, so show that rather than a nought out of five nobody was asked for
+        ? `<div class="kpi"><div class="l">Average score</div><div class="v">${Viz.f1(Viz.avg(npsVals))}<span style="font-size:16px"> / 10</span></div><div class="s">would they recommend us</div></div>`
+        : `<div class="kpi"><div class="l">Average rating</div><div class="v">&mdash;</div><div class="s">nobody has scored us yet</div></div>`}
     <div class="kpi"><div class="l">Scored us highly</div><div class="v">${Math.round(highN/resp.length*100)}%</div><div class="s">${highN} sent on to TripAdvisor</div></div></div>`;
   h += `<div class="grid2"><div class="card"><h3>Would they recommend us?</h3><p class="muted">0 to 10. Promoters score 9 or 10, detractors 6 or less.</p>${Viz.npsBar(pro, pas, det)}</div>`;
+  // Every score given. Some surveys ask for stars out of 5, some only ask the 0 to 10 recommend
+  // question - the Christmas Day one does - so show whichever this lot actually answered, or both.
   const dist = [1,2,3,4,5].map(n => resp.reduce((t,r) => t + ratingValues(r).filter(x => x.v === n).length, 0));
-  h += `<div class="card"><h3>Every rating given</h3><p class="muted">How many times each score from 1 to 5 was chosen.</p>${Viz.hist(dist)}</div></div>`;
+  const nps10 = [0,1,2,3,4,5,6,7,8,9,10].map(n => npsVals.filter(v => v === n).length);
+  const stars = dist.reduce((a2,b2) => a2+b2, 0);
+  h += stars
+    ? `<div class="card"><h3>Every rating given</h3><p class="muted">How many times each score from 1 to 5 was chosen.</p>${Viz.hist(dist)}</div>`
+    : "";
+  h += npsVals.length
+    ? `<div class="card"><h3>Every score given</h3><p class="muted">How many people chose each score from 0 to 10 when asked if they would recommend us. ${npsVals.length} ${npsVals.length === 1 ? "answer" : "answers"}, averaging ${Viz.f1(Viz.avg(npsVals))} out of 10.</p>${Viz.hist(nps10, ["0","1","2","3","4","5","6","7","8","9","10"])}</div>`
+    : "";
+  if (!stars && !npsVals.length) h += `<div class="card"><h3>Every rating given</h3><div class="vz-empty">Nobody has scored us yet.</div></div>`;
+  h += `</div>`;
   // multiple-choice questions (for example "was this a stay, a meal or a drink?")
   const choiceIds = []; resp.forEach(r => (r.questions || []).forEach(x => { if (x.type === "choice" && !choiceIds.some(c => c.id === x.id)) choiceIds.push({ id:x.id, label:x.label }); }));
   h += choiceIds.slice(0, 3).map(c => choiceCard(resp, c.id, c.label)).join("");
