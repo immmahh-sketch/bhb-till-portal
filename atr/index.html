@@ -218,7 +218,10 @@ async function viewChange(editId){
     <div class="card"><h3>Who</h3>
       <div class="field"><span class="lbl">Type of request</span><div class="opts">${pressed("position_type","new","New position")}${pressed("position_type","replacement","Replacement")}${pressed("position_type","re_employed","Re-employed staff")}${pressed("position_type","change","Change of contract")}</div></div>
       <div class="field"><label for="f_emp">Whose contract is changing?</label><select id="f_emp" ${editing ? "disabled" : ""}><option value="">Choose...</option>${S.staff.map(p => `<option value="${esc(p.id)}"${String(p.id) === String(d.planday_employee_id) ? " selected" : ""}>${esc(p.name)}${p.job ? " (" + esc(p.job) + ")" : ""}</option>`).join("")}</select><div class="ferr" data-err="planday_employee_id"></div></div>
-      <div id="nowbox">${d.loading ? '<div class="muted">Reading their details from Planday...</div>' : c ? `<div class="notice good"><b>Now:</b> ${currentText(c)}<div style="font-size:12px;margin-top:4px">Pay from: ${esc(c.source || "")}</div></div>${(c.warnings || []).map(w => `<div class="notice">${esc(w)}</div>`).join("")}` : ""}</div>
+      <div id="nowbox">${d.loading ? '<div class="muted">Reading their details from Planday...</div>' : c ? `<div class="notice good"><b>Now:</b> ${currentText(c)}<div style="font-size:12px;margin-top:4px">Pay from: ${esc(c.source || "")}</div></div>${(c.warnings || []).filter(w => !(d.acked || []).includes(w)).map(w => `<div class="notice">${esc(w)}
+        <div style="margin-top:8px"><button type="button" class="btn ghost small" data-ack="${esc(w)}">I have checked &mdash; carry on</button>
+        <button type="button" class="btn ghost small" data-reread="1">Read Planday again</button></div></div>`).join("")}${
+        (d.acked || []).filter(w => (c.warnings || []).includes(w)).map(w => `<div class="notice good" style="font-size:13px">Checked and carried on: ${esc(w)}</div>`).join("")}` : ""}</div>
       ${c ? `${hourlyNow ? `<div class="grid2"><div class="field"><label for="f_crate">Hourly rate now</label><div class="money"><span>£</span><input id="f_crate" type="number" step="0.01" min="0" value="${esc(d.current_rate)}"></div></div>
         <div class="field"><label for="f_chours">Contracted hours now (blank if none)</label><input id="f_chours" type="number" step="0.5" min="0" value="${esc(d.current_hours)}" placeholder="No fixed hours"></div></div>` : ""}
         <div class="field"><label for="f_addr">Home address for the letter</label><textarea id="f_addr" placeholder="Planday has none: type it here, one line at a time">${esc(d.address)}</textarea></div>` : ""}</div>
@@ -244,10 +247,21 @@ async function viewChange(editId){
   });
   form.addEventListener("input", e => { if (["f_hours","f_pay","f_crate"].includes(e.target.id)) { sync(); $("#salhint").innerHTML = salaryHint(S.draft); } });
   $("#f_emp").addEventListener("change", e => pickPerson(e.target.value, editId));
+  // A warning about the pay rate is a prompt to look, not a wall. Once somebody has looked, they say so
+  // and it is written on the request, so the approver can see it was checked rather than ignored.
+  $$("[data-ack]").forEach(b2 => { b2.onclick = () => {
+    sync(); const d2 = S.draft;
+    d2.acked = [...(d2.acked || []), b2.dataset.ack];
+    viewChange(editId);
+  }; });
+  $$("[data-reread]").forEach(b2 => { b2.onclick = () => {
+    const id = S.draft.planday_employee_id;
+    if (id) { toast("Reading Planday again..."); pickPerson(id, editId); }
+  }; });
 }
 async function pickPerson(id, editId){
   sync(); const d = S.draft;
-  Object.assign(d, { planday_employee_id:id, current:null, address:"", loading:!!id });
+  Object.assign(d, { planday_employee_id:id, current:null, address:"", loading:!!id, acked:[] });
   viewChange(editId); if (!id) return;
   try {
     const c = (await call("change.current", { planday_id:id })).current;
@@ -258,7 +272,7 @@ async function pickPerson(id, editId){
   } catch(e){ if (S.draft !== d) return; d.loading = false; toast(e.message, true); }
   if (S.view === "request" && d.position_type === "change") viewChange(editId);
 }
-const changeBody = d => ({ position_type:"change", planday_employee_id:d.planday_employee_id, effective_date:d.effective_date, job_title:d.job_title, department_name:d.department_name, department_id:d.department_id || null, pay_type:d.pay_type,
+const changeBody = d => ({ position_type:"change", acknowledged:(d.acked || []), planday_employee_id:d.planday_employee_id, effective_date:d.effective_date, job_title:d.job_title, department_name:d.department_name, department_id:d.department_id || null, pay_type:d.pay_type,
   hourly_rate:d.pay_type === "hourly" ? d.hourly_rate : null, salary:d.pay_type === "salaried" ? d.salary : null, hours:d.hours, current_rate:d.current_rate, current_hours:d.current_hours, address:d.address, salaried_terms:d.salaried_terms, reason:d.reason, confirm:d.confirm });
 function savePdf(b64, name){
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
